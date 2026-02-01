@@ -1,1 +1,7 @@
 project_id = "yonkiexrtceuwovdrejy"
+
+[functions.generate-call-remark]
+verify_jwt = false
+
+[functions.transcribe-call]
+verify_jwt = false
