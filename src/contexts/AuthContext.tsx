@@ -36,6 +36,7 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signUp: (email: string, password: string, name: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
+  setDevRole: (role: AppRole) => void; // Dev only - for testing
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -136,6 +137,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setRole('agent');
   };
 
+  const setDevRole = (newRole: AppRole) => {
+    setRole(newRole);
+  };
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -147,6 +152,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       signIn,
       signUp,
       signOut,
+      setDevRole,
     }}>
       {children}
     </AuthContext.Provider>
