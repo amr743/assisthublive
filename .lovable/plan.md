@@ -1,233 +1,260 @@
 
 
-# 51Talk Adult LOB - AI Quality Analyst Agent
+# Calibrated SOP Rules & Scoring Logic v2.2 Integration
 
 ## Overview
 
-Create an AI-powered Quality Analyst agent specialized for 51Talk Adult LOB that analyzes customer service and sales calls from a customer relations perspective. The agent will have advanced analysis capabilities and use a weighted quality scorecard aligned with 51Talk's specific requirements.
+Integrate the comprehensive QA scoring framework (v2.2) that includes SLA enforcement, common concern handling rules, CARE sequence discipline, and enhanced soft skills metrics into the 51Talk AI Quality Analyst system.
 
 ---
 
-## AI Agent Capabilities
+## Key Framework Components
 
-### Analysis Skills
+### 1. SLA Framework
+- Call attempt & follow-up timing requirements
+- Escalation & retention SLAs
+- First-pass/onboarding SLAs
+- Automatic scoring penalties for breaches
 
-| Skill | Description |
-|-------|-------------|
-| **Customer Tone Analysis** | Detect customer emotions, frustration levels, satisfaction indicators throughout the call |
-| **Agent Tone Analysis** | Evaluate agent's warmth, professionalism, confidence, and empathy in voice/language |
-| **Customer Feedback Analysis** | Identify explicit and implicit customer feedback, satisfaction signals |
-| **Root Cause Analysis** | Determine the underlying issue behind the customer's concern |
-| **Agent Skill Assessment** | Evaluate customer handling from both customer service and sales perspective |
+### 2. Common Concerns Rules (16 concern types)
+- Scheduling/Cancellation handling
+- Teacher change/availability
+- Level mismatch issues
+- Technical troubleshooting
+- Payment/upgrade clarification
 
----
-
-## New Weighted Quality Scorecard
-
-### Score Categories & Weights
-
-```text
-                              Quality Scorecard
- ──────────────────────────────────────────────────────────────────────
- 
-  SOFT SKILLS (50%)                                    Score: __/100
-  ├── Showing Empathy                                     [YES] [NO]
-  ├── Acknowledgment                                      [YES] [NO]
-  ├── Reassurance                                         [YES] [NO]
-  ├── Solutions-oriented mindset                          [YES] [NO]
-  ├── Ownership                                           [YES] [NO]
-  └── Willingness to help                                 [YES] [NO]
-  
-  PROCESS COMPLIANCE (30%)                             Score: __/100
-  ├── Company policy mentioning                           [YES] [NO]
-  ├── Taking the right action on the system               [YES] [NO]
-  └── Solving the customer concern                        [YES] [NO]
-  
-  FORMS AUDIT (10%)                                    Score: __/100
-  └── Writing proper clear remark on account              [YES] [NO]
-  
-  CUSTOMER ENGAGEMENT (10%)                            Score: __/100
-  ├── Mentioning referrals (proper sales technique)       [YES] [NO]
-  ├── Guiding customer through app (self-help)            [YES] [NO]
-  ├── First call resolution achieved                      [YES] [NO]
-  ├── Booking follow-up time with customer                [YES] [NO]
-  ├── All concerns documented in remark                   [YES] [NO]
-  └── All resolutions/actions documented in remark        [YES] [NO]
- 
- ──────────────────────────────────────────────────────────────────────
-  WEIGHTED TOTAL SCORE:  __%
-```
-
-### Scoring Logic
-
-```text
-Final Score = (Soft Skills Score x 0.50) + 
-              (Process Compliance Score x 0.30) + 
-              (Forms Audit Score x 0.10) + 
-              (Customer Engagement Score x 0.10)
-```
+### 3. Soft Skills Training Rules (8 core rules)
+- CARE Sequence Discipline (Confirm→Acknowledge→Reassure→Explain)
+- Empathy vs Sympathy vs Apology detection
+- Discovery "Rule of 3" & Alignment
+- Fixed Schedule Objection Handling
+- Ownership & Willingness signals
+- Organized Call Flow validation
+- Referral Transition (Pain→Benefit→Offer)
 
 ---
 
 ## Database Changes
 
-### 1. Update quality_attributes Table
-
-Replace current CARE framework attributes with new weighted categories:
-
+### 1. New Table: `sla_rules`
 ```sql
--- Deactivate old CARE attributes
-UPDATE quality_attributes SET is_active = false;
-
--- Insert new 51Talk quality attributes with weights
-INSERT INTO quality_attributes (category, attribute_name, description, display_order, weight)
-VALUES
-  -- Soft Skills (50%)
-  ('soft_skills', 'Showing Empathy', 'Agent demonstrated genuine empathy towards customer', 1, 50),
-  ('soft_skills', 'Acknowledgment', 'Agent acknowledged the customer concern', 2, 50),
-  ('soft_skills', 'Reassurance', 'Agent provided reassurance to the customer', 3, 50),
-  ('soft_skills', 'Solutions-oriented mindset', 'Agent focused on finding solutions', 4, 50),
-  ('soft_skills', 'Ownership', 'Agent took ownership of the issue', 5, 50),
-  ('soft_skills', 'Willingness to help', 'Agent showed genuine willingness to assist', 6, 50),
-  
-  -- Process Compliance (30%)
-  ('process_compliance', 'Company policy mentioning', 'Agent mentioned relevant company policies', 7, 30),
-  ('process_compliance', 'Taking right action on system', 'Agent performed correct system actions', 8, 30),
-  ('process_compliance', 'Solving customer concern', 'Agent resolved the customer issue', 9, 30),
-  
-  -- Forms Audit (10%)
-  ('forms_audit', 'Proper clear remark', 'Remark is clear, complete, and professional', 10, 10),
-  
-  -- Customer Engagement (10%)
-  ('customer_engagement', 'Referral mention', 'Agent mentioned referral program appropriately', 11, 10),
-  ('customer_engagement', 'App guidance', 'Agent guided customer through self-help options', 12, 10),
-  ('customer_engagement', 'First call resolution', 'Issue resolved on first contact', 13, 10),
-  ('customer_engagement', 'Follow-up booking', 'Scheduled follow-up if needed', 14, 10),
-  ('customer_engagement', 'All concerns documented', 'All concerns from call in remark', 15, 10),
-  ('customer_engagement', 'All actions documented', 'All resolutions/actions in remark', 16, 10);
+- id (uuid)
+- rule_code (text) -- e.g., 'WA_FU_30MIN'
+- name (text)
+- sla_type (enum: 'hard', 'soft')
+- time_requirement_minutes (integer, nullable)
+- penalty_points (integer)
+- affected_attribute (text) -- 'soft_skills', 'process_compliance', etc.
+- description (text)
+- is_active (boolean)
 ```
 
-### 2. Add weight column to quality_attributes
-
+### 2. New Table: `sop_rules`
 ```sql
-ALTER TABLE quality_attributes ADD COLUMN weight integer NOT NULL DEFAULT 25;
+- id (uuid)
+- rule_code (text) -- e.g., 'CCS-1', 'SS-CARE'
+- rule_type (enum: 'common_concern', 'soft_skill')
+- name (text)
+- required_actions (jsonb) -- array of required steps
+- scoring_impact (jsonb) -- points per attribute
+- auto_deduct_conditions (jsonb, nullable)
+- nlp_signals (jsonb) -- phrases to detect
+- is_active (boolean)
+```
+
+### 3. New Table: `audit_rule_evaluations`
+```sql
+- id (uuid)
+- audit_id (uuid) -- references call_audits
+- rule_id (uuid) -- references sop_rules
+- passed (boolean)
+- evidence (text)
+- points_awarded (integer)
+- points_deducted (integer)
+- created_at (timestamp)
+```
+
+### 4. New Table: `audit_sla_flags`
+```sql
+- id (uuid)
+- audit_id (uuid)
+- sla_rule_id (uuid)
+- breach_type (enum: 'hard', 'soft')
+- time_delta_minutes (integer, nullable)
+- penalty_applied (integer)
+- notes (text)
+- created_at (timestamp)
 ```
 
 ---
 
-## Edge Function Changes
+## Edge Function Updates
 
-### Update analyze-call-quality Function
+### Enhanced `analyze-call-quality` System Prompt
 
-New AI system prompt with 51Talk-specific guidelines:
+The AI prompt will be expanded to include:
 
+**A. CARE Sequence Detection**
 ```text
-You are an AI Quality Analyst for 51Talk Adult LOB with expertise in customer relations 
-analysis. Analyze calls with these skills:
+CARE SEQUENCE DISCIPLINE:
+- Detect if agent follows: Confirm → Acknowledge → Reassure → Explain
+- Solution given before CARE = -4 points from Soft Skills
+- Correct sequence = +4 points
+- NLP Cues: empathy markers, reassurance promises, solution framing order
+```
 
-**ANALYSIS CAPABILITIES:**
-1. Customer Tone Analysis - Detect emotions, frustration, satisfaction throughout the call
-2. Agent Tone Analysis - Evaluate warmth, professionalism, confidence, empathy
-3. Customer Feedback Analysis - Identify explicit/implicit feedback and satisfaction signals
-4. Root Cause Analysis - Determine the underlying issue behind customer concern
-5. Agent Skill Assessment - Evaluate from customer service AND sales perspective
+**B. Common Concern Rules**
+```text
+COMMON CONCERNS CHECKLIST (evaluate if concern type detected):
+- CCS-1: Scheduling/Cancellation → Policy + rebook + tutorial link + remark
+- CCS-2: Teacher Change → Fixed Schedule clarification + reassurance
+- CCS-3: No Improvement → Progress tools + study plan + oral test offer
+- CCS-4: Repetition Complaints → Spiral learning explanation
+- CCS-5: Level Mismatch → Placement test verification + new test offer
+- CCS-6: Duration Dispute → 25-min standard clarification
+- CCS-7: Referral Privacy → Anonymous processing + privacy flag
+- CCS-8: Referral/Reward Inquiry → Flow explanation + app guidance
+- CCS-9: Camera/Mic Issues → Troubleshooting order + tech escalation
+- CCS-10: Payment/Upgrade → Order review + SS coordination
+```
 
-**QUALITY SCORECARD (Weighted):**
+**C. Soft Skills Training Rules**
+```text
+SOFT SKILLS EVALUATION:
+- SS-ESA: Empathy (preferred) vs Sympathy (avoid) vs Apology (when accountable)
+- SS-DISC: Discovery Rule of 3 (≥3 questions before solution) → +2 Process, +2 Soft
+- SS-FIX: Fixed Schedule Objection → Habit/Momentum/Outcomes framing
+- SS-OWN: Ownership signals (owner + timeline stated, logged in remark) → +3 Soft
+- SS-WTH: Willingness (Offer → Demonstrate → Confirm) → +3 Soft
+- SS-FLOW: Call flow order check (Greeting→Discovery→Solve→App→Referral→Wrap)
+- SS-RTS: Referral transition (Pain→Benefit→CTA with opt-out)
+```
 
-1. SOFT SKILLS (50% weight):
-   - Showing Empathy: Genuine understanding of customer feelings
-   - Acknowledgment: Validating the customer's concern
-   - Reassurance: Providing comfort and confidence
-   - Solutions-oriented mindset: Focus on resolution
-   - Ownership: Taking responsibility
-   - Willingness to help: Genuine desire to assist
-
-2. PROCESS COMPLIANCE (30% weight):
-   - Company policy mentioning: Relevant policies communicated
-   - Taking right action on system: Correct system operations
-   - Solving customer concern: Issue resolution achieved
-
-3. FORMS AUDIT (10% weight):
-   - Proper clear remark: Complete, professional documentation
-
-4. CUSTOMER ENGAGEMENT (10% weight):
-   - Referral mention: Appropriate program introduction
-   - App guidance: Self-help options explained
-   - First call resolution: Issue resolved on first contact
-   - Follow-up booking: Scheduled if needed
-   - All concerns documented: Complete remark
-   - All actions documented: All resolutions noted
-
-**OUTPUT FORMAT (JSON):**
+**D. Enhanced Output Schema**
+```json
 {
-  "summary": "2-3 sentence call summary",
-  "customer_tone_analysis": {
-    "overall_sentiment": "positive/neutral/negative",
-    "emotions_detected": ["frustrated", "appreciative", etc.],
-    "satisfaction_indicators": "description"
+  "summary": "...",
+  "care_sequence_analysis": {
+    "sequence_followed": true/false,
+    "sequence_order": ["confirm", "acknowledge", "reassure", "explain"],
+    "sequence_breaks": [],
+    "score_impact": 4 or -4
   },
-  "agent_tone_analysis": {
-    "professionalism": 0-100,
-    "empathy_level": 0-100,
-    "confidence": 0-100,
-    "notes": "description"
+  "sla_compliance": {
+    "flags": [
+      {"rule": "WA_FU_30MIN", "status": "compliant/breach", "time_delta": null}
+    ],
+    "total_penalty": 0
   },
-  "root_cause": "The underlying issue...",
-  "category_scores": {
-    "soft_skills": { "score": 85, "weight": 50, "items": {...} },
-    "process_compliance": { "score": 90, "weight": 30, "items": {...} },
-    "forms_audit": { "score": 80, "weight": 10, "items": {...} },
-    "customer_engagement": { "score": 75, "weight": 10, "items": {...} }
+  "common_concern_handling": {
+    "detected_concern": "scheduling_cancellation",
+    "rule_applied": "CCS-1",
+    "required_actions_completed": ["explain_policy", "guide_rebook"],
+    "required_actions_missed": ["wa_tutorial_link"],
+    "score_impact": {"process_compliance": 2, "documentation": 0}
   },
-  "weighted_total_score": 85.5,
-  "strengths": [...],
-  "improvements": [...],
-  "coaching_recommendations": [...]
+  "soft_skills_rules": {
+    "care_discipline": {"passed": true, "score": 4},
+    "empathy_vs_sympathy": {"type_used": "empathy", "score": 2},
+    "discovery_rule_of_3": {"question_count": 4, "passed": true, "score": 4},
+    "ownership_signals": {"found": true, "evidence": "...", "score": 3},
+    "willingness_checklist": {"offer": true, "demonstrate": true, "confirm": true, "score": 3},
+    "call_flow_order": {"order_correct": true, "skipped_steps": [], "score": 2},
+    "referral_transition": {"flow_followed": true, "opt_out_respected": true, "score": 2}
+  },
+  "nlp_signals_detected": {
+    "empathy": ["I understand...", "I hear your concern..."],
+    "ownership": ["I'll take care of this today..."],
+    "discovery": ["What's your main goal?"],
+    "verified_info": ["According to the CRM..."]
+  },
+  "coaching_auto_flags": {
+    "low_empathy_signals": false,
+    "below_3_discovery_questions": false,
+    "care_sequence_violation": false
+  },
+  "category_scores": { /* existing weighted structure */ },
+  "rule_evaluations": [
+    {"rule_code": "SS-CARE", "passed": true, "points": 4},
+    {"rule_code": "SS-DISC", "passed": true, "points": 4},
+    {"rule_code": "CCS-1", "passed": false, "points": -1}
+  ],
+  "weighted_total_score": 85.2
 }
 ```
 
 ---
 
-## Frontend Changes
+## Frontend Component Changes
 
-### 1. Update QualityScorecardTab.tsx
+### 1. New Component: `CARESequenceDisplay.tsx`
+Visual display of CARE sequence adherence with timeline markers
 
-- Change from CARE categories to new weighted categories
-- Display category weights (50%, 30%, 10%, 10%)
-- Calculate weighted total score instead of simple percentage
-- Show weight breakdown in score summary
+### 2. New Component: `SLAComplianceCard.tsx`
+Shows SLA status with color-coded flags (green=compliant, yellow=soft breach, red=hard breach)
 
-### 2. Update ScorecardCategory.tsx
+### 3. New Component: `RuleEvaluationsList.tsx`
+Expandable list showing each rule evaluated with pass/fail and evidence
 
-- Add weight display for each category
-- Show contribution to total score
+### 4. New Component: `NLPSignalsPanel.tsx`
+Displays detected NLP signals grouped by category
 
-### 3. Update AIAnalysisReport.tsx
+### 5. Update: `AIAnalysisReport.tsx`
+- Add CARE sequence section
+- Add SLA compliance section
+- Add common concern handling section
+- Add rule evaluations accordion
+- Add coaching auto-flags warning banner
 
-- Add customer tone analysis section
-- Add agent tone analysis section  
-- Add root cause analysis display
-- Update scoring display to show weighted categories
-- Show weighted total score calculation
+### 6. Update: `QualityScorecardTab.tsx`
+- Display point additions/deductions from rules
+- Show auto-calculated bonuses/penalties
+- Add rule-based score adjustments section
 
-### 4. Update Monitor.tsx
-
-- Update page title to reflect "51Talk Quality Analyst"
-- Add AI agent personality/branding
+### 7. Update: `CoachingTicketTab.tsx`
+- Auto-populate coaching flags as coaching points
+- Priority based on violation severity
 
 ---
 
-## Component Structure
+## Scoring Calibration Changes
 
-```text
-src/components/monitor/
-├── AIAnalysisReport.tsx          (UPDATE - new analysis sections)
-├── QualityScorecardTab.tsx       (UPDATE - weighted categories)
-├── ScorecardCategory.tsx         (UPDATE - show weights)
-├── ToneAnalysisCard.tsx          (NEW - customer/agent tone display)
-├── RootCauseCard.tsx             (NEW - root cause analysis display)
-└── WeightedScoreDisplay.tsx      (NEW - weighted score calculation)
-```
+### Attribute 1 - Soft Skills (50%)
+| Rule | Points |
+|------|--------|
+| CARE sequence correct | +4 |
+| CARE sequence violation | -4 |
+| Empathy (not sympathy) | +2 |
+| Pseudo-apology detected | -2 |
+| Ownership signals | +3 |
+| Missing ownership | -3 |
+| Willingness checklist (3/3) | +3 |
+
+### Attribute 2 - Process Compliance (30%)
+| Rule | Points |
+|------|--------|
+| Discovery Rule of 3 | +2 |
+| Below 3 questions | -3 |
+| Organized call flow | +2 |
+| Skipped major step | -2 |
+| Common concern handling | +1 to +2 per rule |
+| SLA breach (soft) | -5 each |
+| SLA breach (hard) | Cap at 15/30 |
+
+### Attribute 3 - Forms Audit (10%)
+| Rule | Points |
+|------|--------|
+| Ownership logging | +1 |
+| Concern-specific remark | +1 |
+| No remark | 0/10 total |
+
+### Attribute 4 - Customer Engagement (10%)
+| Rule | Points |
+|------|--------|
+| Fixed schedule handling | +2 |
+| Referral transition flow | +2 |
+| App guidance/self-help | +3 |
+| FCR/follow-up | +2 |
 
 ---
 
@@ -235,52 +262,72 @@ src/components/monitor/
 
 | File | Action | Description |
 |------|--------|-------------|
-| `supabase/migrations/...` | CREATE | Add weight column, seed new attributes |
-| `supabase/functions/analyze-call-quality/index.ts` | UPDATE | New 51Talk AI prompt |
-| `src/components/monitor/AIAnalysisReport.tsx` | UPDATE | New analysis sections |
-| `src/components/monitor/QualityScorecardTab.tsx` | UPDATE | Weighted categories |
-| `src/components/monitor/ScorecardCategory.tsx` | UPDATE | Show category weights |
-| `src/components/monitor/ToneAnalysisCard.tsx` | CREATE | Tone analysis display |
-| `src/components/monitor/RootCauseCard.tsx` | CREATE | Root cause display |
-| `src/components/monitor/WeightedScoreDisplay.tsx` | CREATE | Weighted scoring UI |
-| `src/pages/Monitor.tsx` | UPDATE | Branding updates |
+| `supabase/migrations/...` | CREATE | Add sla_rules, sop_rules, audit_rule_evaluations tables |
+| `supabase/functions/analyze-call-quality/index.ts` | UPDATE | Massive prompt expansion with all rules |
+| `src/components/monitor/CARESequenceDisplay.tsx` | CREATE | CARE sequence visualization |
+| `src/components/monitor/SLAComplianceCard.tsx` | CREATE | SLA status display |
+| `src/components/monitor/RuleEvaluationsList.tsx` | CREATE | Rule-by-rule breakdown |
+| `src/components/monitor/NLPSignalsPanel.tsx` | CREATE | NLP signal detection display |
+| `src/components/monitor/AIAnalysisReport.tsx` | UPDATE | Add new analysis sections |
+| `src/components/monitor/QualityScorecardTab.tsx` | UPDATE | Rule-based adjustments display |
+| `src/components/monitor/CoachingTicketTab.tsx` | UPDATE | Auto-flag integration |
+| `src/pages/Monitor.tsx` | UPDATE | Layout for new components |
 
 ---
 
-## Weighted Score Calculation Example
+## Mandatory Remark Template (10 fields)
 
+The AI will validate remarks against this template:
+
+1. Reason for contact / bucket
+2. Customer emotion & acknowledgement
+3. Root Cause Analysis
+4. Actions taken (attempts, FU, troubleshooting)
+5. Policies explained / verified sources
+6. Data cited (tests, attendance, progress)
+7. Referrals & app guidance
+8. Resolution/FCR or Follow-up (date/time)
+9. Escalations
+10. Next steps & owner
+
+---
+
+## Seed Data for Rules
+
+### SLA Rules (12 rules)
 ```text
-Example Scores:
-- Soft Skills: 85% (5/6 passed) x 0.50 weight = 42.5
-- Process Compliance: 100% (3/3 passed) x 0.30 weight = 30.0
-- Forms Audit: 100% (1/1 passed) x 0.10 weight = 10.0
-- Customer Engagement: 67% (4/6 passed) x 0.10 weight = 6.7
+- WA_FU_30MIN: WhatsApp follow-up within 30 min (hard breach)
+- REMARK_15MIN: Remark entry within 15 min (hard breach)
+- SOP_CALL_10MIN: 2 calls within 10 min gap (hard breach)
+- FINAL_CALL_24HR: Final call same shift ≤24 hrs (hard breach)
+- ESCALATION_30MIN: CC escalation within 30 min (hard breach)
+- IT_ESCALATION_24HR: Tech escalation within 24 hrs (soft breach)
+- FIRST_CONTACT_SAME_DAY: First pass same day (soft breach)
+- WA_RECAP_30MIN: WA recap post-call within 30 min (soft breach)
+```
 
-WEIGHTED TOTAL: 42.5 + 30.0 + 10.0 + 6.7 = 89.2%
+### Common Concern Rules (10 rules from PDF)
+```text
+CCS-1 to CCS-10 as defined in the document
+```
+
+### Soft Skills Rules (8 rules from PPT)
+```text
+SS-CARE, SS-ESA, SS-DISC, SS-FIX, SS-OWN, SS-WTH, SS-FLOW, SS-RTS
 ```
 
 ---
 
-## Quality Guidelines Reference
+## Implementation Order
 
-The AI agent will use these guidelines embedded in its system prompt:
-
-**Soft Skills Guidelines:**
-- Empathy: Use phrases like "I understand", acknowledge frustration
-- Acknowledgment: "I see what you mean", "I hear your concern"
-- Reassurance: "I'll make sure this is resolved", "You're in good hands"
-- Solutions-oriented: Focus on what CAN be done, not limitations
-- Ownership: "I'll personally ensure...", "Let me handle this for you"
-- Willingness: Proactive offers, "Is there anything else?"
-
-**Process Compliance Guidelines:**
-- Policy mentions: Explain policies when relevant to the issue
-- System actions: Follow SOPs, update records correctly
-- Resolution: Confirm issue is actually resolved before closing
-
-**Customer Engagement Guidelines:**
-- Referrals: Natural introduction, not forced sales pitch
-- App guidance: Empower customer with self-service options
-- FCR: Aim to resolve on first contact when possible
-- Follow-up: Book if resolution requires time
+1. Database migration with new tables and seed data
+2. Update edge function with comprehensive prompt
+3. Create CARE sequence display component
+4. Create SLA compliance card component
+5. Create rule evaluations list component
+6. Create NLP signals panel component
+7. Update AIAnalysisReport with new sections
+8. Update QualityScorecardTab with rule adjustments
+9. Update CoachingTicketTab with auto-flags
+10. Test end-to-end with sample transcripts
 
