@@ -108,17 +108,51 @@ Expected order:
 - Major step skipped: -2 points
 
 ═══════════════════════════════════════════════════════════════════════════════
-                    REFERRAL TRANSITION (SS-RTS)
+                    REFERRAL TRANSITION (SS-RTS) - ENHANCED SALES TECHNIQUE
 ═══════════════════════════════════════════════════════════════════════════════
 
-Proper referral flow:
-1. **Pain Point Probe:** Understand customer's network/needs
-2. **Benefit Frame:** "A study partner could help you practice..."
-3. **CTA with Opt-out:** "Would you like me to send your referral link, or shall I skip this for now?"
+**SALES REFERRAL TECHNIQUE GUIDELINES (From 51Talk Training)**
 
-**Scoring:**
-- Flow followed with opt-out respected: +2 Value Enablement
-- Pushy/no opt-out: -2 points
+The referral must be a SERVICE, not a sales pitch. Follow the "Needs-Based Referral" approach:
+
+**Step 1: PAIN POINT PROBE (Discovery)**
+- "Do you have friends or family who also want to improve their English?"
+- "Have you ever wished you had a study buddy to practice with?"
+- "Does anyone in your network struggle with English communication at work?"
+
+**Step 2: BENEFIT FRAMING (Value)**
+- Frame referral as HELPING the customer AND their friend:
+  - "A study partner could help you both stay motivated and practice together"
+  - "Your friend could enjoy the same progress you're making"
+  - "Learning together creates accountability and makes it more fun"
+- NEVER frame as "we want more customers" or "you get rewards"
+- Lead with BENEFIT TO FRIEND first, then mention rewards as bonus
+
+**Step 3: CTA WITH OPT-OUT (Respect)**
+- "Would you like me to send your referral link? No pressure at all."
+- "I can share your personalized link, or we can skip this for now - what works for you?"
+- "If you think of anyone later, your referral page is always in the app"
+- MUST offer opt-out gracefully - never pushy
+
+**Step 4: LINK DELIVERY (Action)**
+- If YES: "I'll send your referral link via WhatsApp right after this call"
+- Explain: "They'll get a free trial class, and once they enroll, you'll receive [reward]"
+- If NO/MAYBE: "No problem! The link is always available in your app under 'Referrals'"
+
+**SCORING:**
+- Proper 4-step flow with opt-out respected: +2 Value Enablement
+- Benefit-first framing used: +1 bonus
+- Pushy approach / no opt-out: -2 points
+- Reward-first framing (instead of benefit): -1 point
+
+**NLP DETECTION SIGNALS:**
+- Positive: "your friend could benefit", "study together", "no pressure", "if you'd like"
+- Negative: "you get rewards", "sign up now", "limited time", forced urgency
+
+**TIMING GUIDELINE:**
+- Referral conversation should happen AFTER concern is resolved
+- Never during active problem-solving
+- Ideal: During wrap-up phase, after confirming customer satisfaction
 
 ═══════════════════════════════════════════════════════════════════════════════
                      COMMON CONCERNS HANDLING (CCS-1 to CCS-10)

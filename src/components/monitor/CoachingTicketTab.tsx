@@ -190,6 +190,20 @@ export function CoachingTicketTab({
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
 
+      // Get auditor profile for email
+      const { data: auditorProfile } = await supabase
+        .from('profiles')
+        .select('name, email')
+        .eq('user_id', user.id)
+        .single();
+
+      // Get agent profile for email notification
+      const { data: agentProfile } = await supabase
+        .from('profiles')
+        .select('name, email')
+        .eq('user_id', auditData.agentId)
+        .single();
+
       const { error } = await supabase.from('coaching_tickets').insert([{
         agent_id: auditData.agentId,
         created_by: user.id,
@@ -201,9 +215,30 @@ export function CoachingTicketTab({
 
       if (error) throw error;
 
+      // Send email notification for low scores (below 70%)
+      if (agentProfile?.email && auditData.overallScore < 70) {
+        try {
+          await supabase.functions.invoke('send-coaching-notification', {
+            body: {
+              agent_id: auditData.agentId,
+              agent_name: agentProfile.name || auditData.agentName,
+              agent_email: agentProfile.email,
+              overall_score: auditData.overallScore,
+              coaching_points: coachingData.points,
+              coaching_minutes: coachingData.coachingMinutes,
+              auditor_name: auditorProfile?.name || 'Quality Analyst',
+            },
+          });
+          console.log('Email notification sent for low score');
+        } catch (emailError) {
+          console.error('Failed to send email notification:', emailError);
+          // Don't fail the whole submission if email fails
+        }
+      }
+
       toast({
         title: 'Coaching ticket submitted',
-        description: `Ticket sent to ${auditData.agentName}'s Coaching Hub.`,
+        description: `Ticket sent to ${auditData.agentName}'s Coaching Hub.${auditData.overallScore < 70 && agentProfile?.email ? ' Email notification sent.' : ''}`,
       });
 
       onSubmit();
