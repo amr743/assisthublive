@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Search, UserPlus, MoreVertical, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
@@ -12,21 +12,30 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { mockAgents, mockTeams } from '@/data/mockData';
+import { mockAgents } from '@/data/mockData';
 import { useAuth } from '@/contexts/AuthContext';
+import { searchQuerySchema } from '@/lib/validations';
 
 export default function Team() {
-  const { role, user } = useAuth();
+  const { role, profile } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Filter agents based on role
-  const agents = role === 'manager' 
-    ? mockAgents 
-    : mockAgents.filter(a => a.teamId === user?.teamId);
+  // Filter agents based on role - for demo, show all if no team_id match
+  const agents = useMemo(() => {
+    if (role === 'manager') return mockAgents;
+    const teamAgents = mockAgents.filter(a => a.teamId === profile?.team_id);
+    return teamAgents.length > 0 ? teamAgents : mockAgents;
+  }, [role, profile?.team_id]);
+
+  // Sanitize search query
+  const sanitizedQuery = useMemo(() => {
+    const result = searchQuerySchema.safeParse(searchQuery);
+    return result.success ? result.data : '';
+  }, [searchQuery]);
 
   const filteredAgents = agents.filter(agent =>
-    agent.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    agent.email.toLowerCase().includes(searchQuery.toLowerCase())
+    agent.name.toLowerCase().includes(sanitizedQuery.toLowerCase()) ||
+    agent.email.toLowerCase().includes(sanitizedQuery.toLowerCase())
   );
 
   const getPerformanceTrend = (score: number) => {
@@ -95,6 +104,7 @@ export default function Team() {
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="pl-9"
+          maxLength={200}
         />
       </div>
 

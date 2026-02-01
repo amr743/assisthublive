@@ -1,6 +1,6 @@
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from './AppSidebar';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, AppRole } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/badge';
 import { Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,13 +9,13 @@ interface MainLayoutProps {
   children: React.ReactNode;
 }
 
-const roleColors = {
+const roleColors: Record<AppRole, string> = {
   agent: 'bg-accent text-accent-foreground',
   team_leader: 'bg-primary text-primary-foreground',
   manager: 'bg-warning text-warning-foreground'
 };
 
-const roleLabels = {
+const roleLabels: Record<AppRole, string> = {
   agent: 'Agent',
   team_leader: 'Team Leader',
   manager: 'Manager'

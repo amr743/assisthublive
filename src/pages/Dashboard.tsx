@@ -4,15 +4,15 @@ import { CAREScoreCard } from '@/components/dashboard/CAREScoreCard';
 import { RecentCallsTable } from '@/components/dashboard/RecentCallsTable';
 import { PerformanceChart } from '@/components/dashboard/PerformanceChart';
 import { useAuth } from '@/contexts/AuthContext';
-import { mockCallTranscripts, mockAgents, mockTeams } from '@/data/mockData';
+import { mockCallTranscripts, mockAgents } from '@/data/mockData';
 
 export default function Dashboard() {
-  const { role, user } = useAuth();
+  const { role, profile } = useAuth();
 
   // Calculate stats based on role
   const getStats = () => {
     if (role === 'agent') {
-      const agentCalls = mockCallTranscripts.filter(c => c.agentId === user?.id);
+      const agentCalls = mockCallTranscripts.filter(c => c.agentId === profile?.user_id);
       const avgCareScore = agentCalls.length > 0 
         ? Math.round(agentCalls.reduce((sum, c) => sum + c.careAnalysis.overallScore, 0) / agentCalls.length)
         : 0;
@@ -26,11 +26,12 @@ export default function Dashboard() {
       };
     }
     
-    // Team leader or manager
-    const agents = role === 'manager' ? mockAgents : mockAgents.filter(a => a.teamId === user?.teamId);
-    const totalCalls = agents.reduce((sum, a) => sum + a.callsHandled, 0);
-    const avgSatisfaction = agents.reduce((sum, a) => sum + a.customerSatisfaction, 0) / agents.length;
-    const avgReferral = Math.round(agents.reduce((sum, a) => sum + a.referralScore, 0) / agents.length);
+    // Team leader or manager - for demo, show all agents
+    const agents = role === 'manager' ? mockAgents : mockAgents.filter(a => a.teamId === profile?.team_id);
+    const agentsToUse = agents.length > 0 ? agents : mockAgents;
+    const totalCalls = agentsToUse.reduce((sum, a) => sum + a.callsHandled, 0);
+    const avgSatisfaction = agentsToUse.reduce((sum, a) => sum + a.customerSatisfaction, 0) / agentsToUse.length;
+    const avgReferral = Math.round(agentsToUse.reduce((sum, a) => sum + a.referralScore, 0) / agentsToUse.length);
     
     return {
       callsHandled: totalCalls,
@@ -38,7 +39,7 @@ export default function Dashboard() {
       customerSatisfaction: avgSatisfaction.toFixed(1),
       careScore: 87,
       referralScore: avgReferral,
-      teamSize: agents.length,
+      teamSize: agentsToUse.length,
       flaggedCalls: mockCallTranscripts.filter(c => c.status === 'flagged').length
     };
   };
