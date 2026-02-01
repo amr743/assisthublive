@@ -92,10 +92,10 @@ export default function Monitor() {
       <div>
         <h1 className="text-3xl font-bold text-foreground flex items-center gap-2">
           <MonitorIcon className="h-8 w-8" />
-          Call Quality Auditing Hub
+          51Talk Quality Analyst
         </h1>
         <p className="text-muted-foreground">
-          Audit agent calls, analyze quality, and create coaching tickets
+          AI-powered call quality analysis for 51Talk Adult LOB
         </p>
       </div>
 

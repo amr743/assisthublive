@@ -399,6 +399,7 @@ export type Database = {
           display_order: number
           id: string
           is_active: boolean
+          weight: number
         }
         Insert: {
           attribute_name: string
@@ -408,6 +409,7 @@ export type Database = {
           display_order?: number
           id?: string
           is_active?: boolean
+          weight?: number
         }
         Update: {
           attribute_name?: string
@@ -417,6 +419,7 @@ export type Database = {
           display_order?: number
           id?: string
           is_active?: boolean
+          weight?: number
         }
         Relationships: []
       }

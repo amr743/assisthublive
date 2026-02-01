@@ -1,13 +1,10 @@
 import { TrendingUp, TrendingDown, Award, AlertCircle, Lightbulb } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
-
-interface CAREScore {
-  score: number;
-  notes: string;
-}
+import { ToneAnalysisCard } from './ToneAnalysisCard';
+import { RootCauseCard } from './RootCauseCard';
+import { WeightedScoreDisplay } from './WeightedScoreDisplay';
 
 interface Strength {
   category: string;
@@ -23,12 +20,43 @@ interface Improvement {
 
 interface AnalysisData {
   summary: string;
-  overall_score: number;
-  care_scores: {
-    compassion: CAREScore;
-    accountability: CAREScore;
-    resolution: CAREScore;
-    empathy: CAREScore;
+  overall_score?: number;
+  weighted_total_score?: number;
+  customer_tone_analysis?: {
+    overall_sentiment: string;
+    emotions_detected: string[];
+    frustration_level: number;
+    satisfaction_indicators: string;
+  };
+  agent_tone_analysis?: {
+    professionalism: number;
+    empathy_level: number;
+    confidence: number;
+    warmth: number;
+    notes: string;
+  };
+  root_cause?: {
+    primary_issue: string;
+    category: string;
+    contributing_factors: string[];
+  };
+  customer_feedback_analysis?: {
+    explicit_feedback: string[];
+    implicit_feedback: string[];
+    overall_satisfaction: string;
+  };
+  category_scores?: {
+    soft_skills?: { score: number; weight: number; weighted_contribution: number };
+    process_compliance?: { score: number; weight: number; weighted_contribution: number };
+    forms_audit?: { score: number; weight: number; weighted_contribution: number };
+    customer_engagement?: { score: number; weight: number; weighted_contribution: number };
+  };
+  // Legacy CARE scores for backwards compatibility
+  care_scores?: {
+    compassion: { score: number; notes: string };
+    accountability: { score: number; notes: string };
+    resolution: { score: number; notes: string };
+    empathy: { score: number; notes: string };
   };
   strengths: Strength[];
   improvements: Improvement[];
@@ -50,7 +78,7 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
             <div className="h-4 bg-muted rounded w-1/2 mx-auto" />
             <div className="h-20 bg-muted rounded" />
           </div>
-          <p className="text-sm text-muted-foreground mt-4">Analyzing transcript...</p>
+          <p className="text-sm text-muted-foreground mt-4">Analyzing transcript with 51Talk Quality Agent...</p>
         </CardContent>
       </Card>
     );
@@ -75,58 +103,65 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
     return 'text-red-600';
   };
 
-  const getProgressColor = (score: number) => {
-    if (score >= 80) return 'bg-green-500';
-    if (score >= 60) return 'bg-yellow-500';
-    return 'bg-red-500';
-  };
-
   const categoryLabels: Record<string, string> = {
+    soft_skills: 'Soft Skills',
+    process_compliance: 'Process Compliance',
+    forms_audit: 'Forms Audit',
+    customer_engagement: 'Customer Engagement',
+    // Legacy labels
     compassion: 'Compassion',
     accountability: 'Accountability',
     resolution: 'Resolution',
     empathy: 'Empathy',
   };
 
+  // Determine score to display (weighted or legacy)
+  const displayScore = analysis.weighted_total_score || analysis.overall_score || 0;
+
   return (
-    <ScrollArea className="h-[500px]">
+    <ScrollArea className="h-[600px]">
       <div className="space-y-4 pr-4">
-        {/* Overall Score */}
+        {/* Overall Score Summary */}
         <Card className="bg-gradient-to-r from-primary/10 to-primary/5">
           <CardContent className="p-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-muted-foreground">Overall Quality Score</p>
-                <p className={`text-4xl font-bold ${getScoreColor(analysis.overall_score)}`}>
-                  {analysis.overall_score}%
+                <p className="text-sm font-medium text-muted-foreground">
+                  {analysis.weighted_total_score ? 'Weighted Quality Score' : 'Overall Quality Score'}
+                </p>
+                <p className={`text-4xl font-bold ${getScoreColor(displayScore)}`}>
+                  {displayScore.toFixed(1)}%
                 </p>
               </div>
-              <Award className={`h-12 w-12 ${getScoreColor(analysis.overall_score)}`} />
+              <Award className={`h-12 w-12 ${getScoreColor(displayScore)}`} />
             </div>
             <p className="text-sm text-muted-foreground mt-2">{analysis.summary}</p>
           </CardContent>
         </Card>
 
-        {/* CARE Scores */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">CARE Framework Scores</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {Object.entries(analysis.care_scores).map(([key, data]) => (
-              <div key={key} className="space-y-1">
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-medium capitalize">{categoryLabels[key]}</span>
-                  <span className={`text-sm font-bold ${getScoreColor(data.score)}`}>
-                    {data.score}%
-                  </span>
-                </div>
-                <Progress value={data.score} className={`h-2 ${getProgressColor(data.score)}`} />
-                <p className="text-xs text-muted-foreground">{data.notes}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+        {/* Weighted Score Breakdown (if available) */}
+        {analysis.category_scores && (
+          <WeightedScoreDisplay 
+            categoryScores={analysis.category_scores}
+            weightedTotalScore={analysis.weighted_total_score}
+          />
+        )}
+
+        {/* Tone Analysis */}
+        {(analysis.customer_tone_analysis || analysis.agent_tone_analysis) && (
+          <ToneAnalysisCard 
+            customerTone={analysis.customer_tone_analysis}
+            agentTone={analysis.agent_tone_analysis}
+          />
+        )}
+
+        {/* Root Cause & Customer Feedback */}
+        {(analysis.root_cause || analysis.customer_feedback_analysis) && (
+          <RootCauseCard 
+            rootCause={analysis.root_cause}
+            customerFeedback={analysis.customer_feedback_analysis}
+          />
+        )}
 
         {/* Strengths */}
         <Card>
@@ -138,11 +173,11 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {analysis.strengths.map((strength, idx) => (
+              {analysis.strengths?.map((strength, idx) => (
                 <div key={idx} className="border-l-2 border-green-500 pl-3">
                   <div className="flex items-center gap-2 mb-1">
                     <Badge variant="outline" className="text-xs capitalize">
-                      {strength.category}
+                      {categoryLabels[strength.category] || strength.category}
                     </Badge>
                   </div>
                   <p className="text-sm">{strength.observation}</p>
@@ -151,6 +186,9 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
                   )}
                 </div>
               ))}
+              {(!analysis.strengths || analysis.strengths.length === 0) && (
+                <p className="text-sm text-muted-foreground">No specific strengths identified</p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -165,11 +203,11 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {analysis.improvements.map((item, idx) => (
+              {analysis.improvements?.map((item, idx) => (
                 <div key={idx} className="border-l-2 border-orange-500 pl-3">
                   <div className="flex items-center gap-2 mb-1">
                     <Badge variant="outline" className="text-xs capitalize">
-                      {item.category}
+                      {categoryLabels[item.category] || item.category}
                     </Badge>
                   </div>
                   <p className="text-sm font-medium">{item.issue}</p>
@@ -179,6 +217,9 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
                   </p>
                 </div>
               ))}
+              {(!analysis.improvements || analysis.improvements.length === 0) && (
+                <p className="text-sm text-muted-foreground">No specific improvements identified</p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -193,12 +234,15 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
           </CardHeader>
           <CardContent>
             <ul className="space-y-2">
-              {analysis.coaching_recommendations.map((rec, idx) => (
+              {analysis.coaching_recommendations?.map((rec, idx) => (
                 <li key={idx} className="text-sm flex items-start gap-2">
                   <span className="text-primary font-bold">{idx + 1}.</span>
                   {rec}
                 </li>
               ))}
+              {(!analysis.coaching_recommendations || analysis.coaching_recommendations.length === 0) && (
+                <p className="text-sm text-muted-foreground">No coaching recommendations generated</p>
+              )}
             </ul>
           </CardContent>
         </Card>
