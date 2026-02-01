@@ -14,6 +14,96 @@ export type Database = {
   }
   public: {
     Tables: {
+      agent_metrics: {
+        Row: {
+          calls_monitored: number | null
+          class_1_plus_pct: number | null
+          class_12_plus_pct: number | null
+          class_8_plus_pct: number | null
+          coaching_tickets_completed: number | null
+          coaching_tickets_pending: number | null
+          created_at: string
+          id: string
+          period_end: string
+          period_start: string
+          quality_score_avg: number | null
+          referral_leads_achieved: number | null
+          referral_leads_target: number | null
+          referral_paid_achieved: number | null
+          referral_paid_target: number | null
+          sop_absence_ontime_pct: number | null
+          sop_absence_total: number | null
+          sop_avg_ontime_pct: number | null
+          sop_class_interruption_ontime_pct: number | null
+          sop_class_interruption_total: number | null
+          sop_first_call_ontime_pct: number | null
+          sop_first_call_total: number | null
+          sop_total: number | null
+          total_audits: number | null
+          total_leads: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          calls_monitored?: number | null
+          class_1_plus_pct?: number | null
+          class_12_plus_pct?: number | null
+          class_8_plus_pct?: number | null
+          coaching_tickets_completed?: number | null
+          coaching_tickets_pending?: number | null
+          created_at?: string
+          id?: string
+          period_end: string
+          period_start: string
+          quality_score_avg?: number | null
+          referral_leads_achieved?: number | null
+          referral_leads_target?: number | null
+          referral_paid_achieved?: number | null
+          referral_paid_target?: number | null
+          sop_absence_ontime_pct?: number | null
+          sop_absence_total?: number | null
+          sop_avg_ontime_pct?: number | null
+          sop_class_interruption_ontime_pct?: number | null
+          sop_class_interruption_total?: number | null
+          sop_first_call_ontime_pct?: number | null
+          sop_first_call_total?: number | null
+          sop_total?: number | null
+          total_audits?: number | null
+          total_leads?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          calls_monitored?: number | null
+          class_1_plus_pct?: number | null
+          class_12_plus_pct?: number | null
+          class_8_plus_pct?: number | null
+          coaching_tickets_completed?: number | null
+          coaching_tickets_pending?: number | null
+          created_at?: string
+          id?: string
+          period_end?: string
+          period_start?: string
+          quality_score_avg?: number | null
+          referral_leads_achieved?: number | null
+          referral_leads_target?: number | null
+          referral_paid_achieved?: number | null
+          referral_paid_target?: number | null
+          sop_absence_ontime_pct?: number | null
+          sop_absence_total?: number | null
+          sop_avg_ontime_pct?: number | null
+          sop_class_interruption_ontime_pct?: number | null
+          sop_class_interruption_total?: number | null
+          sop_first_call_ontime_pct?: number | null
+          sop_first_call_total?: number | null
+          sop_total?: number | null
+          total_audits?: number | null
+          total_leads?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       audit_rule_evaluations: {
         Row: {
           audit_id: string
@@ -771,6 +861,63 @@ export type Database = {
         }
         Relationships: []
       }
+      user_status: {
+        Row: {
+          created_at: string
+          id: string
+          status: Database["public"]["Enums"]["user_status_type"]
+          status_started_at: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          status?: Database["public"]["Enums"]["user_status_type"]
+          status_started_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          status?: Database["public"]["Enums"]["user_status_type"]
+          status_started_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_status_history: {
+        Row: {
+          created_at: string
+          duration_minutes: number | null
+          ended_at: string | null
+          id: string
+          started_at: string
+          status: Database["public"]["Enums"]["user_status_type"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          duration_minutes?: number | null
+          ended_at?: string | null
+          id?: string
+          started_at: string
+          status: Database["public"]["Enums"]["user_status_type"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          duration_minutes?: number | null
+          ended_at?: string | null
+          id?: string
+          started_at?: string
+          status?: Database["public"]["Enums"]["user_status_type"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -842,6 +989,13 @@ export type Database = {
       sop_rule_type: "common_concern" | "soft_skill" | "sla"
       ticket_priority: "low" | "medium" | "high" | "urgent"
       ticket_status: "open" | "in_progress" | "resolved" | "closed"
+      user_status_type:
+        | "unavailable"
+        | "available"
+        | "coaching"
+        | "break_15"
+        | "lunch_60"
+        | "management_activity"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1006,6 +1160,14 @@ export const Constants = {
       sop_rule_type: ["common_concern", "soft_skill", "sla"],
       ticket_priority: ["low", "medium", "high", "urgent"],
       ticket_status: ["open", "in_progress", "resolved", "closed"],
+      user_status_type: [
+        "unavailable",
+        "available",
+        "coaching",
+        "break_15",
+        "lunch_60",
+        "management_activity",
+      ],
     },
   },
 } as const

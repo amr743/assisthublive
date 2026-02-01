@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { StatusSelector } from '@/components/dashboard/StatusSelector';
 interface MainLayoutProps {
   children: React.ReactNode;
 }
@@ -79,6 +80,8 @@ export function MainLayout({ children }: MainLayoutProps) {
               </Badge>
             </div>
             <div className="flex items-center gap-3">
+              {/* User Status Selector */}
+              <StatusSelector />
               {/* Dev Role Switcher */}
               <div className="flex items-center gap-2 px-2 py-1 bg-amber-500/10 border border-amber-500/30 rounded-md">
                 <FlaskConical className="h-4 w-4 text-amber-500" />
