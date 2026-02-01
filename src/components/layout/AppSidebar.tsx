@@ -1,11 +1,19 @@
 import { 
   LayoutDashboard, 
-  Phone, 
-  Users, 
-  ClipboardList, 
+  PhoneCall,
+  Monitor,
   BarChart3, 
-  Settings, 
+  Star,
   Heart,
+  Ticket,
+  History,
+  MessageSquare,
+  BookOpen,
+  Bot,
+  Users,
+  Calendar,
+  Settings, 
+  Database,
   LogOut,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
@@ -47,30 +55,69 @@ const roleLabels: Record<AppRole, string> = {
   quality: 'Quality'
 };
 
+// Define tab access permissions based on role
+const tabPermissions: Record<string, AppRole[]> = {
+  'start-live-call': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'monitor': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'lnd_management', 'trainer', 'quality'],
+  'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
+  'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'lnd_management', 'trainer', 'quality'],
+  'coaching-hub': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'tickets': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
+  'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
+  'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
+  'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'role-overview': ['admin', 'business_line_manager', 'operation_manager'],
+  'planner': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'system-settings': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'lnd_management', 'trainer', 'quality'],
+  'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team'],
+};
+
+interface NavItem {
+  title: string;
+  url: string;
+  icon: React.ElementType;
+  slug: string;
+}
+
+const mainNavItems: NavItem[] = [
+  { title: 'Dashboard', url: '/', icon: LayoutDashboard, slug: 'dashboard' },
+  { title: 'Start Live Call', url: '/start-live-call', icon: PhoneCall, slug: 'start-live-call' },
+  { title: 'Monitor', url: '/monitor', icon: Monitor, slug: 'monitor' },
+  { title: 'Metrics Dashboard', url: '/metrics-dashboard', icon: BarChart3, slug: 'metrics-dashboard' },
+  { title: 'Web Rater', url: '/web-rater', icon: Star, slug: 'web-rater' },
+  { title: 'Coaching Hub', url: '/coaching-hub', icon: Heart, slug: 'coaching-hub' },
+  { title: 'Tickets', url: '/tickets', icon: Ticket, slug: 'tickets' },
+];
+
+const toolsNavItems: NavItem[] = [
+  { title: 'Audit History', url: '/audit-history', icon: History, slug: 'audit-history' },
+  { title: 'Customer Feedback', url: '/customer-feedback', icon: MessageSquare, slug: 'customer-feedback' },
+  { title: 'Knowledge Base', url: '/knowledge-base', icon: BookOpen, slug: 'knowledge-base' },
+  { title: '51Talk Assist', url: '/51talk-assist', icon: Bot, slug: '51talk-assist' },
+];
+
+const managementNavItems: NavItem[] = [
+  { title: 'Role Overview', url: '/role-overview', icon: Users, slug: 'role-overview' },
+  { title: 'Planner', url: '/planner', icon: Calendar, slug: 'planner' },
+  { title: 'System Settings', url: '/system-settings', icon: Settings, slug: 'system-settings' },
+  { title: 'SharePoint Database', url: '/sharepoint-database', icon: Database, slug: 'sharepoint-database' },
+];
+
 export function AppSidebar() {
   const { profile, role, signOut } = useAuth();
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
 
-  const mainNavItems = [
-    { title: 'Dashboard', url: '/', icon: LayoutDashboard },
-    { title: 'Calls', url: '/calls', icon: Phone },
-    { title: 'Coaching', url: '/coaching', icon: Heart, roles: ['coach', 'team_leader', 'operation_manager', 'business_line_manager', 'lnd_management', 'admin'] as AppRole[] },
-  ];
+  const hasAccess = (slug: string) => {
+    if (slug === 'dashboard') return true; // Dashboard always accessible
+    const allowedRoles = tabPermissions[slug];
+    return allowedRoles ? allowedRoles.includes(role) : false;
+  };
 
-  const managementItems = [
-    { title: 'Team', url: '/team', icon: Users, roles: ['team_leader', 'operation_manager', 'business_line_manager', 'admin'] as AppRole[] },
-    { title: 'Tasks', url: '/tasks', icon: ClipboardList },
-    { title: 'Analytics', url: '/analytics', icon: BarChart3, roles: ['operation_manager', 'business_line_manager', 'admin', 'reporting_team'] as AppRole[] },
-  ];
-
-  const filteredMainNav = mainNavItems.filter(
-    item => !item.roles || item.roles.includes(role)
-  );
-
-  const filteredManagement = managementItems.filter(
-    item => !item.roles || item.roles.includes(role)
-  );
+  const filteredMainNav = mainNavItems.filter(item => hasAccess(item.slug));
+  const filteredToolsNav = toolsNavItems.filter(item => hasAccess(item.slug));
+  const filteredManagementNav = managementNavItems.filter(item => hasAccess(item.slug));
 
   const handleSignOut = async () => {
     await signOut();
@@ -82,12 +129,32 @@ export function AppSidebar() {
     .join('')
     .toUpperCase() || '?';
 
+  const renderNavItems = (items: NavItem[]) => (
+    <SidebarMenu>
+      {items.map((item) => (
+        <SidebarMenuItem key={item.title}>
+          <SidebarMenuButton asChild>
+            <NavLink 
+              to={item.url} 
+              end={item.url === '/'} 
+              className="flex items-center gap-3 px-3 py-2 rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
+              activeClassName="bg-sidebar-accent text-sidebar-foreground font-medium"
+            >
+              <item.icon className="h-4 w-4" />
+              {!collapsed && <span>{item.title}</span>}
+            </NavLink>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ))}
+    </SidebarMenu>
+  );
+
   return (
     <Sidebar className="border-r border-sidebar-border">
       <SidebarHeader className="p-4">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-sidebar-primary">
-            <Phone className="h-5 w-5 text-sidebar-primary-foreground" />
+            <PhoneCall className="h-5 w-5 text-sidebar-primary-foreground" />
           </div>
           {!collapsed && (
             <div>
@@ -99,69 +166,32 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel className="text-sidebar-foreground/60">Main</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {filteredMainNav.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton asChild>
-                    <NavLink 
-                      to={item.url} 
-                      end={item.url === '/'} 
-                      className="flex items-center gap-3 px-3 py-2 rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
-                      activeClassName="bg-sidebar-accent text-sidebar-foreground font-medium"
-                    >
-                      <item.icon className="h-4 w-4" />
-                      {!collapsed && <span>{item.title}</span>}
-                    </NavLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {filteredMainNav.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel className="text-sidebar-foreground/60">Main</SidebarGroupLabel>
+            <SidebarGroupContent>
+              {renderNavItems(filteredMainNav)}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
-        <SidebarGroup>
-          <SidebarGroupLabel className="text-sidebar-foreground/60">Management</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {filteredManagement.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton asChild>
-                    <NavLink 
-                      to={item.url} 
-                      className="flex items-center gap-3 px-3 py-2 rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
-                      activeClassName="bg-sidebar-accent text-sidebar-foreground font-medium"
-                    >
-                      <item.icon className="h-4 w-4" />
-                      {!collapsed && <span>{item.title}</span>}
-                    </NavLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {filteredToolsNav.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel className="text-sidebar-foreground/60">Tools</SidebarGroupLabel>
+            <SidebarGroupContent>
+              {renderNavItems(filteredToolsNav)}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild>
-                  <NavLink 
-                    to="/settings" 
-                    className="flex items-center gap-3 px-3 py-2 rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
-                    activeClassName="bg-sidebar-accent text-sidebar-foreground font-medium"
-                  >
-                    <Settings className="h-4 w-4" />
-                    {!collapsed && <span>Settings</span>}
-                  </NavLink>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {filteredManagementNav.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel className="text-sidebar-foreground/60">Management</SidebarGroupLabel>
+            <SidebarGroupContent>
+              {renderNavItems(filteredManagementNav)}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </SidebarContent>
 
       <SidebarFooter className="p-4 border-t border-sidebar-border">
