@@ -98,6 +98,7 @@ export type Database = {
       }
       customers: {
         Row: {
+          age: number
           behavior_remark: string | null
           created_at: string
           created_by: string
@@ -108,10 +109,12 @@ export type Database = {
           goal_type: Database["public"]["Enums"]["goal_type"] | null
           id: string
           name: string
+          phone: string
           student_id: string
           updated_at: string
         }
         Insert: {
+          age: number
           behavior_remark?: string | null
           created_at?: string
           created_by: string
@@ -122,10 +125,12 @@ export type Database = {
           goal_type?: Database["public"]["Enums"]["goal_type"] | null
           id?: string
           name: string
+          phone: string
           student_id: string
           updated_at?: string
         }
         Update: {
+          age?: number
           behavior_remark?: string | null
           created_at?: string
           created_by?: string
@@ -136,6 +141,7 @@ export type Database = {
           goal_type?: Database["public"]["Enums"]["goal_type"] | null
           id?: string
           name?: string
+          phone?: string
           student_id?: string
           updated_at?: string
         }

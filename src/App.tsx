@@ -10,6 +10,7 @@ import { MainLayout } from "@/components/layout/MainLayout";
 // Pages
 import Dashboard from "./pages/Dashboard";
 import StartLiveCall from "./pages/StartLiveCall";
+import CustomerProfile from "./pages/CustomerProfile";
 import Monitor from "./pages/Monitor";
 import MetricsDashboard from "./pages/MetricsDashboard";
 import WebRater from "./pages/WebRater";
@@ -43,6 +44,11 @@ const App = () => (
             <Route path="/start-live-call" element={
               <ProtectedRoute>
                 <MainLayout><StartLiveCall /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/customer/:id" element={
+              <ProtectedRoute>
+                <MainLayout><CustomerProfile /></MainLayout>
               </ProtectedRoute>
             } />
             <Route path="/monitor" element={

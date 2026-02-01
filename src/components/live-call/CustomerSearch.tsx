@@ -10,6 +10,8 @@ export interface Customer {
   id: string;
   student_id: string;
   name: string;
+  age: number;
+  phone: string;
   follow_up_plan: 'weekly' | 'bi_weekly' | null;
   follow_up_day: string | null;
   follow_up_time: string | null;

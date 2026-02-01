@@ -16,6 +16,8 @@ import type { Customer } from './CustomerSearch';
 const customerSchema = z.object({
   student_id: z.string().min(1, 'Student ID is required'),
   name: z.string().min(1, 'Name is required'),
+  age: z.coerce.number().min(1, 'Age must be at least 1').max(120, 'Age must be at most 120'),
+  phone: z.string().min(10, 'Phone number must be at least 10 characters'),
   follow_up_plan: z.enum(['weekly', 'bi_weekly']).optional(),
   follow_up_day: z.string().optional(),
   follow_up_time: z.string().optional(),
@@ -44,6 +46,8 @@ export function CustomerProfileForm({ initialStudentId, onSuccess, onCancel }: C
     defaultValues: {
       student_id: initialStudentId || '',
       name: '',
+      age: undefined,
+      phone: '',
       follow_up_plan: undefined,
       follow_up_day: undefined,
       follow_up_time: '',
@@ -69,6 +73,8 @@ export function CustomerProfileForm({ initialStudentId, onSuccess, onCancel }: C
         .insert({
           student_id: data.student_id,
           name: data.name,
+          age: data.age,
+          phone: data.phone,
           follow_up_plan: data.follow_up_plan || null,
           follow_up_day: data.follow_up_day || null,
           follow_up_time: data.follow_up_time || null,
@@ -132,6 +138,37 @@ export function CustomerProfileForm({ initialStudentId, onSuccess, onCancel }: C
                     <FormLabel>Name *</FormLabel>
                     <FormControl>
                       <Input placeholder="Enter customer name" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="age"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Age *</FormLabel>
+                    <FormControl>
+                      <Input 
+                        type="number" 
+                        placeholder="Enter age" 
+                        {...field}
+                        value={field.value || ''}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="phone"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Phone Number *</FormLabel>
+                    <FormControl>
+                      <Input placeholder="Enter phone number" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
