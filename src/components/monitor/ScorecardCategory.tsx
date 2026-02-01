@@ -8,6 +8,7 @@ interface Attribute {
   id: string;
   attribute_name: string;
   description: string | null;
+  weight?: number;
 }
 
 interface ScorecardItemData {
@@ -17,6 +18,7 @@ interface ScorecardItemData {
 
 interface ScorecardCategoryProps {
   category: string;
+  categoryWeight: number;
   attributes: Attribute[];
   scorecardData: Record<string, ScorecardItemData>;
   onItemChange: (attributeId: string, data: ScorecardItemData) => void;
@@ -24,6 +26,7 @@ interface ScorecardCategoryProps {
 
 export function ScorecardCategory({
   category,
+  categoryWeight,
   attributes,
   scorecardData,
   onItemChange,
@@ -31,6 +34,12 @@ export function ScorecardCategory({
   const [isOpen, setIsOpen] = useState(true);
 
   const categoryLabels: Record<string, string> = {
+    // New 51Talk categories
+    soft_skills: 'Soft Skills',
+    process_compliance: 'Process Compliance',
+    forms_audit: 'Forms Audit',
+    customer_engagement: 'Customer Engagement',
+    // Legacy CARE categories (for backwards compatibility)
     compassion: 'Compassion',
     accountability: 'Accountability',
     resolution: 'Resolution',
@@ -38,6 +47,12 @@ export function ScorecardCategory({
   };
 
   const categoryColors: Record<string, string> = {
+    // New 51Talk categories
+    soft_skills: 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300',
+    process_compliance: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
+    forms_audit: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
+    customer_engagement: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
+    // Legacy CARE categories
     compassion: 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300',
     accountability: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
     resolution: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
@@ -48,6 +63,7 @@ export function ScorecardCategory({
   const evaluated = attributes.filter((a) => scorecardData[a.id]?.passed !== null);
   const passed = evaluated.filter((a) => scorecardData[a.id]?.passed === true);
   const score = evaluated.length > 0 ? Math.round((passed.length / evaluated.length) * 100) : null;
+  const weightedContribution = score !== null ? (score * categoryWeight) / 100 : null;
 
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpen}>
@@ -62,12 +78,20 @@ export function ScorecardCategory({
             <Badge className={categoryColors[category]}>
               {categoryLabels[category] || category}
             </Badge>
+            <span className="text-xs text-muted-foreground font-medium">
+              ({categoryWeight}% weight)
+            </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             {score !== null && (
-              <span className={`text-sm font-medium ${score >= 75 ? 'text-green-600' : score >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
-                {score}%
-              </span>
+              <>
+                <span className={`text-sm font-medium ${score >= 75 ? 'text-green-600' : score >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                  {score}%
+                </span>
+                <span className="text-xs text-primary font-medium">
+                  +{weightedContribution?.toFixed(1)}
+                </span>
+              </>
             )}
             <span className="text-xs text-muted-foreground">
               {passed.length}/{attributes.length}

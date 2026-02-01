@@ -69,7 +69,7 @@ export function QualityScorecardTab({
   };
 
   const handleAutoFill = () => {
-    if (!analysis?.care_scores) {
+    if (!analysis?.category_scores && !analysis?.care_scores) {
       toast({
         title: 'No analysis available',
         description: 'Run call analysis first to auto-fill scorecard.',
@@ -80,15 +80,44 @@ export function QualityScorecardTab({
 
     setIsAutoFilling(true);
     
-    // Simple auto-fill based on category scores
     const newScorecardData: Record<string, ScorecardItemData> = {};
     
+    // Map analysis items to scorecard attributes
+    const itemMappings: Record<string, string[]> = {
+      soft_skills: ['showing_empathy', 'acknowledgment', 'reassurance', 'solutions_oriented', 'ownership', 'willingness_to_help'],
+      process_compliance: ['policy_mentioning', 'right_system_action', 'solving_concern'],
+      forms_audit: ['proper_clear_remark'],
+      customer_engagement: ['referral_mention', 'app_guidance', 'first_call_resolution', 'follow_up_booking', 'all_concerns_documented', 'all_actions_documented'],
+    };
+
     attributes.forEach((attr) => {
-      const categoryScore = analysis.care_scores[attr.category]?.score || 0;
-      // If category score is 70+, mark items as passed (simplified logic)
+      // Try to find matching analysis item
+      const categoryScore = analysis.category_scores?.[attr.category as keyof typeof analysis.category_scores];
+      
+      if (categoryScore && 'items' in categoryScore) {
+        const items = categoryScore.items as Record<string, { passed: boolean; evidence: string }>;
+        // Find matching item by checking attribute name similarity
+        const attrKey = attr.attribute_name.toLowerCase().replace(/[^a-z]/g, '_');
+        const matchingItem = Object.entries(items).find(([key]) => 
+          attrKey.includes(key.replace(/_/g, '')) || key.includes(attrKey.replace(/_/g, ''))
+        );
+        
+        if (matchingItem) {
+          newScorecardData[attr.id] = {
+            passed: matchingItem[1].passed,
+            notes: `AI Analysis: ${matchingItem[1].evidence || 'Auto-filled from analysis'}`,
+          };
+          return;
+        }
+      }
+
+      // Fallback: use category score threshold
+      const score = analysis.category_scores?.[attr.category as keyof typeof analysis.category_scores]?.score || 
+                   analysis.care_scores?.[attr.category as keyof typeof analysis.care_scores]?.score || 0;
+      
       newScorecardData[attr.id] = {
-        passed: categoryScore >= 70,
-        notes: `Auto-filled based on AI analysis (${categoryScore}% category score)`,
+        passed: score >= 70,
+        notes: `Auto-filled based on AI analysis (${score}% category score)`,
       };
     });
 
@@ -108,13 +137,37 @@ export function QualityScorecardTab({
     return acc;
   }, {} as Record<string, Attribute[]>);
 
-  // Calculate overall score
-  const totalAttributes = attributes.length;
-  const evaluatedItems = attributes.filter((a) => scorecardData[a.id]?.passed !== null);
-  const passedItems = evaluatedItems.filter((a) => scorecardData[a.id]?.passed === true);
-  const overallScore = evaluatedItems.length > 0 
-    ? Math.round((passedItems.length / evaluatedItems.length) * 100) 
-    : 0;
+  // Calculate weighted overall score
+  const calculateWeightedScore = () => {
+    const categoryWeights: Record<string, number> = {
+      soft_skills: 50,
+      process_compliance: 30,
+      forms_audit: 10,
+      customer_engagement: 10,
+    };
+    
+    let totalWeightedScore = 0;
+    let totalWeight = 0;
+
+    Object.keys(categoryWeights).forEach((category) => {
+      const categoryAttrs = attributes.filter((a) => a.category === category);
+      if (categoryAttrs.length === 0) return;
+      
+      const evaluated = categoryAttrs.filter((a) => scorecardData[a.id]?.passed !== null);
+      if (evaluated.length === 0) return;
+      
+      const passed = evaluated.filter((a) => scorecardData[a.id]?.passed === true);
+      const categoryScore = (passed.length / evaluated.length) * 100;
+      const weight = categoryWeights[category];
+      
+      totalWeightedScore += (categoryScore * weight) / 100;
+      totalWeight += weight;
+    });
+
+    return totalWeight > 0 ? totalWeightedScore : 0;
+  };
+
+  const weightedOverallScore = calculateWeightedScore();
 
   if (isLoading) {
     return (
@@ -134,21 +187,18 @@ export function QualityScorecardTab({
         <CardContent className="p-4">
           <div className="flex items-center justify-between mb-3">
             <div>
-              <p className="text-sm font-medium text-muted-foreground">Overall Quality Score</p>
-              <p className={`text-4xl font-bold ${overallScore >= 75 ? 'text-green-600' : overallScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
-                {overallScore}%
+              <p className="text-sm font-medium text-muted-foreground">Weighted Quality Score</p>
+              <p className={`text-4xl font-bold ${weightedOverallScore >= 75 ? 'text-green-600' : weightedOverallScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                {weightedOverallScore.toFixed(1)}%
               </p>
             </div>
             <div className="text-right">
-              <p className="text-sm text-muted-foreground">
-                {passedItems.length} / {evaluatedItems.length} passed
-              </p>
               <p className="text-xs text-muted-foreground">
-                {totalAttributes - evaluatedItems.length} not evaluated
+                Soft Skills (50%) + Process (30%) + Forms (10%) + Engagement (10%)
               </p>
             </div>
           </div>
-          <Progress value={overallScore} className="h-2" />
+          <Progress value={weightedOverallScore} className="h-2" />
         </CardContent>
       </Card>
 
@@ -176,24 +226,33 @@ export function QualityScorecardTab({
 
       {/* Scorecard Categories */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <ClipboardCheck className="h-4 w-4" />
-            CARE Framework Scorecard
-          </CardTitle>
-        </CardHeader>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center gap-2">
+          <ClipboardCheck className="h-4 w-4" />
+          51Talk Quality Scorecard
+        </CardTitle>
+      </CardHeader>
         <CardContent className="space-y-4">
-          {['compassion', 'accountability', 'resolution', 'empathy'].map((category) => (
-            groupedAttributes[category] && (
-              <ScorecardCategory
-                key={category}
-                category={category}
-                attributes={groupedAttributes[category]}
-                scorecardData={scorecardData}
-                onItemChange={handleItemChange}
-              />
-            )
-          ))}
+          {['soft_skills', 'process_compliance', 'forms_audit', 'customer_engagement'].map((category) => {
+            const categoryWeights: Record<string, number> = {
+              soft_skills: 50,
+              process_compliance: 30,
+              forms_audit: 10,
+              customer_engagement: 10,
+            };
+            return (
+              groupedAttributes[category] && (
+                <ScorecardCategory
+                  key={category}
+                  category={category}
+                  categoryWeight={categoryWeights[category] || 25}
+                  attributes={groupedAttributes[category]}
+                  scorecardData={scorecardData}
+                  onItemChange={handleItemChange}
+                />
+              )
+            );
+          })}
         </CardContent>
       </Card>
     </div>
