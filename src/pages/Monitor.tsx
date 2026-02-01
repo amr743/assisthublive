@@ -1,68 +1,148 @@
-import { Monitor as MonitorIcon, Users, Phone, Clock } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useState } from 'react';
+import { Monitor as MonitorIcon } from 'lucide-react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CallUploadTab } from '@/components/monitor/CallUploadTab';
+import { RemarkAuditTab } from '@/components/monitor/RemarkAuditTab';
+import { QualityScorecardTab } from '@/components/monitor/QualityScorecardTab';
+import { CoachingTicketTab } from '@/components/monitor/CoachingTicketTab';
+import { CoachingPoint } from '@/components/monitor/CoachingPointsList';
+import { ActionItem } from '@/components/monitor/ActionItemsList';
+import { toast } from '@/hooks/use-toast';
+
+interface ScorecardItemData {
+  passed: boolean | null;
+  notes: string;
+}
 
 export default function Monitor() {
+  const [activeTab, setActiveTab] = useState('upload');
+  
+  // Call Upload & Analysis State
+  const [auditData, setAuditData] = useState({
+    audioUrl: '',
+    agentId: '',
+    agentName: '',
+    studentId: '',
+    studentName: '',
+    customerId: null as string | null,
+    transcript: '',
+    analysis: null as any,
+  });
+
+  // Remark Audit State
+  const [remarkData, setRemarkData] = useState({
+    screenshotUrl: '',
+    screenshotBase64: '',
+    remarkAnalysis: null as any,
+    manualRemarkText: '',
+  });
+
+  // Scorecard State
+  const [scorecardData, setScorecardData] = useState<Record<string, ScorecardItemData>>({});
+
+  // Coaching State
+  const [coachingData, setCoachingData] = useState({
+    points: [] as CoachingPoint[],
+    actionItems: [] as ActionItem[],
+    coachingMinutes: 15,
+  });
+
+  // Calculate overall score from scorecard
+  const calculateOverallScore = () => {
+    const items = Object.values(scorecardData);
+    const evaluated = items.filter((i) => i.passed !== null);
+    const passed = evaluated.filter((i) => i.passed === true);
+    return evaluated.length > 0 ? Math.round((passed.length / evaluated.length) * 100) : 0;
+  };
+
+  const handleCoachingSubmit = () => {
+    // Reset form after successful submission
+    setAuditData({
+      audioUrl: '',
+      agentId: '',
+      agentName: '',
+      studentId: '',
+      studentName: '',
+      customerId: null,
+      transcript: '',
+      analysis: null,
+    });
+    setRemarkData({
+      screenshotUrl: '',
+      screenshotBase64: '',
+      remarkAnalysis: null,
+      manualRemarkText: '',
+    });
+    setScorecardData({});
+    setCoachingData({
+      points: [],
+      actionItems: [],
+      coachingMinutes: 15,
+    });
+    setActiveTab('upload');
+    
+    toast({
+      title: 'Audit complete',
+      description: 'Coaching ticket submitted and form reset for new audit.',
+    });
+  };
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-foreground">Monitor</h1>
-        <p className="text-muted-foreground">Real-time call monitoring dashboard</p>
+        <h1 className="text-3xl font-bold text-foreground flex items-center gap-2">
+          <MonitorIcon className="h-8 w-8" />
+          Call Quality Auditing Hub
+        </h1>
+        <p className="text-muted-foreground">
+          Audit agent calls, analyze quality, and create coaching tickets
+        </p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Calls</CardTitle>
-            <Phone className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">12</div>
-            <p className="text-xs text-muted-foreground">+2 from last hour</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Agents Online</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">24</div>
-            <p className="text-xs text-muted-foreground">3 on break</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg Wait Time</CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">1:23</div>
-            <p className="text-xs text-muted-foreground">-12s from target</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Queue</CardTitle>
-            <MonitorIcon className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">5</div>
-            <p className="text-xs text-muted-foreground">Customers waiting</p>
-          </CardContent>
-        </Card>
-      </div>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="grid w-full grid-cols-4">
+          <TabsTrigger value="upload">Call Upload & Analysis</TabsTrigger>
+          <TabsTrigger value="remark">AI Remark Audit</TabsTrigger>
+          <TabsTrigger value="scorecard">Quality Scorecard</TabsTrigger>
+          <TabsTrigger value="coaching">Coaching Ticket</TabsTrigger>
+        </TabsList>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Live Call Feed</CardTitle>
-          <CardDescription>Monitor active calls in real-time</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <p className="text-muted-foreground text-center py-8">
-            Live monitoring feed will be displayed here
-          </p>
-        </CardContent>
-      </Card>
+        <TabsContent value="upload" className="mt-6">
+          <CallUploadTab
+            auditData={auditData}
+            onUpdate={(data) => setAuditData((prev) => ({ ...prev, ...data }))}
+          />
+        </TabsContent>
+
+        <TabsContent value="remark" className="mt-6">
+          <RemarkAuditTab
+            auditData={remarkData}
+            onUpdate={(data) => setRemarkData((prev) => ({ ...prev, ...data }))}
+          />
+        </TabsContent>
+
+        <TabsContent value="scorecard" className="mt-6">
+          <QualityScorecardTab
+            scorecardData={scorecardData}
+            analysis={auditData.analysis}
+            onScorecardChange={setScorecardData}
+          />
+        </TabsContent>
+
+        <TabsContent value="coaching" className="mt-6">
+          <CoachingTicketTab
+            auditData={{
+              agentId: auditData.agentId,
+              agentName: auditData.agentName,
+              analysis: auditData.analysis,
+              overallScore: calculateOverallScore(),
+            }}
+            coachingData={coachingData}
+            onCoachingChange={(data) => setCoachingData((prev) => ({ ...prev, ...data }))}
+            onSubmit={handleCoachingSubmit}
+          />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
