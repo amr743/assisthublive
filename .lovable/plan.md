@@ -1,383 +1,286 @@
 
 
-# Monitor Tab - Call Quality Auditing Hub
+# 51Talk Adult LOB - AI Quality Analyst Agent
 
 ## Overview
 
-Transform the Monitor page into a comprehensive call quality auditing hub with AI-powered transcription, analysis, and coaching workflow. This page will serve managers, seniors, and coaches to audit agent calls against quality guidelines.
+Create an AI-powered Quality Analyst agent specialized for 51Talk Adult LOB that analyzes customer service and sales calls from a customer relations perspective. The agent will have advanced analysis capabilities and use a weighted quality scorecard aligned with 51Talk's specific requirements.
 
 ---
 
-## Page Structure (Tabbed Interface)
+## AI Agent Capabilities
+
+### Analysis Skills
+
+| Skill | Description |
+|-------|-------------|
+| **Customer Tone Analysis** | Detect customer emotions, frustration levels, satisfaction indicators throughout the call |
+| **Agent Tone Analysis** | Evaluate agent's warmth, professionalism, confidence, and empathy in voice/language |
+| **Customer Feedback Analysis** | Identify explicit and implicit customer feedback, satisfaction signals |
+| **Root Cause Analysis** | Determine the underlying issue behind the customer's concern |
+| **Agent Skill Assessment** | Evaluate customer handling from both customer service and sales perspective |
+
+---
+
+## New Weighted Quality Scorecard
+
+### Score Categories & Weights
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────┐
-│  MONITOR - Call Quality Auditing Hub                                      │
-│  ─────────────────────────────────────────────────────────────────────── │
-│  [Call Upload & Analysis]  [AI Remark Audit]  [Quality Scorecard]  [Coaching Ticket]  │
-├──────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  Tab Content Area                                                        │
-│                                                                          │
-└──────────────────────────────────────────────────────────────────────────┘
+                              Quality Scorecard
+ ──────────────────────────────────────────────────────────────────────
+ 
+  SOFT SKILLS (50%)                                    Score: __/100
+  ├── Showing Empathy                                     [YES] [NO]
+  ├── Acknowledgment                                      [YES] [NO]
+  ├── Reassurance                                         [YES] [NO]
+  ├── Solutions-oriented mindset                          [YES] [NO]
+  ├── Ownership                                           [YES] [NO]
+  └── Willingness to help                                 [YES] [NO]
+  
+  PROCESS COMPLIANCE (30%)                             Score: __/100
+  ├── Company policy mentioning                           [YES] [NO]
+  ├── Taking the right action on the system               [YES] [NO]
+  └── Solving the customer concern                        [YES] [NO]
+  
+  FORMS AUDIT (10%)                                    Score: __/100
+  └── Writing proper clear remark on account              [YES] [NO]
+  
+  CUSTOMER ENGAGEMENT (10%)                            Score: __/100
+  ├── Mentioning referrals (proper sales technique)       [YES] [NO]
+  ├── Guiding customer through app (self-help)            [YES] [NO]
+  ├── First call resolution achieved                      [YES] [NO]
+  ├── Booking follow-up time with customer                [YES] [NO]
+  ├── All concerns documented in remark                   [YES] [NO]
+  └── All resolutions/actions documented in remark        [YES] [NO]
+ 
+ ──────────────────────────────────────────────────────────────────────
+  WEIGHTED TOTAL SCORE:  __%
 ```
 
----
-
-## Tab 1: Call Upload & Analysis
-
-### Features
-1. **Audio Upload Section**
-   - Drag & drop audio file upload
-   - Option to select from Audit History (existing call recordings)
-   - Supported formats: MP3, WAV, M4A, WebM
-
-2. **Agent & Student Selection**
-   - Agent dropdown (fetches team members based on role)
-   - Student ID search/input (links to customer profile)
-
-3. **AI Transcription**
-   - Button to trigger transcription
-   - Live transcription display with timestamps
-   - Edit capability for manual corrections
-
-4. **AI Call Analysis Report**
-   - Analyzes transcript against quality guidelines
-   - Generates structured report with:
-     - Call Summary
-     - CARE Framework Scores
-     - Strengths identified
-     - Areas for improvement
-     - Specific coaching recommendations
-
-5. **Mode Toggle**
-   - AI Mode: Full automation
-   - Manual Mode: Manual transcription input, skip AI analysis
-
----
-
-## Tab 2: AI Remark Audit
-
-### Features
-1. **Screenshot Upload**
-   - Upload image of remark from original CRM
-   - Drag & drop or click to upload
-   - Preview of uploaded image
-
-2. **AI Analysis**
-   - OCR extraction of text from screenshot
-   - Analysis against quality remark guidelines:
-     - Completeness check
-     - Grammar and spelling
-     - Action items documented
-     - Follow-up information included
-     - Professional tone
-   - Scoring and recommendations
-
-3. **Manual Override**
-   - Option to manually input remark text
-   - Side-by-side comparison
-
----
-
-## Tab 3: Quality Scorecard
-
-### Structure
-Hierarchical list of quality attributes with sub-attributes, each with Yes/No toggle.
+### Scoring Logic
 
 ```text
-┌─────────────────────────────────────────────────────────────────┐
-│ CARE Framework Scorecard                                         │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│ ▼ COMPASSION                                                    │
-│   ├── □ Greeted customer warmly              [YES] [NO]         │
-│   ├── □ Used customer's name                 [YES] [NO]         │
-│   ├── □ Showed understanding of situation    [YES] [NO]         │
-│   └── □ Apologized when appropriate          [YES] [NO]         │
-│                                                                 │
-│ ▼ ACCOUNTABILITY                                                │
-│   ├── □ Took ownership of the issue          [YES] [NO]         │
-│   ├── □ Followed proper procedures           [YES] [NO]         │
-│   ├── □ Provided accurate information        [YES] [NO]         │
-│   └── □ Documented interaction properly      [YES] [NO]         │
-│                                                                 │
-│ ▼ RESOLUTION                                                    │
-│   ├── □ Identified customer's needs          [YES] [NO]         │
-│   ├── □ Offered appropriate solution         [YES] [NO]         │
-│   ├── □ Confirmed customer satisfaction      [YES] [NO]         │
-│   └── □ Set proper expectations              [YES] [NO]         │
-│                                                                 │
-│ ▼ EMPATHY                                                       │
-│   ├── □ Listened actively                    [YES] [NO]         │
-│   ├── □ Acknowledged feelings                [YES] [NO]         │
-│   ├── □ Used empathetic language             [YES] [NO]         │
-│   └── □ Remained patient throughout          [YES] [NO]         │
-│                                                                 │
-│ ─────────────────────────────────────────────────────────────── │
-│ Score: 14/16 (87.5%)                    [Auto-Calculate Score]  │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### Features
-- Collapsible attribute categories
-- Yes/No toggle for each sub-attribute
-- Auto-calculated scores per category and overall
-- Notes field for each attribute
-- AI can pre-populate based on analysis (in AI mode)
-
----
-
-## Tab 4: Coaching Ticket
-
-### Features
-1. **Summary Section**
-   - Auto-populated from analysis and scorecard
-   - Overall score display
-   - Key metrics from CARE framework
-
-2. **Coaching Points**
-   - List of specific coaching items
-   - Priority level for each point
-   - Add/remove coaching points
-
-3. **Coaching Minutes**
-   - Estimated time for coaching session
-   - Topics to cover in coaching
-
-4. **Action Items**
-   - Specific actions for agent to take
-   - Due dates for follow-up
-
-5. **Submit to Coaching Hub**
-   - Creates coaching ticket linked to agent
-   - Appears in agent's Coaching Hub
-   - Notification to agent
-
----
-
-## Database Schema
-
-### New Tables
-
-**1. call_audits**
-```sql
-- id (uuid, primary key)
-- auditor_id (uuid, references auth.users)
-- agent_id (uuid, references auth.users)
-- customer_id (uuid, references customers, nullable)
-- call_id (uuid, references calls, nullable)
-- audio_url (text) -- uploaded audio file
-- transcript (text)
-- ai_analysis (jsonb) -- structured analysis report
-- remark_screenshot_url (text, nullable)
-- remark_audit_result (jsonb, nullable)
-- overall_score (numeric)
-- status (enum: draft, completed, submitted)
-- created_at, updated_at (timestamps)
-```
-
-**2. quality_attributes**
-```sql
-- id (uuid, primary key)
-- category (text) -- e.g., 'compassion', 'accountability'
-- attribute_name (text)
-- description (text, nullable)
-- display_order (integer)
-- is_active (boolean)
-- created_at (timestamp)
-```
-
-**3. audit_scorecard_items**
-```sql
-- id (uuid, primary key)
-- audit_id (uuid, references call_audits)
-- attribute_id (uuid, references quality_attributes)
-- passed (boolean, nullable) -- null = not evaluated
-- notes (text, nullable)
-- created_at (timestamp)
-```
-
-**4. coaching_tickets**
-```sql
-- id (uuid, primary key)
-- audit_id (uuid, references call_audits)
-- agent_id (uuid, references auth.users)
-- created_by (uuid, references auth.users)
-- coaching_points (jsonb) -- array of coaching items
-- coaching_minutes (integer) -- estimated coaching time
-- action_items (jsonb) -- array of actions
-- status (enum: pending, scheduled, completed)
-- scheduled_date (date, nullable)
-- completed_at (timestamp, nullable)
-- created_at, updated_at (timestamps)
-```
-
-### New Enums
-```sql
-CREATE TYPE audit_status AS ENUM ('draft', 'completed', 'submitted');
-CREATE TYPE coaching_status AS ENUM ('pending', 'scheduled', 'completed');
+Final Score = (Soft Skills Score x 0.50) + 
+              (Process Compliance Score x 0.30) + 
+              (Forms Audit Score x 0.10) + 
+              (Customer Engagement Score x 0.10)
 ```
 
 ---
 
-## Edge Functions
+## Database Changes
 
-### 1. analyze-call-quality
-- Input: transcript, call_type
-- Uses quality guidelines in system prompt
-- Returns: structured analysis with CARE scores, strengths, improvements
+### 1. Update quality_attributes Table
 
-### 2. audit-remark-screenshot
-- Input: screenshot (base64 image)
-- OCR extraction using AI
-- Analysis against remark guidelines
-- Returns: extracted text, compliance score, issues found
+Replace current CARE framework attributes with new weighted categories:
 
-### 3. generate-coaching-points
-- Input: analysis results, scorecard results
-- Generates prioritized coaching points
-- Returns: coaching items with priorities
+```sql
+-- Deactivate old CARE attributes
+UPDATE quality_attributes SET is_active = false;
+
+-- Insert new 51Talk quality attributes with weights
+INSERT INTO quality_attributes (category, attribute_name, description, display_order, weight)
+VALUES
+  -- Soft Skills (50%)
+  ('soft_skills', 'Showing Empathy', 'Agent demonstrated genuine empathy towards customer', 1, 50),
+  ('soft_skills', 'Acknowledgment', 'Agent acknowledged the customer concern', 2, 50),
+  ('soft_skills', 'Reassurance', 'Agent provided reassurance to the customer', 3, 50),
+  ('soft_skills', 'Solutions-oriented mindset', 'Agent focused on finding solutions', 4, 50),
+  ('soft_skills', 'Ownership', 'Agent took ownership of the issue', 5, 50),
+  ('soft_skills', 'Willingness to help', 'Agent showed genuine willingness to assist', 6, 50),
+  
+  -- Process Compliance (30%)
+  ('process_compliance', 'Company policy mentioning', 'Agent mentioned relevant company policies', 7, 30),
+  ('process_compliance', 'Taking right action on system', 'Agent performed correct system actions', 8, 30),
+  ('process_compliance', 'Solving customer concern', 'Agent resolved the customer issue', 9, 30),
+  
+  -- Forms Audit (10%)
+  ('forms_audit', 'Proper clear remark', 'Remark is clear, complete, and professional', 10, 10),
+  
+  -- Customer Engagement (10%)
+  ('customer_engagement', 'Referral mention', 'Agent mentioned referral program appropriately', 11, 10),
+  ('customer_engagement', 'App guidance', 'Agent guided customer through self-help options', 12, 10),
+  ('customer_engagement', 'First call resolution', 'Issue resolved on first contact', 13, 10),
+  ('customer_engagement', 'Follow-up booking', 'Scheduled follow-up if needed', 14, 10),
+  ('customer_engagement', 'All concerns documented', 'All concerns from call in remark', 15, 10),
+  ('customer_engagement', 'All actions documented', 'All resolutions/actions in remark', 16, 10);
+```
+
+### 2. Add weight column to quality_attributes
+
+```sql
+ALTER TABLE quality_attributes ADD COLUMN weight integer NOT NULL DEFAULT 25;
+```
+
+---
+
+## Edge Function Changes
+
+### Update analyze-call-quality Function
+
+New AI system prompt with 51Talk-specific guidelines:
+
+```text
+You are an AI Quality Analyst for 51Talk Adult LOB with expertise in customer relations 
+analysis. Analyze calls with these skills:
+
+**ANALYSIS CAPABILITIES:**
+1. Customer Tone Analysis - Detect emotions, frustration, satisfaction throughout the call
+2. Agent Tone Analysis - Evaluate warmth, professionalism, confidence, empathy
+3. Customer Feedback Analysis - Identify explicit/implicit feedback and satisfaction signals
+4. Root Cause Analysis - Determine the underlying issue behind customer concern
+5. Agent Skill Assessment - Evaluate from customer service AND sales perspective
+
+**QUALITY SCORECARD (Weighted):**
+
+1. SOFT SKILLS (50% weight):
+   - Showing Empathy: Genuine understanding of customer feelings
+   - Acknowledgment: Validating the customer's concern
+   - Reassurance: Providing comfort and confidence
+   - Solutions-oriented mindset: Focus on resolution
+   - Ownership: Taking responsibility
+   - Willingness to help: Genuine desire to assist
+
+2. PROCESS COMPLIANCE (30% weight):
+   - Company policy mentioning: Relevant policies communicated
+   - Taking right action on system: Correct system operations
+   - Solving customer concern: Issue resolution achieved
+
+3. FORMS AUDIT (10% weight):
+   - Proper clear remark: Complete, professional documentation
+
+4. CUSTOMER ENGAGEMENT (10% weight):
+   - Referral mention: Appropriate program introduction
+   - App guidance: Self-help options explained
+   - First call resolution: Issue resolved on first contact
+   - Follow-up booking: Scheduled if needed
+   - All concerns documented: Complete remark
+   - All actions documented: All resolutions noted
+
+**OUTPUT FORMAT (JSON):**
+{
+  "summary": "2-3 sentence call summary",
+  "customer_tone_analysis": {
+    "overall_sentiment": "positive/neutral/negative",
+    "emotions_detected": ["frustrated", "appreciative", etc.],
+    "satisfaction_indicators": "description"
+  },
+  "agent_tone_analysis": {
+    "professionalism": 0-100,
+    "empathy_level": 0-100,
+    "confidence": 0-100,
+    "notes": "description"
+  },
+  "root_cause": "The underlying issue...",
+  "category_scores": {
+    "soft_skills": { "score": 85, "weight": 50, "items": {...} },
+    "process_compliance": { "score": 90, "weight": 30, "items": {...} },
+    "forms_audit": { "score": 80, "weight": 10, "items": {...} },
+    "customer_engagement": { "score": 75, "weight": 10, "items": {...} }
+  },
+  "weighted_total_score": 85.5,
+  "strengths": [...],
+  "improvements": [...],
+  "coaching_recommendations": [...]
+}
+```
+
+---
+
+## Frontend Changes
+
+### 1. Update QualityScorecardTab.tsx
+
+- Change from CARE categories to new weighted categories
+- Display category weights (50%, 30%, 10%, 10%)
+- Calculate weighted total score instead of simple percentage
+- Show weight breakdown in score summary
+
+### 2. Update ScorecardCategory.tsx
+
+- Add weight display for each category
+- Show contribution to total score
+
+### 3. Update AIAnalysisReport.tsx
+
+- Add customer tone analysis section
+- Add agent tone analysis section  
+- Add root cause analysis display
+- Update scoring display to show weighted categories
+- Show weighted total score calculation
+
+### 4. Update Monitor.tsx
+
+- Update page title to reflect "51Talk Quality Analyst"
+- Add AI agent personality/branding
 
 ---
 
 ## Component Structure
 
 ```text
-src/
-├── pages/
-│   └── Monitor.tsx (complete rewrite)
-│
-├── components/
-│   └── monitor/
-│       ├── CallUploadTab.tsx
-│       ├── AudioUploader.tsx
-│       ├── AgentSelector.tsx
-│       ├── StudentSelector.tsx
-│       ├── TranscriptDisplay.tsx
-│       ├── AIAnalysisReport.tsx
-│       ├── RemarkAuditTab.tsx
-│       ├── ScreenshotUploader.tsx
-│       ├── RemarkAnalysisResult.tsx
-│       ├── QualityScorecardTab.tsx
-│       ├── ScorecardCategory.tsx
-│       ├── ScorecardItem.tsx
-│       ├── CoachingTicketTab.tsx
-│       ├── CoachingPointsList.tsx
-│       └── ActionItemsList.tsx
+src/components/monitor/
+├── AIAnalysisReport.tsx          (UPDATE - new analysis sections)
+├── QualityScorecardTab.tsx       (UPDATE - weighted categories)
+├── ScorecardCategory.tsx         (UPDATE - show weights)
+├── ToneAnalysisCard.tsx          (NEW - customer/agent tone display)
+├── RootCauseCard.tsx             (NEW - root cause analysis display)
+└── WeightedScoreDisplay.tsx      (NEW - weighted score calculation)
 ```
-
----
-
-## User Flow
-
-```text
-1. Manager opens Monitor tab
-          │
-          ▼
-2. Upload audio OR select from Audit History
-          │
-          ▼
-3. Select Agent ID and Student ID
-          │
-          ▼
-4. Click "Transcribe" → AI generates transcript
-          │
-          ▼
-5. Click "Analyze" → AI generates quality report
-          │
-          ▼
-6. (Optional) Upload remark screenshot for audit
-          │
-          ▼
-7. Review/complete Quality Scorecard (AI pre-fills or manual)
-          │
-          ▼
-8. Create Coaching Ticket with points & action items
-          │
-          ▼
-9. Submit → Ticket appears in Agent's Coaching Hub
-```
-
----
-
-## RLS Policies
-
-- **call_audits**: Auditors can CRUD their own audits; management can view all
-- **quality_attributes**: All authenticated users can read; only admins can modify
-- **audit_scorecard_items**: Same as call_audits (tied to audit ownership)
-- **coaching_tickets**: Created by auditors; agents can view their own tickets
 
 ---
 
 ## Files to Create/Modify
 
-| File | Action |
-|------|--------|
-| `supabase/migrations/...` | CREATE - New tables and enums |
-| `src/pages/Monitor.tsx` | REWRITE - Complete new implementation |
-| `src/components/monitor/CallUploadTab.tsx` | CREATE |
-| `src/components/monitor/AudioUploader.tsx` | CREATE |
-| `src/components/monitor/AgentSelector.tsx` | CREATE |
-| `src/components/monitor/StudentSelector.tsx` | CREATE |
-| `src/components/monitor/TranscriptDisplay.tsx` | CREATE |
-| `src/components/monitor/AIAnalysisReport.tsx` | CREATE |
-| `src/components/monitor/RemarkAuditTab.tsx` | CREATE |
-| `src/components/monitor/ScreenshotUploader.tsx` | CREATE |
-| `src/components/monitor/RemarkAnalysisResult.tsx` | CREATE |
-| `src/components/monitor/QualityScorecardTab.tsx` | CREATE |
-| `src/components/monitor/ScorecardCategory.tsx` | CREATE |
-| `src/components/monitor/ScorecardItem.tsx` | CREATE |
-| `src/components/monitor/CoachingTicketTab.tsx` | CREATE |
-| `src/components/monitor/CoachingPointsList.tsx` | CREATE |
-| `src/components/monitor/ActionItemsList.tsx` | CREATE |
-| `supabase/functions/analyze-call-quality/index.ts` | CREATE |
-| `supabase/functions/audit-remark-screenshot/index.ts` | CREATE |
-| `supabase/functions/generate-coaching-points/index.ts` | CREATE |
-| `supabase/config.toml` | MODIFY - Add new functions |
-| `src/pages/CoachingHub.tsx` | MODIFY - Display received coaching tickets |
+| File | Action | Description |
+|------|--------|-------------|
+| `supabase/migrations/...` | CREATE | Add weight column, seed new attributes |
+| `supabase/functions/analyze-call-quality/index.ts` | UPDATE | New 51Talk AI prompt |
+| `src/components/monitor/AIAnalysisReport.tsx` | UPDATE | New analysis sections |
+| `src/components/monitor/QualityScorecardTab.tsx` | UPDATE | Weighted categories |
+| `src/components/monitor/ScorecardCategory.tsx` | UPDATE | Show category weights |
+| `src/components/monitor/ToneAnalysisCard.tsx` | CREATE | Tone analysis display |
+| `src/components/monitor/RootCauseCard.tsx` | CREATE | Root cause display |
+| `src/components/monitor/WeightedScoreDisplay.tsx` | CREATE | Weighted scoring UI |
+| `src/pages/Monitor.tsx` | UPDATE | Branding updates |
 
 ---
 
-## Quality Attributes Seed Data
+## Weighted Score Calculation Example
 
-The system will be seeded with CARE framework attributes:
+```text
+Example Scores:
+- Soft Skills: 85% (5/6 passed) x 0.50 weight = 42.5
+- Process Compliance: 100% (3/3 passed) x 0.30 weight = 30.0
+- Forms Audit: 100% (1/1 passed) x 0.10 weight = 10.0
+- Customer Engagement: 67% (4/6 passed) x 0.10 weight = 6.7
 
-**Compassion (4 items)**
-- Greeted customer warmly
-- Used customer's name appropriately
-- Showed understanding of customer's situation
-- Apologized sincerely when appropriate
-
-**Accountability (4 items)**
-- Took ownership of the issue
-- Followed proper procedures
-- Provided accurate information
-- Documented interaction properly
-
-**Resolution (4 items)**
-- Identified customer's actual needs
-- Offered appropriate solution
-- Confirmed customer satisfaction
-- Set proper expectations for next steps
-
-**Empathy (4 items)**
-- Listened actively without interrupting
-- Acknowledged customer's feelings
-- Used empathetic language
-- Remained patient throughout the call
+WEIGHTED TOTAL: 42.5 + 30.0 + 10.0 + 6.7 = 89.2%
+```
 
 ---
 
-## Implementation Order
+## Quality Guidelines Reference
 
-1. Database migration (tables, enums, seed data, RLS)
-2. Edge functions for AI analysis
-3. Monitor page with tabbed interface
-4. Tab 1: Call Upload & Analysis components
-5. Tab 2: AI Remark Audit components
-6. Tab 3: Quality Scorecard components
-7. Tab 4: Coaching Ticket components
-8. Update CoachingHub to display received tickets
-9. Storage bucket for audio and screenshot uploads
+The AI agent will use these guidelines embedded in its system prompt:
+
+**Soft Skills Guidelines:**
+- Empathy: Use phrases like "I understand", acknowledge frustration
+- Acknowledgment: "I see what you mean", "I hear your concern"
+- Reassurance: "I'll make sure this is resolved", "You're in good hands"
+- Solutions-oriented: Focus on what CAN be done, not limitations
+- Ownership: "I'll personally ensure...", "Let me handle this for you"
+- Willingness: Proactive offers, "Is there anything else?"
+
+**Process Compliance Guidelines:**
+- Policy mentions: Explain policies when relevant to the issue
+- System actions: Follow SOPs, update records correctly
+- Resolution: Confirm issue is actually resolved before closing
+
+**Customer Engagement Guidelines:**
+- Referrals: Natural introduction, not forced sales pitch
+- App guidance: Empower customer with self-service options
+- FCR: Aim to resolve on first contact when possible
+- Follow-up: Book if resolution requires time
 
