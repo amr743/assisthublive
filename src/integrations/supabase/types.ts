@@ -14,6 +14,174 @@ export type Database = {
   }
   public: {
     Tables: {
+      calls: {
+        Row: {
+          agent_id: string
+          ai_generated_remark: string | null
+          call_type: Database["public"]["Enums"]["call_type"]
+          customer_id: string | null
+          duration_seconds: number | null
+          ended_at: string | null
+          id: string
+          recording_url: string | null
+          started_at: string
+          status: Database["public"]["Enums"]["call_status"]
+          transcription: string | null
+        }
+        Insert: {
+          agent_id: string
+          ai_generated_remark?: string | null
+          call_type: Database["public"]["Enums"]["call_type"]
+          customer_id?: string | null
+          duration_seconds?: number | null
+          ended_at?: string | null
+          id?: string
+          recording_url?: string | null
+          started_at?: string
+          status?: Database["public"]["Enums"]["call_status"]
+          transcription?: string | null
+        }
+        Update: {
+          agent_id?: string
+          ai_generated_remark?: string | null
+          call_type?: Database["public"]["Enums"]["call_type"]
+          customer_id?: string | null
+          duration_seconds?: number | null
+          ended_at?: string | null
+          id?: string
+          recording_url?: string | null
+          started_at?: string
+          status?: Database["public"]["Enums"]["call_status"]
+          transcription?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "calls_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_remarks: {
+        Row: {
+          agent_id: string
+          created_at: string
+          customer_id: string
+          id: string
+          remark_text: string
+        }
+        Insert: {
+          agent_id: string
+          created_at?: string
+          customer_id: string
+          id?: string
+          remark_text: string
+        }
+        Update: {
+          agent_id?: string
+          created_at?: string
+          customer_id?: string
+          id?: string
+          remark_text?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_remarks_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customers: {
+        Row: {
+          behavior_remark: string | null
+          created_at: string
+          created_by: string
+          follow_up_day: string | null
+          follow_up_plan: Database["public"]["Enums"]["follow_up_plan"] | null
+          follow_up_time: string | null
+          goal_description: string | null
+          goal_type: Database["public"]["Enums"]["goal_type"] | null
+          id: string
+          name: string
+          student_id: string
+          updated_at: string
+        }
+        Insert: {
+          behavior_remark?: string | null
+          created_at?: string
+          created_by: string
+          follow_up_day?: string | null
+          follow_up_plan?: Database["public"]["Enums"]["follow_up_plan"] | null
+          follow_up_time?: string | null
+          goal_description?: string | null
+          goal_type?: Database["public"]["Enums"]["goal_type"] | null
+          id?: string
+          name: string
+          student_id: string
+          updated_at?: string
+        }
+        Update: {
+          behavior_remark?: string | null
+          created_at?: string
+          created_by?: string
+          follow_up_day?: string | null
+          follow_up_plan?: Database["public"]["Enums"]["follow_up_plan"] | null
+          follow_up_time?: string | null
+          goal_description?: string | null
+          goal_type?: Database["public"]["Enums"]["goal_type"] | null
+          id?: string
+          name?: string
+          student_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      follow_up_schedules: {
+        Row: {
+          agent_id: string
+          created_at: string
+          customer_id: string
+          id: string
+          notes: string | null
+          scheduled_date: string
+          scheduled_time: string
+          status: Database["public"]["Enums"]["follow_up_status"]
+        }
+        Insert: {
+          agent_id: string
+          created_at?: string
+          customer_id: string
+          id?: string
+          notes?: string | null
+          scheduled_date: string
+          scheduled_time: string
+          status?: Database["public"]["Enums"]["follow_up_status"]
+        }
+        Update: {
+          agent_id?: string
+          created_at?: string
+          customer_id?: string
+          id?: string
+          notes?: string | null
+          scheduled_date?: string
+          scheduled_time?: string
+          status?: Database["public"]["Enums"]["follow_up_status"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "follow_up_schedules_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -165,6 +333,63 @@ export type Database = {
         }
         Relationships: []
       }
+      tickets: {
+        Row: {
+          call_id: string | null
+          created_at: string
+          customer_id: string | null
+          description: string | null
+          id: string
+          priority: Database["public"]["Enums"]["ticket_priority"]
+          status: Database["public"]["Enums"]["ticket_status"]
+          subject: string
+          submitted_by: string
+          ticket_type: string
+          updated_at: string
+        }
+        Insert: {
+          call_id?: string | null
+          created_at?: string
+          customer_id?: string | null
+          description?: string | null
+          id?: string
+          priority?: Database["public"]["Enums"]["ticket_priority"]
+          status?: Database["public"]["Enums"]["ticket_status"]
+          subject: string
+          submitted_by: string
+          ticket_type: string
+          updated_at?: string
+        }
+        Update: {
+          call_id?: string | null
+          created_at?: string
+          customer_id?: string | null
+          description?: string | null
+          id?: string
+          priority?: Database["public"]["Enums"]["ticket_priority"]
+          status?: Database["public"]["Enums"]["ticket_status"]
+          subject?: string
+          submitted_by?: string
+          ticket_type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tickets_call_id_fkey"
+            columns: ["call_id"]
+            isOneToOne: false
+            referencedRelation: "calls"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tickets_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           id: string
@@ -231,6 +456,23 @@ export type Database = {
         | "trainer"
         | "trainee"
         | "quality"
+      call_status: "in_progress" | "completed" | "cancelled"
+      call_type:
+        | "service_class_consumption"
+        | "service_referral"
+        | "service_technical"
+        | "service_followup"
+        | "sop_first_call"
+        | "sop_warning_absence"
+        | "sop_warning_class_interruption"
+        | "sop_monthly_12plus"
+        | "sop_monthly_8_11"
+        | "sop_monthly_1_7"
+      follow_up_plan: "weekly" | "bi_weekly"
+      follow_up_status: "pending" | "completed" | "missed"
+      goal_type: "work" | "learning_field" | "achievement"
+      ticket_priority: "low" | "medium" | "high" | "urgent"
+      ticket_status: "open" | "in_progress" | "resolved" | "closed"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -373,6 +615,24 @@ export const Constants = {
         "trainee",
         "quality",
       ],
+      call_status: ["in_progress", "completed", "cancelled"],
+      call_type: [
+        "service_class_consumption",
+        "service_referral",
+        "service_technical",
+        "service_followup",
+        "sop_first_call",
+        "sop_warning_absence",
+        "sop_warning_class_interruption",
+        "sop_monthly_12plus",
+        "sop_monthly_8_11",
+        "sop_monthly_1_7",
+      ],
+      follow_up_plan: ["weekly", "bi_weekly"],
+      follow_up_status: ["pending", "completed", "missed"],
+      goal_type: ["work", "learning_field", "achievement"],
+      ticket_priority: ["low", "medium", "high", "urgent"],
+      ticket_status: ["open", "in_progress", "resolved", "closed"],
     },
   },
 } as const
