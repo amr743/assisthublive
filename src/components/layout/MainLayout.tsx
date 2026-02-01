@@ -2,9 +2,15 @@ import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from './AppSidebar';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/badge';
-import { Bell } from 'lucide-react';
+import { Bell, FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 interface MainLayoutProps {
   children: React.ReactNode;
 }
@@ -41,8 +47,24 @@ const roleLabels: Record<AppRole, string> = {
   quality: 'Quality'
 };
 
+const ALL_ROLES: AppRole[] = [
+  'admin',
+  'business_line_manager',
+  'operation_manager',
+  'team_leader',
+  'lnd_management',
+  'trainer',
+  'trainee',
+  'quality',
+  'coach',
+  'senior_agent',
+  'agent',
+  'realtime_analyst',
+  'reporting_team',
+];
+
 export function MainLayout({ children }: MainLayoutProps) {
-  const { role } = useAuth();
+  const { role, setDevRole } = useAuth();
 
   return (
     <SidebarProvider>
@@ -56,7 +78,26 @@ export function MainLayout({ children }: MainLayoutProps) {
                 {roleLabels[role]}
               </Badge>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
+              {/* Dev Role Switcher */}
+              <div className="flex items-center gap-2 px-2 py-1 bg-amber-500/10 border border-amber-500/30 rounded-md">
+                <FlaskConical className="h-4 w-4 text-amber-500" />
+                <Select value={role} onValueChange={(value) => setDevRole(value as AppRole)}>
+                  <SelectTrigger className="w-[180px] h-8 text-xs border-0 bg-transparent">
+                    <SelectValue placeholder="Select role" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover">
+                    {ALL_ROLES.map((r) => (
+                      <SelectItem key={r} value={r} className="text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full ${roleColors[r].split(' ')[0]}`} />
+                          {roleLabels[r]}
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <Button variant="ghost" size="icon" className="relative">
                 <Bell className="h-5 w-5" />
                 <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
