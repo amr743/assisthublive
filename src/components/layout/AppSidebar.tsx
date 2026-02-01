@@ -1,5 +1,5 @@
 import { 
-  LayoutDashboard, 
+  Home, 
   PhoneCall,
   Monitor,
   BarChart3, 
@@ -64,7 +64,7 @@ const tabPermissions: Record<string, AppRole[]> = {
   'coaching-hub': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'tickets': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
   'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
-  'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
+  'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
   'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'role-overview': ['admin', 'business_line_manager', 'operation_manager'],
@@ -81,7 +81,7 @@ interface NavItem {
 }
 
 const mainNavItems: NavItem[] = [
-  { title: 'Dashboard', url: '/', icon: LayoutDashboard, slug: 'dashboard' },
+  { title: 'Home', url: '/', icon: Home, slug: 'dashboard' },
   { title: 'Start Live Call', url: '/start-live-call', icon: PhoneCall, slug: 'start-live-call' },
   { title: 'Monitor', url: '/monitor', icon: Monitor, slug: 'monitor' },
   { title: 'Metrics Dashboard', url: '/metrics-dashboard', icon: BarChart3, slug: 'metrics-dashboard' },
