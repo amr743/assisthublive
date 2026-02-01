@@ -17,3 +17,9 @@ verify_jwt = false
 
 [functions.send-coaching-notification]
 verify_jwt = false
+
+[functions.51talk-assist]
+verify_jwt = false
+
+[functions.analyze-customer-sentiment]
+verify_jwt = false

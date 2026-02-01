@@ -27,22 +27,26 @@ interface CoachingTicket {
 export default function CoachingHub() {
   const { role } = useAuth();
   const [myTickets, setMyTickets] = useState<CoachingTicket[]>([]);
-  const [createdTickets, setCreatedTickets] = useState<CoachingTicket[]>([]);
+  const [teamTickets, setTeamTickets] = useState<CoachingTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
 
-  const isCoachOrSupervisor = ['coach', 'senior_agent', 'team_leader', 'quality', 'trainer', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
+  // Role-based access logic
+  const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
+  const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
+  const isTrainer = role === 'trainer';
+  const isManagement = ['team_leader', 'quality', 'operation_manager', 'business_line_manager', 'admin', 'lnd_management'].includes(role);
 
   useEffect(() => {
     fetchTickets();
-  }, []);
+  }, [role]);
 
   const fetchTickets = async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      // Fetch tickets received by me (as agent)
+      // My coaching tickets (received as agent)
       const { data: receivedData, error: receivedError } = await supabase
         .from('coaching_tickets')
         .select('*')
@@ -52,16 +56,19 @@ export default function CoachingHub() {
       if (receivedError) throw receivedError;
       setMyTickets(receivedData || []);
 
-      // If coach/supervisor, fetch tickets created by me
-      if (isCoachOrSupervisor) {
-        const { data: createdData, error: createdError } = await supabase
+      // Team/hierarchy tickets based on role
+      if (isSeniorOrCoach || isTrainer || isManagement) {
+        // For seniors/coaches: small team tickets they created
+        // For trainers: trainee tickets
+        // For management: all team tickets based on hierarchy
+        const { data: teamData, error: teamError } = await supabase
           .from('coaching_tickets')
           .select('*')
-          .eq('created_by', user.id)
+          .neq('agent_id', user.id)
           .order('created_at', { ascending: false });
 
-        if (createdError) throw createdError;
-        setCreatedTickets(createdData || []);
+        if (teamError) throw teamError;
+        setTeamTickets(teamData || []);
       }
     } catch (error) {
       console.error('Error fetching tickets:', error);
@@ -92,15 +99,15 @@ export default function CoachingHub() {
   const totalMinutes = myTickets.filter((t) => t.status !== 'completed').reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
 
   const statusColors: Record<string, string> = {
-    pending: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
-    scheduled: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
-    completed: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
+    pending: 'bg-warning/10 text-warning border-warning/20',
+    scheduled: 'bg-secondary/10 text-secondary border-secondary/20',
+    completed: 'bg-success/10 text-success border-success/20',
   };
 
   const priorityColors: Record<string, string> = {
-    high: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
-    medium: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
-    low: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
+    high: 'bg-destructive/10 text-destructive border-destructive/20',
+    medium: 'bg-warning/10 text-warning border-warning/20',
+    low: 'bg-success/10 text-success border-success/20',
   };
 
   const renderTicketList = (tickets: CoachingTicket[], showMarkReviewed: boolean) => (
@@ -117,15 +124,15 @@ export default function CoachingHub() {
               open={expandedTicket === ticket.id}
               onOpenChange={(open) => setExpandedTicket(open ? ticket.id : null)}
             >
-              <Card>
+              <Card className="shadow-sm hover:shadow-md transition-shadow">
                 <CollapsibleTrigger className="w-full">
                   <CardContent className="p-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         {expandedTicket === ticket.id ? (
-                          <ChevronDown className="h-4 w-4" />
+                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
                         ) : (
-                          <ChevronRight className="h-4 w-4" />
+                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
                         )}
                         <div className="text-left">
                           <p className="font-medium text-sm">
@@ -136,7 +143,7 @@ export default function CoachingHub() {
                           </p>
                         </div>
                       </div>
-                      <Badge className={statusColors[ticket.status]}>
+                      <Badge variant="outline" className={statusColors[ticket.status]}>
                         {ticket.status}
                       </Badge>
                     </div>
@@ -145,7 +152,6 @@ export default function CoachingHub() {
                 <CollapsibleContent>
                   <CardContent className="pt-0 pb-4 px-4">
                     <div className="border-t pt-4 space-y-4">
-                      {/* Coaching Points */}
                       {Array.isArray(ticket.coaching_points) && ticket.coaching_points.length > 0 && (
                         <div>
                           <p className="text-sm font-medium mb-2">Coaching Points</p>
@@ -155,7 +161,7 @@ export default function CoachingHub() {
                                 <div className="flex items-center gap-2 mb-1">
                                   <p className="font-medium text-sm">{point.title}</p>
                                   {point.priority && (
-                                    <Badge className={priorityColors[point.priority]} variant="outline">
+                                    <Badge variant="outline" className={priorityColors[point.priority]}>
                                       {point.priority}
                                     </Badge>
                                   )}
@@ -169,7 +175,6 @@ export default function CoachingHub() {
                         </div>
                       )}
 
-                      {/* Action Items */}
                       {Array.isArray(ticket.action_items) && ticket.action_items.length > 0 && (
                         <div>
                           <p className="text-sm font-medium mb-2">Action Items</p>
@@ -212,6 +217,32 @@ export default function CoachingHub() {
     </ScrollArea>
   );
 
+  // Get tab configuration based on role
+  const getTabConfig = () => {
+    if (isAgentOrTrainee) {
+      return [{ value: 'my-tickets', label: 'My Coaching Tickets', tickets: myTickets, showMark: true }];
+    }
+    if (isSeniorOrCoach) {
+      return [
+        { value: 'my-tickets', label: 'My Coaching Tickets', tickets: myTickets, showMark: true },
+        { value: 'small-team', label: 'Small Team Coaching', tickets: teamTickets, showMark: false },
+      ];
+    }
+    if (isTrainer) {
+      return [
+        { value: 'my-tickets', label: 'My Coaching Tickets', tickets: myTickets, showMark: true },
+        { value: 'trainees', label: 'Trainee Coaching', tickets: teamTickets, showMark: false },
+      ];
+    }
+    // Management roles
+    return [
+      { value: 'my-tickets', label: 'My Coaching Tickets', tickets: myTickets, showMark: true },
+      { value: 'team-overview', label: 'Team Coaching Overview', tickets: teamTickets, showMark: false },
+    ];
+  };
+
+  const tabConfig = getTabConfig();
+
   return (
     <div className="space-y-6">
       <div>
@@ -220,37 +251,37 @@ export default function CoachingHub() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
+        <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Pending Sessions</CardTitle>
-            <AlertCircle className="h-4 w-4 text-yellow-500" />
+            <AlertCircle className="h-4 w-4 text-warning" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{pendingCount}</div>
             <p className="text-xs text-muted-foreground">Awaiting your review</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Completed</CardTitle>
-            <CheckCircle className="h-4 w-4 text-green-500" />
+            <CheckCircle className="h-4 w-4 text-success" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{completedCount}</div>
             <p className="text-xs text-muted-foreground">Sessions completed</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Tickets</CardTitle>
-            <Heart className="h-4 w-4 text-muted-foreground" />
+            <Heart className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{myTickets.length}</div>
             <p className="text-xs text-muted-foreground">All time</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Est. Coaching Time</CardTitle>
             <Clock className="h-4 w-4 text-muted-foreground" />
@@ -262,47 +293,39 @@ export default function CoachingHub() {
         </Card>
       </div>
 
-      {isCoachOrSupervisor ? (
-        <Tabs defaultValue="received" className="space-y-4">
+      {tabConfig.length > 1 ? (
+        <Tabs defaultValue={tabConfig[0].value} className="space-y-4">
           <TabsList>
-            <TabsTrigger value="received">My Coaching Tickets</TabsTrigger>
-            <TabsTrigger value="created">Tickets I Created</TabsTrigger>
+            {tabConfig.map((tab) => (
+              <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
+            ))}
           </TabsList>
 
-          <TabsContent value="received">
-            <Card>
-              <CardHeader>
-                <CardTitle>Coaching Tickets Assigned to Me</CardTitle>
-                <CardDescription>Feedback and action items from quality audits</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {isLoading ? (
-                  <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
-                ) : (
-                  renderTicketList(myTickets, true)
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="created">
-            <Card>
-              <CardHeader>
-                <CardTitle>Coaching Tickets I Created</CardTitle>
-                <CardDescription>Track coaching sessions you've assigned to agents</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {isLoading ? (
-                  <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
-                ) : (
-                  renderTicketList(createdTickets, false)
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
+          {tabConfig.map((tab) => (
+            <TabsContent key={tab.value} value={tab.value}>
+              <Card className="shadow-sm">
+                <CardHeader>
+                  <CardTitle>{tab.label}</CardTitle>
+                  <CardDescription>
+                    {tab.value === 'my-tickets' 
+                      ? 'Feedback and action items from quality audits'
+                      : `Coaching tickets for your ${isTrainer ? 'trainees' : 'team'}`
+                    }
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {isLoading ? (
+                    <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
+                  ) : (
+                    renderTicketList(tab.tickets, tab.showMark)
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+          ))}
         </Tabs>
       ) : (
-        <Card>
+        <Card className="shadow-sm">
           <CardHeader>
             <CardTitle>Your Coaching Tickets</CardTitle>
             <CardDescription>Feedback and action items from quality audits</CardDescription>

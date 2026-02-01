@@ -15,6 +15,7 @@ import {
   Settings, 
   Database,
   LogOut,
+  FileText,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -37,7 +38,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import logo51Talk from '@/assets/51talk-logo.jpg';
 
 const roleLabels: Record<AppRole, string> = {
   business_line_manager: 'Business Line Manager',
@@ -62,8 +64,11 @@ const tabPermissions: Record<string, AppRole[]> = {
   'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
   'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'lnd_management', 'trainer', 'quality'],
   'coaching-hub': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'tickets': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
-  'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
+  // Tickets: agents see "My Requests", others see "Tickets"
+  'tickets': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  // Audit History: Senior+ only
+  'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'senior_agent', 'quality', 'trainer'],
+  // Customer Feedback: Management only (no agents, seniors, coaches, trainees)
   'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
   'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
@@ -78,6 +83,7 @@ interface NavItem {
   url: string;
   icon: React.ElementType;
   slug: string;
+  dynamicTitle?: (role: AppRole) => string;
 }
 
 const mainNavItems: NavItem[] = [
@@ -87,7 +93,13 @@ const mainNavItems: NavItem[] = [
   { title: 'Metrics Dashboard', url: '/metrics-dashboard', icon: BarChart3, slug: 'metrics-dashboard' },
   { title: 'Web Rater', url: '/web-rater', icon: Star, slug: 'web-rater' },
   { title: 'Coaching Hub', url: '/coaching-hub', icon: Heart, slug: 'coaching-hub' },
-  { title: 'Tickets', url: '/tickets', icon: Ticket, slug: 'tickets' },
+  { 
+    title: 'Tickets', 
+    url: '/tickets', 
+    icon: Ticket, 
+    slug: 'tickets',
+    dynamicTitle: (role) => ['agent', 'trainee'].includes(role) ? 'My Requests' : 'Tickets'
+  },
 ];
 
 const toolsNavItems: NavItem[] = [
@@ -110,7 +122,7 @@ export function AppSidebar() {
   const collapsed = state === 'collapsed';
 
   const hasAccess = (slug: string) => {
-    if (slug === 'dashboard') return true; // Dashboard always accessible
+    if (slug === 'dashboard') return true;
     const allowedRoles = tabPermissions[slug];
     return allowedRoles ? allowedRoles.includes(role) : false;
   };
@@ -131,44 +143,49 @@ export function AppSidebar() {
 
   const renderNavItems = (items: NavItem[]) => (
     <SidebarMenu>
-      {items.map((item) => (
-        <SidebarMenuItem key={item.title}>
-          <SidebarMenuButton asChild>
-            <NavLink 
-              to={item.url} 
-              end={item.url === '/'} 
-              className="flex items-center gap-3 px-3 py-2 rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
-              activeClassName="bg-sidebar-accent text-sidebar-foreground font-medium"
-            >
-              <item.icon className="h-4 w-4" />
-              {!collapsed && <span>{item.title}</span>}
-            </NavLink>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      ))}
+      {items.map((item) => {
+        const displayTitle = item.dynamicTitle ? item.dynamicTitle(role) : item.title;
+        return (
+          <SidebarMenuItem key={item.title}>
+            <SidebarMenuButton asChild>
+              <NavLink 
+                to={item.url} 
+                end={item.url === '/'} 
+                className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sidebar-foreground/90 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-all duration-200"
+                activeClassName="bg-sidebar-primary text-sidebar-primary-foreground font-semibold shadow-sm"
+              >
+                <item.icon className="h-4 w-4 flex-shrink-0" />
+                {!collapsed && <span className="truncate">{displayTitle}</span>}
+              </NavLink>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        );
+      })}
     </SidebarMenu>
   );
 
   return (
     <Sidebar className="border-r border-sidebar-border">
-      <SidebarHeader className="p-4">
+      <SidebarHeader className="p-4 border-b border-sidebar-border/50">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-sidebar-primary">
-            <PhoneCall className="h-5 w-5 text-sidebar-primary-foreground" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl overflow-hidden bg-white shadow-sm">
+            <img src={logo51Talk} alt="51Talk" className="h-full w-full object-cover" />
           </div>
           {!collapsed && (
             <div>
-              <h1 className="text-lg font-semibold text-sidebar-foreground">CallCenter AI</h1>
-              <p className="text-xs text-sidebar-foreground/60">Operations Hub</p>
+              <h1 className="text-lg font-bold text-sidebar-foreground">51Talk Assist Hub</h1>
+              <p className="text-xs text-sidebar-foreground/70">Quality Operations</p>
             </div>
           )}
         </div>
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent className="px-2">
         {filteredMainNav.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel className="text-sidebar-foreground/60">Main</SidebarGroupLabel>
+            <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-semibold uppercase tracking-wider px-3">
+              Main
+            </SidebarGroupLabel>
             <SidebarGroupContent>
               {renderNavItems(filteredMainNav)}
             </SidebarGroupContent>
@@ -177,7 +194,9 @@ export function AppSidebar() {
 
         {filteredToolsNav.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel className="text-sidebar-foreground/60">Tools</SidebarGroupLabel>
+            <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-semibold uppercase tracking-wider px-3">
+              Tools
+            </SidebarGroupLabel>
             <SidebarGroupContent>
               {renderNavItems(filteredToolsNav)}
             </SidebarGroupContent>
@@ -186,7 +205,9 @@ export function AppSidebar() {
 
         {filteredManagementNav.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel className="text-sidebar-foreground/60">Management</SidebarGroupLabel>
+            <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-semibold uppercase tracking-wider px-3">
+              Management
+            </SidebarGroupLabel>
             <SidebarGroupContent>
               {renderNavItems(filteredManagementNav)}
             </SidebarGroupContent>
@@ -194,25 +215,25 @@ export function AppSidebar() {
         )}
       </SidebarContent>
 
-      <SidebarFooter className="p-4 border-t border-sidebar-border">
+      <SidebarFooter className="p-3 border-t border-sidebar-border/50">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex items-center gap-3 w-full p-2 rounded-md hover:bg-sidebar-accent transition-colors">
-              <Avatar className="h-8 w-8">
-                <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground text-xs">
+            <button className="flex items-center gap-3 w-full p-2.5 rounded-lg hover:bg-sidebar-accent transition-all duration-200">
+              <Avatar className="h-9 w-9 ring-2 ring-sidebar-primary/20">
+                <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground text-sm font-semibold">
                   {userInitials}
                 </AvatarFallback>
               </Avatar>
               {!collapsed && (
-                <div className="flex-1 text-left">
-                  <p className="text-sm font-medium text-sidebar-foreground">{profile?.name || 'User'}</p>
-                  <p className="text-xs text-sidebar-foreground/60">{roleLabels[role]}</p>
+                <div className="flex-1 text-left min-w-0">
+                  <p className="text-sm font-medium text-sidebar-foreground truncate">{profile?.name || 'User'}</p>
+                  <p className="text-xs text-sidebar-foreground/70 truncate">{roleLabels[role]}</p>
                 </div>
               )}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuItem onClick={handleSignOut} className="text-destructive">
+            <DropdownMenuItem onClick={handleSignOut} className="text-destructive focus:text-destructive">
               <LogOut className="mr-2 h-4 w-4" />
               Sign Out
             </DropdownMenuItem>

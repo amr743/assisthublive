@@ -546,6 +546,60 @@ export type Database = {
           },
         ]
       }
+      customer_sentiment_analysis: {
+        Row: {
+          agent_id: string | null
+          analyzed_at: string | null
+          analyzed_by: string | null
+          call_id: string | null
+          customer_id: string | null
+          frustration_moments: Json | null
+          id: string
+          recommendations: Json | null
+          root_causes: Json | null
+          severity_level: string | null
+        }
+        Insert: {
+          agent_id?: string | null
+          analyzed_at?: string | null
+          analyzed_by?: string | null
+          call_id?: string | null
+          customer_id?: string | null
+          frustration_moments?: Json | null
+          id?: string
+          recommendations?: Json | null
+          root_causes?: Json | null
+          severity_level?: string | null
+        }
+        Update: {
+          agent_id?: string | null
+          analyzed_at?: string | null
+          analyzed_by?: string | null
+          call_id?: string | null
+          customer_id?: string | null
+          frustration_moments?: Json | null
+          id?: string
+          recommendations?: Json | null
+          root_causes?: Json | null
+          severity_level?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_sentiment_analysis_call_id_fkey"
+            columns: ["call_id"]
+            isOneToOne: false
+            referencedRelation: "calls"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_sentiment_analysis_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customers: {
         Row: {
           age: number
@@ -640,6 +694,7 @@ export type Database = {
       }
       knowledge_articles: {
         Row: {
+          article_number: string | null
           category: string
           content: string
           created_at: string | null
@@ -651,6 +706,7 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
+          article_number?: string | null
           category: string
           content: string
           created_at?: string | null
@@ -662,6 +718,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          article_number?: string | null
           category?: string
           content?: string
           created_at?: string | null
@@ -681,7 +738,9 @@ export type Database = {
           email: string
           id: string
           name: string
+          small_team_id: string | null
           team_id: string | null
+          trainer_id: string | null
           updated_at: string
           user_id: string
         }
@@ -691,7 +750,9 @@ export type Database = {
           email: string
           id?: string
           name: string
+          small_team_id?: string | null
           team_id?: string | null
+          trainer_id?: string | null
           updated_at?: string
           user_id: string
         }
@@ -701,7 +762,9 @@ export type Database = {
           email?: string
           id?: string
           name?: string
+          small_team_id?: string | null
           team_id?: string | null
+          trainer_id?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -709,6 +772,13 @@ export type Database = {
           {
             foreignKeyName: "fk_profiles_team"
             columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_small_team_id_fkey"
+            columns: ["small_team_id"]
             isOneToOne: false
             referencedRelation: "teams"
             referencedColumns: ["id"]
@@ -938,6 +1008,9 @@ export type Database = {
       }
       tickets: {
         Row: {
+          assigned_at: string | null
+          assigned_by: string | null
+          assigned_to: string | null
           call_id: string | null
           created_at: string
           customer_id: string | null
@@ -951,6 +1024,9 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          assigned_at?: string | null
+          assigned_by?: string | null
+          assigned_to?: string | null
           call_id?: string | null
           created_at?: string
           customer_id?: string | null
@@ -964,6 +1040,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          assigned_at?: string | null
+          assigned_by?: string | null
+          assigned_to?: string | null
           call_id?: string | null
           created_at?: string
           customer_id?: string | null
@@ -1077,11 +1156,14 @@ export type Database = {
         Args: { _tab_slug: string; _user_id: string }
         Returns: boolean
       }
+      get_hierarchy_members: { Args: { _user_id: string }; Returns: string[] }
+      get_small_team_members: { Args: { _user_id: string }; Returns: string[] }
       get_tab_restrictions: {
         Args: { _tab_slug: string; _user_id: string }
         Returns: Json
       }
       get_team_member_ids: { Args: { _team_id: string }; Returns: string[] }
+      get_trainer_trainees: { Args: { _trainer_id: string }; Returns: string[] }
       get_user_role: {
         Args: { _user_id: string }
         Returns: Database["public"]["Enums"]["app_role"]
