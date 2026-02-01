@@ -2,7 +2,20 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 
-export type AppRole = 'agent' | 'team_leader' | 'manager';
+export type AppRole = 
+  | 'business_line_manager'
+  | 'operation_manager'
+  | 'team_leader'
+  | 'agent'
+  | 'coach'
+  | 'senior_agent'
+  | 'admin'
+  | 'realtime_analyst'
+  | 'reporting_team'
+  | 'lnd_management'
+  | 'trainer'
+  | 'trainee'
+  | 'quality';
 
 interface Profile {
   id: string;

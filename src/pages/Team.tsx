@@ -21,11 +21,12 @@ export default function Team() {
   const [searchQuery, setSearchQuery] = useState('');
 
   // Filter agents based on role - for demo, show all if no team_id match
+  const isHigherManagement = ['business_line_manager', 'operation_manager', 'admin'].includes(role);
   const agents = useMemo(() => {
-    if (role === 'manager') return mockAgents;
+    if (isHigherManagement) return mockAgents;
     const teamAgents = mockAgents.filter(a => a.teamId === profile?.team_id);
     return teamAgents.length > 0 ? teamAgents : mockAgents;
-  }, [role, profile?.team_id]);
+  }, [isHigherManagement, profile?.team_id]);
 
   // Sanitize search query
   const sanitizedQuery = useMemo(() => {
@@ -56,7 +57,7 @@ export default function Team() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">
-            {role === 'manager' ? 'All Teams' : 'My Team'}
+            {isHigherManagement ? 'All Teams' : 'My Team'}
           </h1>
           <p className="text-muted-foreground mt-1">
             Manage team members and monitor performance

@@ -55,6 +55,30 @@ export type Database = {
           },
         ]
       }
+      role_hierarchy: {
+        Row: {
+          created_at: string
+          id: string
+          level: number
+          reports_to: Database["public"]["Enums"]["app_role"] | null
+          role: Database["public"]["Enums"]["app_role"]
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          level: number
+          reports_to?: Database["public"]["Enums"]["app_role"] | null
+          role: Database["public"]["Enums"]["app_role"]
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          level?: number
+          reports_to?: Database["public"]["Enums"]["app_role"] | null
+          role?: Database["public"]["Enums"]["app_role"]
+        }
+        Relationships: []
+      }
       teams: {
         Row: {
           created_at: string
@@ -110,9 +134,30 @@ export type Database = {
         }
         Returns: boolean
       }
+      has_role_or_higher: {
+        Args: { _min_level: number; _user_id: string }
+        Returns: boolean
+      }
+      role_level: {
+        Args: { _role: Database["public"]["Enums"]["app_role"] }
+        Returns: number
+      }
     }
     Enums: {
-      app_role: "agent" | "team_leader" | "manager"
+      app_role:
+        | "business_line_manager"
+        | "operation_manager"
+        | "team_leader"
+        | "agent"
+        | "coach"
+        | "senior_agent"
+        | "admin"
+        | "realtime_analyst"
+        | "reporting_team"
+        | "lnd_management"
+        | "trainer"
+        | "trainee"
+        | "quality"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -240,7 +285,21 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["agent", "team_leader", "manager"],
+      app_role: [
+        "business_line_manager",
+        "operation_manager",
+        "team_leader",
+        "agent",
+        "coach",
+        "senior_agent",
+        "admin",
+        "realtime_analyst",
+        "reporting_team",
+        "lnd_management",
+        "trainer",
+        "trainee",
+        "quality",
+      ],
     },
   },
 } as const
