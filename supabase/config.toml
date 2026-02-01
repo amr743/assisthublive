@@ -5,3 +5,12 @@ verify_jwt = false
 
 [functions.transcribe-call]
 verify_jwt = false
+
+[functions.analyze-call-quality]
+verify_jwt = false
+
+[functions.audit-remark-screenshot]
+verify_jwt = false
+
+[functions.generate-coaching-points]
+verify_jwt = false

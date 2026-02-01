@@ -14,6 +14,114 @@ export type Database = {
   }
   public: {
     Tables: {
+      audit_scorecard_items: {
+        Row: {
+          attribute_id: string
+          audit_id: string
+          created_at: string
+          id: string
+          notes: string | null
+          passed: boolean | null
+        }
+        Insert: {
+          attribute_id: string
+          audit_id: string
+          created_at?: string
+          id?: string
+          notes?: string | null
+          passed?: boolean | null
+        }
+        Update: {
+          attribute_id?: string
+          audit_id?: string
+          created_at?: string
+          id?: string
+          notes?: string | null
+          passed?: boolean | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_scorecard_items_attribute_id_fkey"
+            columns: ["attribute_id"]
+            isOneToOne: false
+            referencedRelation: "quality_attributes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "audit_scorecard_items_audit_id_fkey"
+            columns: ["audit_id"]
+            isOneToOne: false
+            referencedRelation: "call_audits"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      call_audits: {
+        Row: {
+          agent_id: string
+          ai_analysis: Json | null
+          audio_url: string | null
+          auditor_id: string
+          call_id: string | null
+          created_at: string
+          customer_id: string | null
+          id: string
+          overall_score: number | null
+          remark_audit_result: Json | null
+          remark_screenshot_url: string | null
+          status: Database["public"]["Enums"]["audit_status"]
+          transcript: string | null
+          updated_at: string
+        }
+        Insert: {
+          agent_id: string
+          ai_analysis?: Json | null
+          audio_url?: string | null
+          auditor_id: string
+          call_id?: string | null
+          created_at?: string
+          customer_id?: string | null
+          id?: string
+          overall_score?: number | null
+          remark_audit_result?: Json | null
+          remark_screenshot_url?: string | null
+          status?: Database["public"]["Enums"]["audit_status"]
+          transcript?: string | null
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string
+          ai_analysis?: Json | null
+          audio_url?: string | null
+          auditor_id?: string
+          call_id?: string | null
+          created_at?: string
+          customer_id?: string | null
+          id?: string
+          overall_score?: number | null
+          remark_audit_result?: Json | null
+          remark_screenshot_url?: string | null
+          status?: Database["public"]["Enums"]["audit_status"]
+          transcript?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "call_audits_call_id_fkey"
+            columns: ["call_id"]
+            isOneToOne: false
+            referencedRelation: "calls"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "call_audits_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       calls: {
         Row: {
           agent_id: string
@@ -60,6 +168,59 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      coaching_tickets: {
+        Row: {
+          action_items: Json
+          agent_id: string
+          audit_id: string | null
+          coaching_minutes: number | null
+          coaching_points: Json
+          completed_at: string | null
+          created_at: string
+          created_by: string
+          id: string
+          scheduled_date: string | null
+          status: Database["public"]["Enums"]["coaching_status"]
+          updated_at: string
+        }
+        Insert: {
+          action_items?: Json
+          agent_id: string
+          audit_id?: string | null
+          coaching_minutes?: number | null
+          coaching_points?: Json
+          completed_at?: string | null
+          created_at?: string
+          created_by: string
+          id?: string
+          scheduled_date?: string | null
+          status?: Database["public"]["Enums"]["coaching_status"]
+          updated_at?: string
+        }
+        Update: {
+          action_items?: Json
+          agent_id?: string
+          audit_id?: string | null
+          coaching_minutes?: number | null
+          coaching_points?: Json
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string
+          id?: string
+          scheduled_date?: string | null
+          status?: Database["public"]["Enums"]["coaching_status"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coaching_tickets_audit_id_fkey"
+            columns: ["audit_id"]
+            isOneToOne: false
+            referencedRelation: "call_audits"
             referencedColumns: ["id"]
           },
         ]
@@ -228,6 +389,36 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      quality_attributes: {
+        Row: {
+          attribute_name: string
+          category: string
+          created_at: string
+          description: string | null
+          display_order: number
+          id: string
+          is_active: boolean
+        }
+        Insert: {
+          attribute_name: string
+          category: string
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          id?: string
+          is_active?: boolean
+        }
+        Update: {
+          attribute_name?: string
+          category?: string
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          id?: string
+          is_active?: boolean
+        }
+        Relationships: []
       }
       role_hierarchy: {
         Row: {
@@ -464,6 +655,7 @@ export type Database = {
         | "trainer"
         | "trainee"
         | "quality"
+      audit_status: "draft" | "completed" | "submitted"
       call_status: "in_progress" | "completed" | "cancelled"
       call_type:
         | "service_class_consumption"
@@ -476,6 +668,7 @@ export type Database = {
         | "sop_monthly_12plus"
         | "sop_monthly_8_11"
         | "sop_monthly_1_7"
+      coaching_status: "pending" | "scheduled" | "completed"
       follow_up_plan: "weekly" | "bi_weekly"
       follow_up_status: "pending" | "completed" | "missed"
       goal_type: "work" | "learning_field" | "achievement"
@@ -623,6 +816,7 @@ export const Constants = {
         "trainee",
         "quality",
       ],
+      audit_status: ["draft", "completed", "submitted"],
       call_status: ["in_progress", "completed", "cancelled"],
       call_type: [
         "service_class_consumption",
@@ -636,6 +830,7 @@ export const Constants = {
         "sop_monthly_8_11",
         "sop_monthly_1_7",
       ],
+      coaching_status: ["pending", "scheduled", "completed"],
       follow_up_plan: ["weekly", "bi_weekly"],
       follow_up_status: ["pending", "completed", "missed"],
       goal_type: ["work", "learning_field", "achievement"],
