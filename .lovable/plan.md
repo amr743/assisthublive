@@ -1,260 +1,290 @@
 
-
-# Calibrated SOP Rules & Scoring Logic v2.2 Integration
+# Comprehensive Platform Update Plan
 
 ## Overview
 
-Integrate the comprehensive QA scoring framework (v2.2) that includes SLA enforcement, common concern handling rules, CARE sequence discipline, and enhanced soft skills metrics into the 51Talk AI Quality Analyst system.
+This plan covers multiple interconnected features: Excel data import, UI fixes, role-based view updates, a new Home page design, and building out the remaining tab pages.
 
 ---
 
-## Key Framework Components
+## Part 1: Excel Data Import Functionality
 
-### 1. SLA Framework
-- Call attempt & follow-up timing requirements
-- Escalation & retention SLAs
-- First-pass/onboarding SLAs
-- Automatic scoring penalties for breaches
+### Data Structure Analysis
 
-### 2. Common Concerns Rules (16 concern types)
-- Scheduling/Cancellation handling
-- Teacher change/availability
-- Level mismatch issues
-- Technical troubleshooting
-- Payment/upgrade clarification
+From the uploaded Excel files:
 
-### 3. Soft Skills Training Rules (8 core rules)
-- CARE Sequence Discipline (Confirm→Acknowledge→Reassure→Explain)
-- Empathy vs Sympathy vs Apology detection
-- Discovery "Rule of 3" & Alignment
-- Fixed Schedule Objection Handling
-- Ownership & Willingness signals
-- Organized Call Flow validation
-- Referral Transition (Pain→Benefit→Offer)
+**CLASS_CONSUMPTION.xlsx columns:**
+- Team, CM (Agent Name), Total Leads
+- Class percentages: >=1%, >=8%, >=12% (key KPIs)
+
+**SOPs.xlsx columns:**
+- Agent Name, Group
+- First Call Total & On-Time %
+- Service Warning - Absence Total & On-Time %
+- Service Warning - Class Interruption Total & On-Time %
+- Total SOPs, Average On-Time %
+
+**referrals.xlsx columns:**
+- Team, CM Name
+- Leads Target, Paid Target
+- Leads Achieved, Paid Achieved
+- Leads Gap, Paid Gap
+
+### Database Schema Updates
+
+```sql
+-- Add new columns to agent_metrics for Excel import
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS total_leads integer DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS class_1_plus_pct numeric DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS class_8_plus_pct numeric DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS class_12_plus_pct numeric DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS sop_first_call_total integer DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS sop_first_call_ontime_pct numeric DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS sop_absence_total integer DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS sop_absence_ontime_pct numeric DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS sop_class_interruption_total integer DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS sop_class_interruption_ontime_pct numeric DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS sop_total integer DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS sop_avg_ontime_pct numeric DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS referral_leads_target integer DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS referral_leads_achieved integer DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS referral_paid_target integer DEFAULT 0;
+ALTER TABLE agent_metrics ADD COLUMN IF NOT EXISTS referral_paid_achieved integer DEFAULT 0;
+```
+
+### Import Edge Function
+
+Create `import-agent-metrics` edge function that:
+1. Accepts Excel file upload (using SheetJS library)
+2. Parses rows and maps columns to database fields
+3. Matches agent names to user profiles
+4. Upserts into agent_metrics table
+
+### Frontend Import Component
+
+Create `ExcelImportDialog.tsx` with:
+- File upload dropzone
+- Preview of parsed data
+- Column mapping validation
+- Import progress indicator
 
 ---
 
-## Database Changes
+## Part 2: UI Fixes
 
-### 1. New Table: `sla_rules`
-```sql
-- id (uuid)
-- rule_code (text) -- e.g., 'WA_FU_30MIN'
-- name (text)
-- sla_type (enum: 'hard', 'soft')
-- time_requirement_minutes (integer, nullable)
-- penalty_points (integer)
-- affected_attribute (text) -- 'soft_skills', 'process_compliance', etc.
-- description (text)
-- is_active (boolean)
-```
+### A. Sidebar Font Color Fix
 
-### 2. New Table: `sop_rules`
-```sql
-- id (uuid)
-- rule_code (text) -- e.g., 'CCS-1', 'SS-CARE'
-- rule_type (enum: 'common_concern', 'soft_skill')
-- name (text)
-- required_actions (jsonb) -- array of required steps
-- scoring_impact (jsonb) -- points per attribute
-- auto_deduct_conditions (jsonb, nullable)
-- nlp_signals (jsonb) -- phrases to detect
-- is_active (boolean)
-```
+**Problem:** Sidebar text is not visible
 
-### 3. New Table: `audit_rule_evaluations`
-```sql
-- id (uuid)
-- audit_id (uuid) -- references call_audits
-- rule_id (uuid) -- references sop_rules
-- passed (boolean)
-- evidence (text)
-- points_awarded (integer)
-- points_deducted (integer)
-- created_at (timestamp)
-```
+**Solution:** Update `src/index.css`:
+```css
+/* Light mode sidebar */
+--sidebar-foreground: 210 40% 98%; /* Change from dark to light text */
 
-### 4. New Table: `audit_sla_flags`
-```sql
-- id (uuid)
-- audit_id (uuid)
-- sla_rule_id (uuid)
-- breach_type (enum: 'hard', 'soft')
-- time_delta_minutes (integer, nullable)
-- penalty_applied (integer)
-- notes (text)
-- created_at (timestamp)
-```
-
----
-
-## Edge Function Updates
-
-### Enhanced `analyze-call-quality` System Prompt
-
-The AI prompt will be expanded to include:
-
-**A. CARE Sequence Detection**
-```text
-CARE SEQUENCE DISCIPLINE:
-- Detect if agent follows: Confirm → Acknowledge → Reassure → Explain
-- Solution given before CARE = -4 points from Soft Skills
-- Correct sequence = +4 points
-- NLP Cues: empathy markers, reassurance promises, solution framing order
-```
-
-**B. Common Concern Rules**
-```text
-COMMON CONCERNS CHECKLIST (evaluate if concern type detected):
-- CCS-1: Scheduling/Cancellation → Policy + rebook + tutorial link + remark
-- CCS-2: Teacher Change → Fixed Schedule clarification + reassurance
-- CCS-3: No Improvement → Progress tools + study plan + oral test offer
-- CCS-4: Repetition Complaints → Spiral learning explanation
-- CCS-5: Level Mismatch → Placement test verification + new test offer
-- CCS-6: Duration Dispute → 25-min standard clarification
-- CCS-7: Referral Privacy → Anonymous processing + privacy flag
-- CCS-8: Referral/Reward Inquiry → Flow explanation + app guidance
-- CCS-9: Camera/Mic Issues → Troubleshooting order + tech escalation
-- CCS-10: Payment/Upgrade → Order review + SS coordination
-```
-
-**C. Soft Skills Training Rules**
-```text
-SOFT SKILLS EVALUATION:
-- SS-ESA: Empathy (preferred) vs Sympathy (avoid) vs Apology (when accountable)
-- SS-DISC: Discovery Rule of 3 (≥3 questions before solution) → +2 Process, +2 Soft
-- SS-FIX: Fixed Schedule Objection → Habit/Momentum/Outcomes framing
-- SS-OWN: Ownership signals (owner + timeline stated, logged in remark) → +3 Soft
-- SS-WTH: Willingness (Offer → Demonstrate → Confirm) → +3 Soft
-- SS-FLOW: Call flow order check (Greeting→Discovery→Solve→App→Referral→Wrap)
-- SS-RTS: Referral transition (Pain→Benefit→CTA with opt-out)
-```
-
-**D. Enhanced Output Schema**
-```json
-{
-  "summary": "...",
-  "care_sequence_analysis": {
-    "sequence_followed": true/false,
-    "sequence_order": ["confirm", "acknowledge", "reassure", "explain"],
-    "sequence_breaks": [],
-    "score_impact": 4 or -4
-  },
-  "sla_compliance": {
-    "flags": [
-      {"rule": "WA_FU_30MIN", "status": "compliant/breach", "time_delta": null}
-    ],
-    "total_penalty": 0
-  },
-  "common_concern_handling": {
-    "detected_concern": "scheduling_cancellation",
-    "rule_applied": "CCS-1",
-    "required_actions_completed": ["explain_policy", "guide_rebook"],
-    "required_actions_missed": ["wa_tutorial_link"],
-    "score_impact": {"process_compliance": 2, "documentation": 0}
-  },
-  "soft_skills_rules": {
-    "care_discipline": {"passed": true, "score": 4},
-    "empathy_vs_sympathy": {"type_used": "empathy", "score": 2},
-    "discovery_rule_of_3": {"question_count": 4, "passed": true, "score": 4},
-    "ownership_signals": {"found": true, "evidence": "...", "score": 3},
-    "willingness_checklist": {"offer": true, "demonstrate": true, "confirm": true, "score": 3},
-    "call_flow_order": {"order_correct": true, "skipped_steps": [], "score": 2},
-    "referral_transition": {"flow_followed": true, "opt_out_respected": true, "score": 2}
-  },
-  "nlp_signals_detected": {
-    "empathy": ["I understand...", "I hear your concern..."],
-    "ownership": ["I'll take care of this today..."],
-    "discovery": ["What's your main goal?"],
-    "verified_info": ["According to the CRM..."]
-  },
-  "coaching_auto_flags": {
-    "low_empathy_signals": false,
-    "below_3_discovery_questions": false,
-    "care_sequence_violation": false
-  },
-  "category_scores": { /* existing weighted structure */ },
-  "rule_evaluations": [
-    {"rule_code": "SS-CARE", "passed": true, "points": 4},
-    {"rule_code": "SS-DISC", "passed": true, "points": 4},
-    {"rule_code": "CCS-1", "passed": false, "points": -1}
-  ],
-  "weighted_total_score": 85.2
+/* Ensure contrast in both themes */
+.dark {
+  --sidebar-foreground: 210 40% 98%; /* Keep light text on dark background */
 }
 ```
 
----
+Also update `AppSidebar.tsx` nav link classes:
+```tsx
+className="flex items-center gap-3 px-3 py-2 rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
+```
 
-## Frontend Component Changes
+### B. Remove Customer Feedback Access from Senior/Coach
 
-### 1. New Component: `CARESequenceDisplay.tsx`
-Visual display of CARE sequence adherence with timeline markers
-
-### 2. New Component: `SLAComplianceCard.tsx`
-Shows SLA status with color-coded flags (green=compliant, yellow=soft breach, red=hard breach)
-
-### 3. New Component: `RuleEvaluationsList.tsx`
-Expandable list showing each rule evaluated with pass/fail and evidence
-
-### 4. New Component: `NLPSignalsPanel.tsx`
-Displays detected NLP signals grouped by category
-
-### 5. Update: `AIAnalysisReport.tsx`
-- Add CARE sequence section
-- Add SLA compliance section
-- Add common concern handling section
-- Add rule evaluations accordion
-- Add coaching auto-flags warning banner
-
-### 6. Update: `QualityScorecardTab.tsx`
-- Display point additions/deductions from rules
-- Show auto-calculated bonuses/penalties
-- Add rule-based score adjustments section
-
-### 7. Update: `CoachingTicketTab.tsx`
-- Auto-populate coaching flags as coaching points
-- Priority based on violation severity
+Update `tabPermissions` in `AppSidebar.tsx`:
+```tsx
+'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
+// Removed: 'senior_agent', 'coach'
+```
 
 ---
 
-## Scoring Calibration Changes
+## Part 3: Senior Agent & Coach Interface Updates
 
-### Attribute 1 - Soft Skills (50%)
-| Rule | Points |
-|------|--------|
-| CARE sequence correct | +4 |
-| CARE sequence violation | -4 |
-| Empathy (not sympathy) | +2 |
-| Pseudo-apology detected | -2 |
-| Ownership signals | +3 |
-| Missing ownership | -3 |
-| Willingness checklist (3/3) | +3 |
+### "My Performance" Page
 
-### Attribute 2 - Process Compliance (30%)
-| Rule | Points |
-|------|--------|
-| Discovery Rule of 3 | +2 |
-| Below 3 questions | -3 |
-| Organized call flow | +2 |
-| Skipped major step | -2 |
-| Common concern handling | +1 to +2 per rule |
-| SLA breach (soft) | -5 each |
-| SLA breach (hard) | Cap at 15/30 |
+The My Performance page for Senior Agent and Coach should show the same structure as the basic agent view:
+- Class Consumption (Total Leads, 1+%, 8+%, 12+%)
+- Quality Score (average from monitored calls)
+- Referrals (Target vs Achieved for Leads and Paid)
+- SOPs breakdown:
+  - First Call (Total & On-Time %)
+  - Service Warning - Absence (Total & On-Time %)
+  - Service Warning - Class Interruption (Total & On-Time %)
+  - Total SOPs & Average On-Time %
 
-### Attribute 3 - Forms Audit (10%)
-| Rule | Points |
-|------|--------|
-| Ownership logging | +1 |
-| Concern-specific remark | +1 |
-| No remark | 0/10 total |
+Update `AgentMetricsView.tsx` to display all these metrics.
 
-### Attribute 4 - Customer Engagement (10%)
-| Rule | Points |
-|------|--------|
-| Fixed schedule handling | +2 |
-| Referral transition flow | +2 |
-| App guidance/self-help | +3 |
-| FCR/follow-up | +2 |
+---
+
+## Part 4: Home Page Redesign
+
+### Rename Dashboard to Home
+
+**AppSidebar.tsx change:**
+```tsx
+{ title: 'Home', url: '/', icon: Home, slug: 'dashboard' },
+```
+
+### New Home Page Content Structure
+
+```text
+ Home
+ ────────────────────────────────────────────────────────
+ 
+  RANKINGS                          ACTIVE TASKS
+  ┌─────────────────────┐           ┌─────────────────────┐
+  │ Floor Rank: #12     │           │ Current Task:       │
+  │ Big Team Rank: #5   │           │ "Follow up on       │
+  │ Small Team Rank: #2 │           │  pending leads"     │
+  └─────────────────────┘           │ Assigned by: TL     │
+                                    │ Due: 2:00 PM        │
+                                    └─────────────────────┘
+  
+  LAST CUSTOMER INTERACTION         IMPORTANT NEWS
+  ┌─────────────────────┐           ┌─────────────────────┐
+  │ Customer: John D.   │           │ [NEW] App Update    │
+  │ Date: Today 10:30AM │           │ Posted by Trainer   │
+  │ Type: Service Call  │           │ 2 hours ago         │
+  │ Status: Resolved    │           │                     │
+  └─────────────────────┘           │ [INFO] Policy Change│
+                                    │ Posted by Admin     │
+                                    └─────────────────────┘
+```
+
+### Database: News/Announcements Table
+
+```sql
+CREATE TABLE public.announcements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  content text NOT NULL,
+  category text DEFAULT 'info', -- 'new', 'info', 'urgent'
+  created_by uuid REFERENCES profiles(user_id),
+  created_at timestamptz DEFAULT now(),
+  is_active boolean DEFAULT true
+);
+
+-- RLS: Trainers and Admins can create, everyone can read
+```
+
+### Database: Tasks Table
+
+```sql
+CREATE TABLE public.agent_tasks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  agent_id uuid REFERENCES profiles(user_id),
+  assigned_by uuid REFERENCES profiles(user_id),
+  title text NOT NULL,
+  description text,
+  due_at timestamptz,
+  status text DEFAULT 'pending', -- 'pending', 'in_progress', 'completed'
+  created_at timestamptz DEFAULT now()
+);
+```
+
+### Home Page Components
+
+Create new components:
+- `src/components/home/RankingCard.tsx` - Display floor/big team/small team rankings
+- `src/components/home/ActiveTaskCard.tsx` - Show current assigned task
+- `src/components/home/LastInteractionCard.tsx` - Last customer interaction
+- `src/components/home/AnnouncementsPanel.tsx` - Important news from trainers/admins
+
+Update `src/pages/Dashboard.tsx` (rename to Home.tsx):
+- Replace current content with new layout
+- Fetch rankings from agent_metrics
+- Fetch latest task from agent_tasks
+- Fetch last call from calls table
+- Fetch announcements from announcements table
+
+---
+
+## Part 5: Remaining Tab Pages
+
+### A. Coaching Hub (Update)
+
+Current implementation exists but needs enhancements:
+- Add role-based views (agents see their tickets, coaches see tickets they created)
+- Add acknowledgment button that marks ticket as "reviewed"
+- Track coaching completion for Leadership Dashboard
+
+### B. Tickets Page
+
+Ticket types to support:
+1. **Escalation Tickets** - Customer issues escalated to higher authority
+2. **Request Tickets** - Agent requests (IT support, schedule change, etc.)
+3. **Customer Request Tickets** - Tickets on behalf of customers
+
+**Database:** Already has `tickets` table, enhance with:
+```sql
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ticket_type text NOT NULL DEFAULT 'escalation';
+-- Types: 'escalation', 'agent_request', 'customer_request'
+```
+
+**Features:**
+- Filter by ticket type
+- Status tracking (Open, In Progress, Resolved)
+- Priority levels (High, Medium, Low)
+- Integration with agent_metrics for tracking
+
+### C. Audit History Page
+
+Features:
+- List of all audits (from call_audits table)
+- Filter by date range, agent, score range
+- Export functionality
+- Role-based filtering (agents see their audits, managers see team audits)
+
+### D. Customer Feedback Page
+
+**Access:** Only managers (Admin, BLM, OM, TL, Reporting, L&D, Trainer, Quality)
+
+Features:
+- CSAT survey results display
+- NPS tracking
+- Feedback trends over time
+- Integration with Leadership Dashboard for CSAT metric
+
+**Database:**
+```sql
+CREATE TABLE public.customer_feedback (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id uuid REFERENCES customers(id),
+  call_id uuid REFERENCES calls(id),
+  agent_id uuid REFERENCES profiles(user_id),
+  rating integer CHECK (rating >= 1 AND rating <= 5),
+  nps_score integer CHECK (nps_score >= 0 AND nps_score <= 10),
+  feedback_text text,
+  created_at timestamptz DEFAULT now()
+);
+```
+
+### E. Knowledge Base Page
+
+Features:
+- Article management (create, edit, view)
+- Category organization (Getting Started, Call Handling, Troubleshooting)
+- Search functionality
+- Role-based editing (Trainers/Admins can create, all can view)
+
+**Database:**
+```sql
+CREATE TABLE public.knowledge_articles (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  content text NOT NULL,
+  category text NOT NULL,
+  tags jsonb DEFAULT '[]',
+  created_by uuid REFERENCES profiles(user_id),
+  updated_at timestamptz DEFAULT now(),
+  created_at timestamptz DEFAULT now(),
+  is_published boolean DEFAULT false
+);
+```
 
 ---
 
@@ -262,72 +292,56 @@ Displays detected NLP signals grouped by category
 
 | File | Action | Description |
 |------|--------|-------------|
-| `supabase/migrations/...` | CREATE | Add sla_rules, sop_rules, audit_rule_evaluations tables |
-| `supabase/functions/analyze-call-quality/index.ts` | UPDATE | Massive prompt expansion with all rules |
-| `src/components/monitor/CARESequenceDisplay.tsx` | CREATE | CARE sequence visualization |
-| `src/components/monitor/SLAComplianceCard.tsx` | CREATE | SLA status display |
-| `src/components/monitor/RuleEvaluationsList.tsx` | CREATE | Rule-by-rule breakdown |
-| `src/components/monitor/NLPSignalsPanel.tsx` | CREATE | NLP signal detection display |
-| `src/components/monitor/AIAnalysisReport.tsx` | UPDATE | Add new analysis sections |
-| `src/components/monitor/QualityScorecardTab.tsx` | UPDATE | Rule-based adjustments display |
-| `src/components/monitor/CoachingTicketTab.tsx` | UPDATE | Auto-flag integration |
-| `src/pages/Monitor.tsx` | UPDATE | Layout for new components |
-
----
-
-## Mandatory Remark Template (10 fields)
-
-The AI will validate remarks against this template:
-
-1. Reason for contact / bucket
-2. Customer emotion & acknowledgement
-3. Root Cause Analysis
-4. Actions taken (attempts, FU, troubleshooting)
-5. Policies explained / verified sources
-6. Data cited (tests, attendance, progress)
-7. Referrals & app guidance
-8. Resolution/FCR or Follow-up (date/time)
-9. Escalations
-10. Next steps & owner
-
----
-
-## Seed Data for Rules
-
-### SLA Rules (12 rules)
-```text
-- WA_FU_30MIN: WhatsApp follow-up within 30 min (hard breach)
-- REMARK_15MIN: Remark entry within 15 min (hard breach)
-- SOP_CALL_10MIN: 2 calls within 10 min gap (hard breach)
-- FINAL_CALL_24HR: Final call same shift ≤24 hrs (hard breach)
-- ESCALATION_30MIN: CC escalation within 30 min (hard breach)
-- IT_ESCALATION_24HR: Tech escalation within 24 hrs (soft breach)
-- FIRST_CONTACT_SAME_DAY: First pass same day (soft breach)
-- WA_RECAP_30MIN: WA recap post-call within 30 min (soft breach)
-```
-
-### Common Concern Rules (10 rules from PDF)
-```text
-CCS-1 to CCS-10 as defined in the document
-```
-
-### Soft Skills Rules (8 rules from PPT)
-```text
-SS-CARE, SS-ESA, SS-DISC, SS-FIX, SS-OWN, SS-WTH, SS-FLOW, SS-RTS
-```
+| `supabase/migrations/...` | CREATE | New tables & schema updates |
+| `supabase/functions/import-agent-metrics/index.ts` | CREATE | Excel import handler |
+| `src/index.css` | UPDATE | Fix sidebar colors |
+| `src/components/layout/AppSidebar.tsx` | UPDATE | Rename Dashboard, fix permissions |
+| `src/pages/Dashboard.tsx` | REWRITE | New Home page design |
+| `src/components/home/RankingCard.tsx` | CREATE | Rankings display |
+| `src/components/home/ActiveTaskCard.tsx` | CREATE | Task display |
+| `src/components/home/LastInteractionCard.tsx` | CREATE | Last call display |
+| `src/components/home/AnnouncementsPanel.tsx` | CREATE | News display |
+| `src/components/dashboard/AgentMetricsView.tsx` | UPDATE | Full KPI display |
+| `src/components/dashboard/ExcelImportDialog.tsx` | CREATE | Import UI |
+| `src/pages/Tickets.tsx` | REWRITE | Full ticket system |
+| `src/pages/AuditHistory.tsx` | REWRITE | Audit list with filters |
+| `src/pages/CustomerFeedback.tsx` | REWRITE | CSAT/NPS dashboard |
+| `src/pages/KnowledgeBase.tsx` | REWRITE | Article management |
+| `src/pages/CoachingHub.tsx` | UPDATE | Add acknowledgment |
 
 ---
 
 ## Implementation Order
 
-1. Database migration with new tables and seed data
-2. Update edge function with comprehensive prompt
-3. Create CARE sequence display component
-4. Create SLA compliance card component
-5. Create rule evaluations list component
-6. Create NLP signals panel component
-7. Update AIAnalysisReport with new sections
-8. Update QualityScorecardTab with rule adjustments
-9. Update CoachingTicketTab with auto-flags
-10. Test end-to-end with sample transcripts
+1. Database migration (all new tables and columns)
+2. Fix sidebar font colors
+3. Update tab permissions (remove Customer Feedback from Senior/Coach)
+4. Rename Dashboard to Home and rebuild page
+5. Update AgentMetricsView with full KPIs
+6. Create Excel import functionality
+7. Build Tickets page
+8. Build Audit History page
+9. Build Customer Feedback page
+10. Build Knowledge Base page
+11. Update Coaching Hub with acknowledgment
+12. Test all role-based views
 
+---
+
+## SOP Score Calculation Logic
+
+Based on the provided Excel structure, the total SOP score is calculated as:
+
+```text
+Average On-Time % = (
+  First Call On-Time % +
+  Service Warning Absence On-Time % +
+  Service Warning Class Interruption On-Time %
+) / 3
+
+Display format:
+- First Call: 45 tasks, 92% on-time
+- Absence Warning: 128 tasks, 95% on-time
+- Class Interruption: 144 tasks, 98% on-time
+- TOTAL: 317 tasks, 95% avg on-time
+```
