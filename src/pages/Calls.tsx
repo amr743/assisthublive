@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { Search, Filter, Upload, Play, Eye, AlertTriangle, CheckCircle } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { Search, Upload, Eye, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { mockCallTranscripts, mockAgents } from '@/data/mockData';
 import { useNavigate } from 'react-router-dom';
+import { searchQuerySchema } from '@/lib/validations';
 
 const sentimentColors = {
   positive: 'bg-success/10 text-success border-success/20',
@@ -46,9 +47,15 @@ export default function Calls() {
     });
   };
 
+  // Sanitize and validate search query
+  const sanitizedQuery = useMemo(() => {
+    const result = searchQuerySchema.safeParse(searchQuery);
+    return result.success ? result.data : '';
+  }, [searchQuery]);
+
   const filteredCalls = mockCallTranscripts.filter(call => {
-    const matchesSearch = call.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      getAgentName(call.agentId).toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = call.customerName.toLowerCase().includes(sanitizedQuery.toLowerCase()) ||
+      getAgentName(call.agentId).toLowerCase().includes(sanitizedQuery.toLowerCase());
     const matchesStatus = statusFilter === 'all' || call.status === statusFilter;
     const matchesSentiment = sentimentFilter === 'all' || call.sentiment === sentimentFilter;
     return matchesSearch && matchesStatus && matchesSentiment;
@@ -78,6 +85,7 @@ export default function Calls() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9"
+                maxLength={200}
               />
             </div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
