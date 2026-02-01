@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, Calendar, Target, Edit2, Save, X } from 'lucide-react';
+import { User, Calendar, Target, Edit2, Save, X, Phone, Clock } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -76,9 +76,19 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
       </CardHeader>
       <CardContent className="space-y-4">
         {/* Basic Info */}
-        <div>
+        <div className="space-y-2">
           <h3 className="text-lg font-semibold text-foreground">{customer.name}</h3>
           <p className="text-sm text-muted-foreground">Student ID: {customer.student_id}</p>
+          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <Clock className="h-4 w-4" />
+              {customer.age} years old
+            </span>
+            <span className="flex items-center gap-1">
+              <Phone className="h-4 w-4" />
+              {customer.phone}
+            </span>
+          </div>
         </div>
 
         {/* Follow-up Plan */}

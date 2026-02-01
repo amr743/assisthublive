@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, PhoneOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CallTypeSelector, CallType } from '@/components/live-call/CallTypeSelector';
@@ -27,6 +28,8 @@ interface Remark {
 
 export default function StartLiveCall() {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [step, setStep] = useState<Step>('select-type');
   const [selectedCallType, setSelectedCallType] = useState<CallType | null>(null);
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -54,6 +57,57 @@ export default function StartLiveCall() {
       }
     },
   });
+
+  // Handle URL params for pre-selected customer
+  useEffect(() => {
+    const customerId = searchParams.get('customerId');
+    const callTypeParam = searchParams.get('callType');
+    
+    if (callTypeParam) {
+      setSelectedCallType(callTypeParam as CallType);
+    }
+    
+    if (customerId && callTypeParam) {
+      // Load customer and start call
+      loadCustomerAndStartCall(customerId, callTypeParam as CallType);
+    } else if (customerId) {
+      // Just load customer, let user select call type first
+      loadCustomer(customerId);
+    }
+  }, []);
+
+  const loadCustomer = async (customerId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from('customers')
+        .select('*')
+        .eq('id', customerId)
+        .single();
+
+      if (error) throw error;
+      setCustomer(data as Customer);
+      setStep('active-call');
+    } catch (error) {
+      console.error('Load customer error:', error);
+    }
+  };
+
+  const loadCustomerAndStartCall = async (customerId: string, callType: CallType) => {
+    try {
+      const { data, error } = await supabase
+        .from('customers')
+        .select('*')
+        .eq('id', customerId)
+        .single();
+
+      if (error) throw error;
+      setCustomer(data as Customer);
+      setStep('active-call');
+      handleStartCall(customerId);
+    } catch (error) {
+      console.error('Load customer error:', error);
+    }
+  };
 
   // Load customer remarks when customer changes
   useEffect(() => {
@@ -121,9 +175,8 @@ export default function StartLiveCall() {
   };
 
   const handleCustomerCreated = (newCustomer: Customer) => {
-    setCustomer(newCustomer);
-    setStep('active-call');
-    handleStartCall(newCustomer.id);
+    // Redirect to customer profile page after creation
+    navigate(`/customer/${newCustomer.id}?callType=${selectedCallType}`);
   };
 
   const handleStartCall = async (customerId: string) => {
