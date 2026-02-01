@@ -14,6 +14,50 @@ export type Database = {
   }
   public: {
     Tables: {
+      audit_rule_evaluations: {
+        Row: {
+          audit_id: string
+          created_at: string
+          evidence: string | null
+          id: string
+          passed: boolean | null
+          points_awarded: number
+          points_deducted: number
+          rule_code: string
+          rule_type: Database["public"]["Enums"]["sop_rule_type"]
+        }
+        Insert: {
+          audit_id: string
+          created_at?: string
+          evidence?: string | null
+          id?: string
+          passed?: boolean | null
+          points_awarded?: number
+          points_deducted?: number
+          rule_code: string
+          rule_type: Database["public"]["Enums"]["sop_rule_type"]
+        }
+        Update: {
+          audit_id?: string
+          created_at?: string
+          evidence?: string | null
+          id?: string
+          passed?: boolean | null
+          points_awarded?: number
+          points_deducted?: number
+          rule_code?: string
+          rule_type?: Database["public"]["Enums"]["sop_rule_type"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_rule_evaluations_audit_id_fkey"
+            columns: ["audit_id"]
+            isOneToOne: false
+            referencedRelation: "call_audits"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_scorecard_items: {
         Row: {
           attribute_id: string
@@ -49,6 +93,47 @@ export type Database = {
           },
           {
             foreignKeyName: "audit_scorecard_items_audit_id_fkey"
+            columns: ["audit_id"]
+            isOneToOne: false
+            referencedRelation: "call_audits"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      audit_sla_flags: {
+        Row: {
+          audit_id: string
+          breach_type: Database["public"]["Enums"]["sla_breach_type"]
+          created_at: string
+          id: string
+          notes: string | null
+          penalty_applied: number
+          sla_rule_code: string
+          time_delta_minutes: number | null
+        }
+        Insert: {
+          audit_id: string
+          breach_type: Database["public"]["Enums"]["sla_breach_type"]
+          created_at?: string
+          id?: string
+          notes?: string | null
+          penalty_applied?: number
+          sla_rule_code: string
+          time_delta_minutes?: number | null
+        }
+        Update: {
+          audit_id?: string
+          breach_type?: Database["public"]["Enums"]["sla_breach_type"]
+          created_at?: string
+          id?: string
+          notes?: string | null
+          penalty_applied?: number
+          sla_rule_code?: string
+          time_delta_minutes?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_sla_flags_audit_id_fkey"
             columns: ["audit_id"]
             isOneToOne: false
             referencedRelation: "call_audits"
@@ -447,6 +532,84 @@ export type Database = {
         }
         Relationships: []
       }
+      sla_rules: {
+        Row: {
+          affected_attribute: string
+          created_at: string
+          description: string | null
+          id: string
+          is_active: boolean
+          name: string
+          penalty_points: number
+          rule_code: string
+          sla_type: Database["public"]["Enums"]["sla_breach_type"]
+          time_requirement_minutes: number | null
+        }
+        Insert: {
+          affected_attribute: string
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          penalty_points?: number
+          rule_code: string
+          sla_type: Database["public"]["Enums"]["sla_breach_type"]
+          time_requirement_minutes?: number | null
+        }
+        Update: {
+          affected_attribute?: string
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          penalty_points?: number
+          rule_code?: string
+          sla_type?: Database["public"]["Enums"]["sla_breach_type"]
+          time_requirement_minutes?: number | null
+        }
+        Relationships: []
+      }
+      sop_rules: {
+        Row: {
+          auto_deduct_conditions: Json | null
+          created_at: string
+          id: string
+          is_active: boolean
+          name: string
+          nlp_signals: Json | null
+          required_actions: Json
+          rule_code: string
+          rule_type: Database["public"]["Enums"]["sop_rule_type"]
+          scoring_impact: Json
+        }
+        Insert: {
+          auto_deduct_conditions?: Json | null
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name: string
+          nlp_signals?: Json | null
+          required_actions?: Json
+          rule_code: string
+          rule_type: Database["public"]["Enums"]["sop_rule_type"]
+          scoring_impact?: Json
+        }
+        Update: {
+          auto_deduct_conditions?: Json | null
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          nlp_signals?: Json | null
+          required_actions?: Json
+          rule_code?: string
+          rule_type?: Database["public"]["Enums"]["sop_rule_type"]
+          scoring_impact?: Json
+        }
+        Relationships: []
+      }
       system_tabs: {
         Row: {
           created_at: string | null
@@ -675,6 +838,8 @@ export type Database = {
       follow_up_plan: "weekly" | "bi_weekly"
       follow_up_status: "pending" | "completed" | "missed"
       goal_type: "work" | "learning_field" | "achievement"
+      sla_breach_type: "hard" | "soft"
+      sop_rule_type: "common_concern" | "soft_skill" | "sla"
       ticket_priority: "low" | "medium" | "high" | "urgent"
       ticket_status: "open" | "in_progress" | "resolved" | "closed"
     }
@@ -837,6 +1002,8 @@ export const Constants = {
       follow_up_plan: ["weekly", "bi_weekly"],
       follow_up_status: ["pending", "completed", "missed"],
       goal_type: ["work", "learning_field", "achievement"],
+      sla_breach_type: ["hard", "soft"],
+      sop_rule_type: ["common_concern", "soft_skill", "sla"],
       ticket_priority: ["low", "medium", "high", "urgent"],
       ticket_status: ["open", "in_progress", "resolved", "closed"],
     },

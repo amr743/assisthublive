@@ -35,6 +35,67 @@ export function CoachingTicketTab({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Auto-populate coaching points from v2.2 coaching auto-flags
+  const getAutoFlagPoints = (): CoachingPoint[] => {
+    const analysis = auditData.analysis;
+    if (!analysis?.coaching_auto_flags) return [];
+
+    const flagPoints: CoachingPoint[] = [];
+    const flags = analysis.coaching_auto_flags;
+
+    if (flags.care_sequence_violation) {
+      flagPoints.push({
+        id: crypto.randomUUID(),
+        title: 'CARE Sequence Training',
+        description: 'Agent offered solution before completing CARE sequence (Confirm → Acknowledge → Reassure → Explain). Practice confirming customer emotions before proposing solutions.',
+        priority: 'high',
+        category: 'soft_skills',
+      });
+    }
+
+    if (flags.below_3_discovery_questions) {
+      flagPoints.push({
+        id: crypto.randomUUID(),
+        title: 'Discovery Question Technique',
+        description: 'Agent asked fewer than 3 discovery questions before proposing a solution. Practice asking at least 3 clarifying questions to fully understand customer needs.',
+        priority: 'high',
+        category: 'process_compliance',
+      });
+    }
+
+    if (flags.missing_ownership) {
+      flagPoints.push({
+        id: crypto.randomUUID(),
+        title: 'Ownership & Accountability',
+        description: 'Agent did not clearly state ownership or timeline for resolution. Practice using phrases like "I will personally ensure..." and providing specific follow-up timelines.',
+        priority: 'medium',
+        category: 'soft_skills',
+      });
+    }
+
+    if (flags.low_empathy_signals) {
+      flagPoints.push({
+        id: crypto.randomUUID(),
+        title: 'Empathy Expression',
+        description: 'Low empathy signals detected in the call. Practice using empathy phrases like "I understand how frustrating..." instead of sympathy or premature apologies.',
+        priority: 'medium',
+        category: 'soft_skills',
+      });
+    }
+
+    if (flags.sla_breach_detected) {
+      flagPoints.push({
+        id: crypto.randomUUID(),
+        title: 'SLA Compliance',
+        description: 'One or more SLA requirements were not met. Review SLA timelines for follow-ups, remarks, and escalations.',
+        priority: 'high',
+        category: 'process_compliance',
+      });
+    }
+
+    return flagPoints;
+  };
+
   const handleGenerateCoaching = async () => {
     if (!auditData.analysis) {
       toast({
@@ -47,6 +108,9 @@ export function CoachingTicketTab({
 
     setIsGenerating(true);
     try {
+      // First, add any auto-flags from v2.2 analysis
+      const autoFlagPoints = getAutoFlagPoints();
+      
       const { data, error } = await supabase.functions.invoke('generate-coaching-points', {
         body: {
           analysis: auditData.analysis,
@@ -59,13 +123,18 @@ export function CoachingTicketTab({
       const coaching = data.coaching;
       
       // Map to our format
-      const points: CoachingPoint[] = (coaching.coaching_points || []).map((p: any) => ({
+      const aiPoints: CoachingPoint[] = (coaching.coaching_points || []).map((p: any) => ({
         id: crypto.randomUUID(),
         title: p.title,
         description: p.description,
         priority: p.priority,
         category: p.category,
       }));
+
+      // Merge auto-flag points with AI-generated points (auto-flags first, higher priority)
+      const mergedPoints = [...autoFlagPoints, ...aiPoints.filter(
+        aiPoint => !autoFlagPoints.some(fp => fp.title === aiPoint.title)
+      )];
 
       const actionItems: ActionItem[] = (coaching.action_items || []).map((a: any) => ({
         id: crypto.randomUUID(),
@@ -75,14 +144,14 @@ export function CoachingTicketTab({
       }));
 
       onCoachingChange({
-        points,
+        points: mergedPoints,
         actionItems,
         coachingMinutes: coaching.estimated_minutes || 15,
       });
 
       toast({
         title: 'Coaching points generated',
-        description: 'Review and adjust as needed before submitting.',
+        description: `${autoFlagPoints.length} auto-flags + ${aiPoints.length} AI recommendations. Review and adjust as needed.`,
       });
     } catch (error) {
       console.error('Generate coaching error:', error);
