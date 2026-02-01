@@ -6,14 +6,23 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { MainLayout } from "@/components/layout/MainLayout";
+
+// Pages
 import Dashboard from "./pages/Dashboard";
-import Calls from "./pages/Calls";
-import CallDetail from "./pages/CallDetail";
-import Coaching from "./pages/Coaching";
-import Team from "./pages/Team";
-import Tasks from "./pages/Tasks";
-import Analytics from "./pages/Analytics";
-import Settings from "./pages/Settings";
+import StartLiveCall from "./pages/StartLiveCall";
+import Monitor from "./pages/Monitor";
+import MetricsDashboard from "./pages/MetricsDashboard";
+import WebRater from "./pages/WebRater";
+import CoachingHub from "./pages/CoachingHub";
+import Tickets from "./pages/Tickets";
+import AuditHistory from "./pages/AuditHistory";
+import CustomerFeedback from "./pages/CustomerFeedback";
+import KnowledgeBase from "./pages/KnowledgeBase";
+import FiveTalkAssist from "./pages/FiveTalkAssist";
+import RoleOverview from "./pages/RoleOverview";
+import Planner from "./pages/Planner";
+import SystemSettings from "./pages/SystemSettings";
+import SharePointDatabase from "./pages/SharePointDatabase";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -31,39 +40,74 @@ const App = () => (
                 <MainLayout><Dashboard /></MainLayout>
               </ProtectedRoute>
             } />
-            <Route path="/calls" element={
+            <Route path="/start-live-call" element={
               <ProtectedRoute>
-                <MainLayout><Calls /></MainLayout>
+                <MainLayout><StartLiveCall /></MainLayout>
               </ProtectedRoute>
             } />
-            <Route path="/calls/:id" element={
+            <Route path="/monitor" element={
               <ProtectedRoute>
-                <MainLayout><CallDetail /></MainLayout>
+                <MainLayout><Monitor /></MainLayout>
               </ProtectedRoute>
             } />
-            <Route path="/coaching" element={
+            <Route path="/metrics-dashboard" element={
               <ProtectedRoute>
-                <MainLayout><Coaching /></MainLayout>
+                <MainLayout><MetricsDashboard /></MainLayout>
               </ProtectedRoute>
             } />
-            <Route path="/team" element={
+            <Route path="/web-rater" element={
               <ProtectedRoute>
-                <MainLayout><Team /></MainLayout>
+                <MainLayout><WebRater /></MainLayout>
               </ProtectedRoute>
             } />
-            <Route path="/tasks" element={
+            <Route path="/coaching-hub" element={
               <ProtectedRoute>
-                <MainLayout><Tasks /></MainLayout>
+                <MainLayout><CoachingHub /></MainLayout>
               </ProtectedRoute>
             } />
-            <Route path="/analytics" element={
+            <Route path="/tickets" element={
               <ProtectedRoute>
-                <MainLayout><Analytics /></MainLayout>
+                <MainLayout><Tickets /></MainLayout>
               </ProtectedRoute>
             } />
-            <Route path="/settings" element={
+            <Route path="/audit-history" element={
               <ProtectedRoute>
-                <MainLayout><Settings /></MainLayout>
+                <MainLayout><AuditHistory /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/customer-feedback" element={
+              <ProtectedRoute>
+                <MainLayout><CustomerFeedback /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/knowledge-base" element={
+              <ProtectedRoute>
+                <MainLayout><KnowledgeBase /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/51talk-assist" element={
+              <ProtectedRoute>
+                <MainLayout><FiveTalkAssist /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/role-overview" element={
+              <ProtectedRoute>
+                <MainLayout><RoleOverview /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/planner" element={
+              <ProtectedRoute>
+                <MainLayout><Planner /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/system-settings" element={
+              <ProtectedRoute>
+                <MainLayout><SystemSettings /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/sharepoint-database" element={
+              <ProtectedRoute>
+                <MainLayout><SharePointDatabase /></MainLayout>
               </ProtectedRoute>
             } />
             <Route path="*" element={<NotFound />} />

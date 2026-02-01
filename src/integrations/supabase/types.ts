@@ -79,6 +79,71 @@ export type Database = {
         }
         Relationships: []
       }
+      system_tabs: {
+        Row: {
+          created_at: string | null
+          description: string | null
+          display_order: number
+          icon: string
+          id: string
+          name: string
+          slug: string
+        }
+        Insert: {
+          created_at?: string | null
+          description?: string | null
+          display_order?: number
+          icon: string
+          id?: string
+          name: string
+          slug: string
+        }
+        Update: {
+          created_at?: string | null
+          description?: string | null
+          display_order?: number
+          icon?: string
+          id?: string
+          name?: string
+          slug?: string
+        }
+        Relationships: []
+      }
+      tab_permissions: {
+        Row: {
+          access_restrictions: Json | null
+          can_access: boolean | null
+          created_at: string | null
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          tab_id: string
+        }
+        Insert: {
+          access_restrictions?: Json | null
+          can_access?: boolean | null
+          created_at?: string | null
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          tab_id: string
+        }
+        Update: {
+          access_restrictions?: Json | null
+          can_access?: boolean | null
+          created_at?: string | null
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          tab_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tab_permissions_tab_id_fkey"
+            columns: ["tab_id"]
+            isOneToOne: false
+            referencedRelation: "system_tabs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       teams: {
         Row: {
           created_at: string
@@ -123,6 +188,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_access_tab: {
+        Args: { _tab_slug: string; _user_id: string }
+        Returns: boolean
+      }
+      get_tab_restrictions: {
+        Args: { _tab_slug: string; _user_id: string }
+        Returns: Json
+      }
       get_user_role: {
         Args: { _user_id: string }
         Returns: Database["public"]["Enums"]["app_role"]
