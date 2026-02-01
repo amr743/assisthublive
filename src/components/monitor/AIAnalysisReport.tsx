@@ -5,6 +5,12 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ToneAnalysisCard } from './ToneAnalysisCard';
 import { RootCauseCard } from './RootCauseCard';
 import { WeightedScoreDisplay } from './WeightedScoreDisplay';
+import { CARESequenceDisplay } from './CARESequenceDisplay';
+import { SLAComplianceCard } from './SLAComplianceCard';
+import { RuleEvaluationsList } from './RuleEvaluationsList';
+import { NLPSignalsPanel } from './NLPSignalsPanel';
+import { CoachingAutoFlags } from './CoachingAutoFlags';
+import { SoftSkillsRulesDisplay } from './SoftSkillsRulesDisplay';
 
 interface Strength {
   category: string;
@@ -45,6 +51,60 @@ interface AnalysisData {
     implicit_feedback: string[];
     overall_satisfaction: string;
   };
+  // v2.2 additions
+  care_sequence_analysis?: {
+    sequence_followed: boolean;
+    sequence_detected: string[];
+    sequence_breaks: string[];
+    solution_before_care: boolean;
+    score_impact: number;
+  };
+  soft_skills_rules?: Record<string, any>;
+  common_concern_handling?: {
+    concern_detected: boolean;
+    concern_type: string | null;
+    concern_name: string | null;
+    required_actions: string[];
+    completed_actions: string[];
+    missed_actions: string[];
+    score_impact: Record<string, number>;
+  };
+  sla_compliance?: {
+    flags: Array<{
+      rule_code: string;
+      status: 'compliant' | 'breach' | 'not_applicable';
+      breach_type: 'hard' | 'soft' | null;
+      time_delta: number | null;
+      penalty: number;
+    }>;
+    total_penalty: number;
+    process_compliance_capped: boolean;
+  };
+  nlp_signals_detected?: {
+    empathy?: string[];
+    ownership?: string[];
+    discovery?: string[];
+    reassurance?: string[];
+    verified_info?: string[];
+    willingness?: string[];
+  };
+  coaching_auto_flags?: {
+    low_empathy_signals: boolean;
+    below_3_discovery_questions: boolean;
+    care_sequence_violation: boolean;
+    missing_ownership: boolean;
+    sla_breach_detected: boolean;
+    flags_summary: string[];
+  };
+  rule_evaluations?: Array<{
+    rule_code: string;
+    rule_name: string;
+    rule_type: 'soft_skill' | 'common_concern' | 'sla';
+    passed: boolean;
+    points_awarded: number;
+    points_deducted: number;
+    evidence: string;
+  }>;
   category_scores?: {
     soft_skills?: { score: number; weight: number; weighted_contribution: number };
     process_compliance?: { score: number; weight: number; weighted_contribution: number };
@@ -60,7 +120,7 @@ interface AnalysisData {
   };
   strengths: Strength[];
   improvements: Improvement[];
-  coaching_recommendations: string[];
+  coaching_recommendations: string[] | Array<{ priority: string; topic: string; recommendation: string }>;
 }
 
 interface AIAnalysisReportProps {
@@ -78,7 +138,7 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
             <div className="h-4 bg-muted rounded w-1/2 mx-auto" />
             <div className="h-20 bg-muted rounded" />
           </div>
-          <p className="text-sm text-muted-foreground mt-4">Analyzing transcript with 51Talk Quality Agent...</p>
+          <p className="text-sm text-muted-foreground mt-4">Analyzing with 51Talk Quality Analyst v2.2...</p>
         </CardContent>
       </Card>
     );
@@ -108,18 +168,19 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
     process_compliance: 'Process Compliance',
     forms_audit: 'Forms Audit',
     customer_engagement: 'Customer Engagement',
-    // Legacy labels
     compassion: 'Compassion',
     accountability: 'Accountability',
     resolution: 'Resolution',
     empathy: 'Empathy',
   };
 
-  // Determine score to display (weighted or legacy)
   const displayScore = analysis.weighted_total_score || analysis.overall_score || 0;
 
+  // Check if this is v2.2 analysis (has care_sequence_analysis)
+  const isV2Analysis = !!analysis.care_sequence_analysis;
+
   return (
-    <ScrollArea className="h-[600px]">
+    <ScrollArea className="h-[700px]">
       <div className="space-y-4 pr-4">
         {/* Overall Score Summary */}
         <Card className="bg-gradient-to-r from-primary/10 to-primary/5">
@@ -127,7 +188,7 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">
-                  {analysis.weighted_total_score ? 'Weighted Quality Score' : 'Overall Quality Score'}
+                  {analysis.weighted_total_score ? 'Weighted Quality Score (v2.2)' : 'Overall Quality Score'}
                 </p>
                 <p className={`text-4xl font-bold ${getScoreColor(displayScore)}`}>
                   {displayScore.toFixed(1)}%
@@ -139,12 +200,37 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
           </CardContent>
         </Card>
 
-        {/* Weighted Score Breakdown (if available) */}
+        {/* Coaching Auto-Flags Banner (v2.2) */}
+        {analysis.coaching_auto_flags && (
+          <CoachingAutoFlags flags={analysis.coaching_auto_flags} />
+        )}
+
+        {/* CARE Sequence Analysis (v2.2) */}
+        {analysis.care_sequence_analysis && (
+          <CARESequenceDisplay analysis={analysis.care_sequence_analysis} />
+        )}
+
+        {/* Soft Skills Rules (v2.2) */}
+        {analysis.soft_skills_rules && Object.keys(analysis.soft_skills_rules).length > 0 && (
+          <SoftSkillsRulesDisplay rules={analysis.soft_skills_rules} />
+        )}
+
+        {/* SLA Compliance (v2.2) */}
+        {analysis.sla_compliance && analysis.sla_compliance.flags.length > 0 && (
+          <SLAComplianceCard compliance={analysis.sla_compliance} />
+        )}
+
+        {/* Weighted Score Breakdown */}
         {analysis.category_scores && (
           <WeightedScoreDisplay 
             categoryScores={analysis.category_scores}
             weightedTotalScore={analysis.weighted_total_score}
           />
+        )}
+
+        {/* NLP Signals Panel (v2.2) */}
+        {analysis.nlp_signals_detected && (
+          <NLPSignalsPanel signals={analysis.nlp_signals_detected} />
         )}
 
         {/* Tone Analysis */}
@@ -161,6 +247,41 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
             rootCause={analysis.root_cause}
             customerFeedback={analysis.customer_feedback_analysis}
           />
+        )}
+
+        {/* Common Concern Handling (v2.2) */}
+        {analysis.common_concern_handling?.concern_detected && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 text-blue-600" />
+                Common Concern Detected: {analysis.common_concern_handling.concern_name}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Badge variant="outline">{analysis.common_concern_handling.concern_type}</Badge>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs font-medium text-green-600 mb-1">Completed Actions</p>
+                  {analysis.common_concern_handling.completed_actions.map((action, idx) => (
+                    <p key={idx} className="text-xs text-muted-foreground">✓ {action}</p>
+                  ))}
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-red-600 mb-1">Missed Actions</p>
+                  {analysis.common_concern_handling.missed_actions.map((action, idx) => (
+                    <p key={idx} className="text-xs text-muted-foreground">✗ {action}</p>
+                  ))}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Rule Evaluations (v2.2) */}
+        {analysis.rule_evaluations && analysis.rule_evaluations.length > 0 && (
+          <RuleEvaluationsList evaluations={analysis.rule_evaluations} />
         )}
 
         {/* Strengths */}
@@ -234,12 +355,37 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
           </CardHeader>
           <CardContent>
             <ul className="space-y-2">
-              {analysis.coaching_recommendations?.map((rec, idx) => (
-                <li key={idx} className="text-sm flex items-start gap-2">
-                  <span className="text-primary font-bold">{idx + 1}.</span>
-                  {rec}
-                </li>
-              ))}
+              {analysis.coaching_recommendations?.map((rec, idx) => {
+                // Handle both string array and object array formats
+                const isObjectFormat = typeof rec === 'object';
+                const priority = isObjectFormat ? (rec as any).priority : null;
+                const topic = isObjectFormat ? (rec as any).topic : null;
+                const recommendation = isObjectFormat ? (rec as any).recommendation : rec;
+                
+                return (
+                  <li key={idx} className="text-sm flex items-start gap-2">
+                    <span className="text-primary font-bold">{idx + 1}.</span>
+                    <div className="flex-1">
+                      {isObjectFormat && priority && (
+                        <Badge 
+                          variant="outline" 
+                          className={`text-xs mr-2 ${
+                            priority === 'high' ? 'text-red-600 border-red-500/30' :
+                            priority === 'medium' ? 'text-yellow-600 border-yellow-500/30' :
+                            'text-green-600 border-green-500/30'
+                          }`}
+                        >
+                          {priority}
+                        </Badge>
+                      )}
+                      {isObjectFormat && topic && (
+                        <span className="font-medium">{topic}: </span>
+                      )}
+                      {recommendation}
+                    </div>
+                  </li>
+                );
+              })}
               {(!analysis.coaching_recommendations || analysis.coaching_recommendations.length === 0) && (
                 <p className="text-sm text-muted-foreground">No coaching recommendations generated</p>
               )}
