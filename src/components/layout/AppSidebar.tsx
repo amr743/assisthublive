@@ -32,9 +32,19 @@ import {
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
 const roleLabels: Record<AppRole, string> = {
-  agent: 'Agent',
+  business_line_manager: 'Business Line Manager',
+  operation_manager: 'Operation Manager',
   team_leader: 'Team Leader',
-  manager: 'Manager'
+  agent: 'Agent',
+  coach: 'Coach',
+  senior_agent: 'Senior Agent',
+  admin: 'Admin',
+  realtime_analyst: 'Real-time Analyst',
+  reporting_team: 'Reporting Team',
+  lnd_management: 'L&D Management',
+  trainer: 'Trainer',
+  trainee: 'Trainee',
+  quality: 'Quality'
 };
 
 export function AppSidebar() {
@@ -45,14 +55,18 @@ export function AppSidebar() {
   const mainNavItems = [
     { title: 'Dashboard', url: '/', icon: LayoutDashboard },
     { title: 'Calls', url: '/calls', icon: Phone },
-    { title: 'Coaching', url: '/coaching', icon: Heart },
+    { title: 'Coaching', url: '/coaching', icon: Heart, roles: ['coach', 'team_leader', 'operation_manager', 'business_line_manager', 'lnd_management', 'admin'] as AppRole[] },
   ];
 
   const managementItems = [
-    { title: 'Team', url: '/team', icon: Users, roles: ['team_leader', 'manager'] as AppRole[] },
+    { title: 'Team', url: '/team', icon: Users, roles: ['team_leader', 'operation_manager', 'business_line_manager', 'admin'] as AppRole[] },
     { title: 'Tasks', url: '/tasks', icon: ClipboardList },
-    { title: 'Analytics', url: '/analytics', icon: BarChart3, roles: ['team_leader', 'manager'] as AppRole[] },
+    { title: 'Analytics', url: '/analytics', icon: BarChart3, roles: ['operation_manager', 'business_line_manager', 'admin', 'reporting_team'] as AppRole[] },
   ];
+
+  const filteredMainNav = mainNavItems.filter(
+    item => !item.roles || item.roles.includes(role)
+  );
 
   const filteredManagement = managementItems.filter(
     item => !item.roles || item.roles.includes(role)
@@ -89,7 +103,7 @@ export function AppSidebar() {
           <SidebarGroupLabel className="text-sidebar-foreground/60">Main</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {mainNavItems.map((item) => (
+              {filteredMainNav.map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild>
                     <NavLink 

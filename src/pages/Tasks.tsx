@@ -156,7 +156,7 @@ export default function Tasks() {
             {role === 'agent' ? 'Your assigned tasks' : 'Manage team tasks and assignments'}
           </p>
         </div>
-        {(role === 'team_leader' || role === 'manager') && (
+        {['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'coach', 'lnd_management'].includes(role) && (
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
             <DialogTrigger asChild>
               <Button className="gap-2">

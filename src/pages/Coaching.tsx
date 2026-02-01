@@ -212,7 +212,7 @@ export default function Coaching() {
           </CardContent>
         </Card>
 
-        {(role === 'team_leader' || role === 'manager') && (
+        {['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'coach', 'lnd_management'].includes(role) && (
           <Card>
             <CardHeader>
               <CardTitle>Team Coaching Queue</CardTitle>

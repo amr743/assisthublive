@@ -26,8 +26,9 @@ export default function Dashboard() {
       };
     }
     
-    // Team leader or manager - for demo, show all agents
-    const agents = role === 'manager' ? mockAgents : mockAgents.filter(a => a.teamId === profile?.team_id);
+    // Team leader or higher - for demo, show all agents for management roles
+    const isManagement = ['business_line_manager', 'operation_manager', 'admin'].includes(role);
+    const agents = isManagement ? mockAgents : mockAgents.filter(a => a.teamId === profile?.team_id);
     const agentsToUse = agents.length > 0 ? agents : mockAgents;
     const totalCalls = agentsToUse.reduce((sum, a) => sum + a.callsHandled, 0);
     const avgSatisfaction = agentsToUse.reduce((sum, a) => sum + a.customerSatisfaction, 0) / agentsToUse.length;
@@ -50,7 +51,7 @@ export default function Dashboard() {
     <div className="space-y-6 animate-fade-in">
       <div>
         <h1 className="text-2xl font-bold text-foreground">
-          {role === 'agent' ? 'My Dashboard' : role === 'team_leader' ? 'Team Dashboard' : 'Operations Dashboard'}
+          {role === 'agent' ? 'My Dashboard' : role === 'team_leader' ? 'Team Dashboard' : ['business_line_manager', 'operation_manager', 'admin'].includes(role) ? 'Operations Dashboard' : 'Dashboard'}
         </h1>
         <p className="text-muted-foreground mt-1">
           {role === 'agent' 
@@ -91,11 +92,11 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* Manager/Team Leader specific stats */}
-      {(role === 'team_leader' || role === 'manager') && (
+      {/* Management specific stats */}
+      {['team_leader', 'operation_manager', 'business_line_manager', 'admin'].includes(role) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <StatCard
-            title={role === 'manager' ? 'Total Agents' : 'Team Members'}
+            title={['business_line_manager', 'operation_manager', 'admin'].includes(role) ? 'Total Agents' : 'Team Members'}
             value={stats.teamSize || 0}
             icon={Users}
             iconColor="text-primary"
