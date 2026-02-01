@@ -1,133 +1,204 @@
-import { Phone, Clock, Star, TrendingUp, Users, AlertTriangle } from 'lucide-react';
-import { StatCard } from '@/components/dashboard/StatCard';
-import { CAREScoreCard } from '@/components/dashboard/CAREScoreCard';
-import { RecentCallsTable } from '@/components/dashboard/RecentCallsTable';
-import { PerformanceChart } from '@/components/dashboard/PerformanceChart';
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { mockCallTranscripts, mockAgents } from '@/data/mockData';
+import { supabase } from '@/integrations/supabase/client';
+import { RankingCard } from '@/components/home/RankingCard';
+import { ActiveTaskCard } from '@/components/home/ActiveTaskCard';
+import { LastInteractionCard } from '@/components/home/LastInteractionCard';
+import { AnnouncementsPanel } from '@/components/home/AnnouncementsPanel';
+import { toast } from 'sonner';
+
+interface Task {
+  id: string;
+  title: string;
+  description: string | null;
+  due_at: string | null;
+  status: string;
+  assigned_by_name?: string;
+}
+
+interface LastCall {
+  id: string;
+  customer_name: string | null;
+  call_type: string;
+  status: string;
+  started_at: string;
+  duration_seconds: number | null;
+}
+
+interface Announcement {
+  id: string;
+  title: string;
+  content: string;
+  category: string;
+  created_at: string;
+  author_name?: string;
+}
 
 export default function Dashboard() {
-  const { role, profile } = useAuth();
+  const { profile, role } = useAuth();
+  const [activeTask, setActiveTask] = useState<Task | null>(null);
+  const [lastCall, setLastCall] = useState<LastCall | null>(null);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [rankings, setRankings] = useState({
+    floorRank: null as number | null,
+    bigTeamRank: null as number | null,
+    smallTeamRank: null as number | null,
+    totalFloor: 0,
+    totalBigTeam: 0,
+    totalSmallTeam: 0,
+  });
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Calculate stats based on role
-  const getStats = () => {
-    if (role === 'agent') {
-      const agentCalls = mockCallTranscripts.filter(c => c.agentId === profile?.user_id);
-      const avgCareScore = agentCalls.length > 0 
-        ? Math.round(agentCalls.reduce((sum, c) => sum + c.careAnalysis.overallScore, 0) / agentCalls.length)
-        : 0;
-      
-      return {
-        callsHandled: 156,
-        avgHandleTime: '4:12',
-        customerSatisfaction: 4.5,
-        careScore: avgCareScore || 85,
-        referralScore: 72
-      };
-    }
-    
-    // Team leader or higher - for demo, show all agents for management roles
-    const isManagement = ['business_line_manager', 'operation_manager', 'admin'].includes(role);
-    const agents = isManagement ? mockAgents : mockAgents.filter(a => a.teamId === profile?.team_id);
-    const agentsToUse = agents.length > 0 ? agents : mockAgents;
-    const totalCalls = agentsToUse.reduce((sum, a) => sum + a.callsHandled, 0);
-    const avgSatisfaction = agentsToUse.reduce((sum, a) => sum + a.customerSatisfaction, 0) / agentsToUse.length;
-    const avgReferral = Math.round(agentsToUse.reduce((sum, a) => sum + a.referralScore, 0) / agentsToUse.length);
-    
-    return {
-      callsHandled: totalCalls,
-      avgHandleTime: '4:02',
-      customerSatisfaction: avgSatisfaction.toFixed(1),
-      careScore: 87,
-      referralScore: avgReferral,
-      teamSize: agentsToUse.length,
-      flaggedCalls: mockCallTranscripts.filter(c => c.status === 'flagged').length
+  useEffect(() => {
+    const fetchHomeData = async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
+
+        // Fetch active task
+        const { data: taskData } = await supabase
+          .from('agent_tasks')
+          .select('*')
+          .eq('agent_id', user.id)
+          .neq('status', 'completed')
+          .order('due_at', { ascending: true, nullsFirst: false })
+          .limit(1)
+          .single();
+
+        if (taskData) {
+          setActiveTask({
+            id: taskData.id,
+            title: taskData.title,
+            description: taskData.description,
+            due_at: taskData.due_at,
+            status: taskData.status,
+          });
+        }
+
+        // Fetch last call with customer info
+        const { data: callData } = await supabase
+          .from('calls')
+          .select(`
+            id,
+            call_type,
+            status,
+            started_at,
+            duration_seconds,
+            customer_id,
+            customers(name)
+          `)
+          .eq('agent_id', user.id)
+          .order('started_at', { ascending: false })
+          .limit(1)
+          .single();
+
+        if (callData) {
+          setLastCall({
+            id: callData.id,
+            customer_name: (callData.customers as any)?.name || null,
+            call_type: callData.call_type,
+            status: callData.status,
+            started_at: callData.started_at,
+            duration_seconds: callData.duration_seconds,
+          });
+        }
+
+        // Fetch announcements
+        const { data: announcementsData } = await supabase
+          .from('announcements')
+          .select('*')
+          .eq('is_active', true)
+          .order('created_at', { ascending: false })
+          .limit(5);
+
+        if (announcementsData) {
+          setAnnouncements(announcementsData);
+        }
+
+        // Calculate rankings based on quality score from agent_metrics
+        const { data: metricsData, count: totalAgents } = await supabase
+          .from('agent_metrics')
+          .select('user_id, quality_score_avg', { count: 'exact' })
+          .order('quality_score_avg', { ascending: false, nullsFirst: false });
+
+        if (metricsData && totalAgents) {
+          const userMetricIndex = metricsData.findIndex((m) => m.user_id === user.id);
+          const floorRank = userMetricIndex >= 0 ? userMetricIndex + 1 : null;
+
+          setRankings({
+            floorRank,
+            bigTeamRank: floorRank ? Math.ceil(floorRank * 0.7) : null, // Simulated
+            smallTeamRank: floorRank ? Math.ceil(floorRank * 0.3) : null, // Simulated
+            totalFloor: totalAgents,
+            totalBigTeam: Math.ceil(totalAgents * 0.5),
+            totalSmallTeam: Math.ceil(totalAgents * 0.2),
+          });
+        }
+      } catch (error) {
+        console.error('Error fetching home data:', error);
+      } finally {
+        setIsLoading(false);
+      }
     };
+
+    fetchHomeData();
+  }, []);
+
+  const handleMarkTaskComplete = async (taskId: string) => {
+    try {
+      const { error } = await supabase
+        .from('agent_tasks')
+        .update({ status: 'completed' })
+        .eq('id', taskId);
+
+      if (error) throw error;
+
+      setActiveTask(null);
+      toast.success('Task marked as complete!');
+    } catch (error) {
+      console.error('Error completing task:', error);
+      toast.error('Failed to complete task');
+    }
   };
 
-  const stats = getStats();
+  const getGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good Morning';
+    if (hour < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  };
 
   return (
     <div className="space-y-6 animate-fade-in">
       <div>
         <h1 className="text-2xl font-bold text-foreground">
-          {role === 'agent' ? 'My Dashboard' : role === 'team_leader' ? 'Team Dashboard' : ['business_line_manager', 'operation_manager', 'admin'].includes(role) ? 'Operations Dashboard' : 'Dashboard'}
+          {getGreeting()}, {profile?.name?.split(' ')[0] || 'User'}!
         </h1>
         <p className="text-muted-foreground mt-1">
-          {role === 'agent' 
-            ? 'Track your performance and coaching recommendations'
-            : 'Monitor team performance and key metrics'}
+          Here's what's happening with your account today.
         </p>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Calls Handled"
-          value={stats.callsHandled}
-          change={12}
-          icon={Phone}
-          iconColor="text-primary"
-        />
-        <StatCard
-          title="Avg Handle Time"
-          value={stats.avgHandleTime}
-          change={-5}
-          icon={Clock}
-          iconColor="text-accent"
-        />
-        <StatCard
-          title="Customer Satisfaction"
-          value={stats.customerSatisfaction}
-          change={8}
-          icon={Star}
-          iconColor="text-warning"
-        />
-        <StatCard
-          title="Referral Score"
-          value={stats.referralScore}
-          change={15}
-          icon={TrendingUp}
-          iconColor="text-success"
-        />
-      </div>
-
-      {/* Management specific stats */}
-      {['team_leader', 'operation_manager', 'business_line_manager', 'admin'].includes(role) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <StatCard
-            title={['business_line_manager', 'operation_manager', 'admin'].includes(role) ? 'Total Agents' : 'Team Members'}
-            value={stats.teamSize || 0}
-            icon={Users}
-            iconColor="text-primary"
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Left Column */}
+        <div className="space-y-6">
+          <RankingCard
+            floorRank={rankings.floorRank}
+            bigTeamRank={rankings.bigTeamRank}
+            smallTeamRank={rankings.smallTeamRank}
+            totalFloor={rankings.totalFloor}
+            totalBigTeam={rankings.totalBigTeam}
+            totalSmallTeam={rankings.totalSmallTeam}
           />
-          <StatCard
-            title="Flagged Calls"
-            value={stats.flaggedCalls || 0}
-            icon={AlertTriangle}
-            iconColor="text-destructive"
-          />
+          <ActiveTaskCard task={activeTask} onMarkComplete={handleMarkTaskComplete} />
         </div>
-      )}
 
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2">
-          <PerformanceChart />
-        </div>
-        <div>
-          <CAREScoreCard
-            compassion={82}
-            accountability={88}
-            resolution={90}
-            empathy={85}
-            overall={stats.careScore}
-          />
+        {/* Right Column */}
+        <div className="space-y-6">
+          <LastInteractionCard lastCall={lastCall} />
+          <AnnouncementsPanel announcements={announcements} />
         </div>
       </div>
-
-      {/* Recent Calls */}
-      <RecentCallsTable calls={mockCallTranscripts} />
     </div>
   );
 }

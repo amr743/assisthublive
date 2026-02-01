@@ -104,6 +104,72 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_tasks: {
+        Row: {
+          agent_id: string
+          assigned_by: string
+          created_at: string | null
+          description: string | null
+          due_at: string | null
+          id: string
+          status: string | null
+          title: string
+          updated_at: string | null
+        }
+        Insert: {
+          agent_id: string
+          assigned_by: string
+          created_at?: string | null
+          description?: string | null
+          due_at?: string | null
+          id?: string
+          status?: string | null
+          title: string
+          updated_at?: string | null
+        }
+        Update: {
+          agent_id?: string
+          assigned_by?: string
+          created_at?: string | null
+          description?: string | null
+          due_at?: string | null
+          id?: string
+          status?: string | null
+          title?: string
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
+      announcements: {
+        Row: {
+          category: string | null
+          content: string
+          created_at: string | null
+          created_by: string
+          id: string
+          is_active: boolean | null
+          title: string
+        }
+        Insert: {
+          category?: string | null
+          content: string
+          created_at?: string | null
+          created_by: string
+          id?: string
+          is_active?: boolean | null
+          title: string
+        }
+        Update: {
+          category?: string | null
+          content?: string
+          created_at?: string | null
+          created_by?: string
+          id?: string
+          is_active?: boolean | null
+          title?: string
+        }
+        Relationships: []
+      }
       audit_rule_evaluations: {
         Row: {
           audit_id: string
@@ -400,6 +466,54 @@ export type Database = {
           },
         ]
       }
+      customer_feedback: {
+        Row: {
+          agent_id: string
+          call_id: string | null
+          created_at: string | null
+          customer_id: string | null
+          feedback_text: string | null
+          id: string
+          nps_score: number | null
+          rating: number | null
+        }
+        Insert: {
+          agent_id: string
+          call_id?: string | null
+          created_at?: string | null
+          customer_id?: string | null
+          feedback_text?: string | null
+          id?: string
+          nps_score?: number | null
+          rating?: number | null
+        }
+        Update: {
+          agent_id?: string
+          call_id?: string | null
+          created_at?: string | null
+          customer_id?: string | null
+          feedback_text?: string | null
+          id?: string
+          nps_score?: number | null
+          rating?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_feedback_call_id_fkey"
+            columns: ["call_id"]
+            isOneToOne: false
+            referencedRelation: "calls"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_feedback_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customer_remarks: {
         Row: {
           agent_id: string
@@ -523,6 +637,42 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      knowledge_articles: {
+        Row: {
+          category: string
+          content: string
+          created_at: string | null
+          created_by: string
+          id: string
+          is_published: boolean | null
+          tags: Json | null
+          title: string
+          updated_at: string | null
+        }
+        Insert: {
+          category: string
+          content: string
+          created_at?: string | null
+          created_by: string
+          id?: string
+          is_published?: boolean | null
+          tags?: Json | null
+          title: string
+          updated_at?: string | null
+        }
+        Update: {
+          category?: string
+          content?: string
+          created_at?: string | null
+          created_by?: string
+          id?: string
+          is_published?: boolean | null
+          tags?: Json | null
+          title?: string
+          updated_at?: string | null
+        }
+        Relationships: []
       }
       profiles: {
         Row: {
