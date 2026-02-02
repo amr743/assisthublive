@@ -1,269 +1,318 @@
 
-# Implementation Plan: n8n Workflows and Navigation Fixes
 
-## Current Status
+# n8n Workflow Creation and Navigation Guide
 
-### Routes Already Working
-- `/team-email` → Outlook Integration (you're here now!)
-- `/team-chat` → Teams Integration
+## Current Status Summary
 
-### n8n Status
-- Connected to: `assistanthub.app.n8n.cloud`
-- Available workflows: **0** (need to create them)
+### What's Already in Place
 
-### Miro Status
-- The provided links are onboarding/invitation URLs
-- After accepting the invitation, you'll get a board URL like: `https://miro.com/app/board/uXjVN...`
+| Component | Status | Location |
+|-----------|--------|----------|
+| Teams Integration | Active | `/team-chat` (you're here now!) |
+| Outlook Integration | Active | `/team-email` |
+| Miro Board | Connected | `uXjVGHKq4pk=` (empty, ready for content) |
+| n8n Instance | Connected | `assistanthub.app.n8n.cloud` |
+| n8n Workflows | 0 available | Need to be created in n8n UI |
+
+### Edge Functions Ready for n8n
+
+Three webhook endpoints are deployed and waiting:
+
+| Function | Endpoint | Purpose |
+|----------|----------|---------|
+| `n8n-report-generation` | `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-report-generation` | Generate DPR, weekly, quality, coaching reports |
+| `n8n-ticket-routing` | `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-ticket-routing` | Auto-assign tickets by workload |
+| `n8n-data-sync` | `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync` | Sync Notion/Excel data to database |
 
 ---
 
-## Part 1: n8n Workflow Creation Guide
+## Part 1: Creating n8n Workflows
 
-Since I cannot directly create workflows in your n8n instance (workflows must be created in the n8n UI), here are detailed blueprints for each workflow:
+Since workflows must be created directly in the n8n UI, here are step-by-step instructions for each workflow:
 
 ### Workflow 1: Automated Report Generation
 
-**Purpose**: Generate and distribute daily/weekly DPR reports
+**Purpose**: Daily/weekly DPR reports sent via email
 
-**Trigger**: Schedule (Cron)
-- Daily at 6:00 PM PHT (10:00 UTC)
+**n8n Setup Steps**:
 
-**Nodes to Add**:
-```text
-1. Schedule Trigger
-   └─ Cron: 0 10 * * * (daily at 6 PM PHT)
+1. Create new workflow: Click **+ Create Workflow**
+2. Add **Schedule Trigger** node:
+   - Type: Cron
+   - Expression: `0 10 * * *` (daily at 6 PM PHT / 10:00 UTC)
 
-2. HTTP Request - Get Metrics
-   └─ URL: https://pqbnkujddktdwjcszpep.supabase.co/rest/v1/metrics_snapshots
-   └─ Headers: 
-      - apikey: [your anon key]
-      - Authorization: Bearer [service role key]
-   └─ Query: select=*&snapshot_date=gte.{{ $now.minus(1, 'day').toISODate() }}
-
-3. Code Node - Transform Data
-   └─ Convert JSON to CSV format
-   └─ Calculate summary statistics
-
-4. HTTP Request - AI Analysis (optional)
-   └─ Call generate-excel-report edge function
-   └─ URL: https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/generate-excel-report
-
-5. Email/Slack/Teams - Send Report
-   └─ Attach CSV file
-   └─ Include AI summary in body
+3. Add **HTTP Request** node:
+   - Method: `POST`
+   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-report-generation`
+   - Headers:
+     - `Content-Type`: `application/json`
+     - `apikey`: `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBxYm5rdWpkZGt0ZHdqY3N6cGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk5ODY4MTEsImV4cCI6MjA4NTU2MjgxMX0.OlDVG0B4a9LnUwDuDk-xhV2Tr0aUlG02i3pJL4py7tc`
+   - Body (JSON):
+```json
+{
+  "reportType": "daily_dpr",
+  "format": "csv"
+}
 ```
+
+4. Add **Email Send** node (Gmail, Outlook, or SMTP):
+   - Subject: `Daily DPR Report - {{ $now.format('YYYY-MM-DD') }}`
+   - Body: Include `{{ $json.summary }}`
+   - Attachment: `{{ $json.data }}` (CSV content)
+
+5. **Enable "Available in MCP"**: Workflow Settings → Toggle On
+
+---
 
 ### Workflow 2: Smart Ticket Routing
 
-**Purpose**: Auto-assign tickets based on workload and expertise
+**Purpose**: Auto-assign tickets based on type and agent workload
 
-**Trigger**: Webhook
-- POST endpoint for new ticket creation
+**n8n Setup Steps**:
 
-**Nodes to Add**:
-```text
-1. Webhook Trigger
-   └─ Method: POST
-   └─ Path: /ticket-routing
+1. Create new workflow
+2. Add **Webhook** trigger:
+   - Method: `POST`
+   - Path: `/ticket-routing`
+   - Copy the webhook URL for later use
 
-2. Switch Node - Check Ticket Type
-   └─ Conditions:
-      - escalation → Route to TL queue
-      - department_consultation → Route to specialist
-      - agent_request → Route to senior
-      - customer_request → Route to available agent
-
-3. HTTP Request - Get Available Agents
-   └─ Query profiles table for team members
-   └─ Filter by role and current ticket count
-
-4. Code Node - Select Best Agent
-   └─ Algorithm: Lowest current workload + matching expertise
-
-5. HTTP Request - Assign Ticket
-   └─ PATCH to tickets table
-   └─ Set assigned_to, assigned_by, status
-
-6. HTTP Request - Send Notification
-   └─ Call send-coaching-notification edge function
-   └─ Notify assigned agent
+3. Add **HTTP Request** node:
+   - Method: `POST`
+   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-ticket-routing`
+   - Headers:
+     - `Content-Type`: `application/json`
+     - `apikey`: (same anon key as above)
+   - Body:
+```json
+{
+  "ticketId": "{{ $json.ticketId }}",
+  "ticketType": "{{ $json.ticketType }}",
+  "priority": "{{ $json.priority }}",
+  "teamId": "{{ $json.teamId }}"
+}
 ```
 
-### Workflow 3: Data Synchronization
+4. Add **Respond to Webhook** node:
+   - Response: `{{ $json }}`
 
-**Purpose**: Sync data between Excel imports, Notion, and dashboard
+5. **Enable "Available in MCP"**
 
-**Trigger**: Webhook (on file upload) + Schedule (hourly sync)
+---
 
-**Nodes to Add**:
-```text
-1. Webhook Trigger OR Schedule Trigger
-   └─ Webhook: /data-sync
-   └─ Schedule: Every hour
+### Workflow 3: Notion Knowledge Base Sync
 
-2. HTTP Request - Fetch Notion Data
-   └─ Use Notion API to get knowledge base updates
+**Purpose**: Sync articles from Notion to the app
 
-3. Code Node - Compare & Transform
-   └─ Compare Notion data with local database
-   └─ Identify new/updated records
+**n8n Setup Steps**:
 
-4. HTTP Request - Upsert to Supabase
-   └─ POST to knowledge_base table
-   └─ Use upsert for metrics_snapshots
+1. Create new workflow
+2. Add **Schedule Trigger**:
+   - Expression: `*/30 * * * *` (every 30 minutes)
 
-5. HTTP Request - Trigger Dashboard Refresh
-   └─ Optional webhook to notify frontend
+3. Add **Notion** node (Database Query):
+   - Database: `51Talk Knowledge Base`
+   - Filter: Last edited in past 30 minutes
+
+4. Add **Code** node to transform data:
+```javascript
+return items.map(item => ({
+  json: {
+    title: item.json.properties.Name.title[0]?.plain_text,
+    content: item.json.properties.Content?.rich_text[0]?.plain_text || '',
+    category: item.json.properties.Category?.select?.name || 'General',
+    notionPageId: item.json.id,
+    tags: item.json.properties.Tags?.multi_select?.map(t => t.name) || []
+  }
+}));
 ```
 
-### Workflow 4: Notion Knowledge Base Sync
-
-**Purpose**: Two-way sync between Notion and app knowledge base
-
-**Trigger**: Schedule (every 30 minutes)
-
-**Nodes to Add**:
-```text
-1. Schedule Trigger
-   └─ Every 30 minutes
-
-2. Notion Node - Search Pages
-   └─ Database: 51Talk Knowledge Base
-   └─ Filter: last_edited_time > last_sync_time
-
-3. Loop Over Items
-
-4. HTTP Request - Upsert to Supabase
-   └─ Table: knowledge_base
-   └─ Match on notion_page_id
-
-5. HTTP Request - Update Sync Timestamp
-   └─ Store last successful sync time
+5. Add **HTTP Request** node:
+   - Method: `POST`
+   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync`
+   - Body:
+```json
+{
+  "syncType": "notion_kb",
+  "data": {{ $json }}
+}
 ```
+
+6. **Enable "Available in MCP"**
+
+---
+
+### Workflow 4: Metrics Data Import
+
+**Purpose**: Import Excel metrics to dashboard
+
+**n8n Setup Steps**:
+
+1. Create new workflow
+2. Add **Webhook** trigger:
+   - Path: `/metrics-import`
+   - Accepts file upload
+
+3. Add **Spreadsheet File** node:
+   - Parse uploaded Excel/CSV
+
+4. Add **Code** node to map columns:
+```javascript
+return items.map(item => ({
+  json: {
+    agentCrmName: item.json['Agent Name'] || item.json['CRM Name'],
+    teamName: item.json['Team'],
+    dataType: 'class_consumption',
+    class12PlusPct: parseFloat(item.json['12+ Class %']) || 0,
+    qualityScore: parseFloat(item.json['Quality Score']) || 0
+  }
+}));
+```
+
+5. Add **HTTP Request** node:
+   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync`
+   - Body:
+```json
+{
+  "syncType": "metrics_import",
+  "data": {{ $json }}
+}
+```
+
+6. **Enable "Available in MCP"**
+
+---
 
 ### Workflow 5: Coaching Session Reminders
 
-**Purpose**: Send reminders for upcoming coaching sessions
+**Purpose**: Send reminders for upcoming sessions
 
-**Trigger**: Schedule (every 30 minutes)
+**n8n Setup Steps**:
 
-**Nodes to Add**:
-```text
-1. Schedule Trigger
-   └─ Every 30 minutes
+1. Create new workflow
+2. Add **Schedule Trigger**:
+   - Expression: `*/30 * * * *` (every 30 minutes)
 
-2. HTTP Request - Get Upcoming Sessions
-   └─ Query coaching_tickets table
-   └─ Filter: scheduled_at between now and now+24h
-   └─ Filter: reminder_sent = false
+3. Add **HTTP Request** node (Query upcoming sessions):
+   - Method: `GET`
+   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/rest/v1/coaching_tickets`
+   - Headers:
+     - `apikey`: (anon key)
+   - Query: `?status=eq.scheduled&scheduled_date=gte.{{ $now.toISODate() }}`
 
-3. Loop Over Items
+4. Add **Filter** node:
+   - Keep sessions in next 24 hours
 
-4. Email/Teams - Send Reminder
-   └─ To: agent and coach
-   └─ Include session details
+5. Add **Microsoft Teams** or **Email** node:
+   - Send reminder to agent and coach
 
-5. HTTP Request - Mark Reminder Sent
-   └─ Update coaching_tickets.reminder_sent = true
-```
+6. **Enable "Available in MCP"**
 
 ---
 
-## Part 2: n8n Setup Steps
+## Part 2: Critical Setup Steps in n8n
 
 ### Step 1: Enable MCP Access
-1. Go to your n8n instance: `assistanthub.app.n8n.cloud`
-2. Navigate to **Settings → MCP access**
-3. Toggle **Enable MCP access**
 
-### Step 2: Create Each Workflow
-1. Click **+ Create Workflow**
-2. Add nodes as described above
-3. Test each workflow individually
+1. Go to: `https://assistanthub.app.n8n.cloud`
+2. Navigate to: **Settings → MCP access**
+3. Toggle: **Enable MCP access**
+4. Copy the MCP URL (already connected to Lovable)
 
-### Step 3: Enable MCP for Each Workflow
-1. Open workflow → **Settings** (gear icon)
-2. Toggle **Available in MCP**
-3. Save workflow
+### Step 2: Enable Each Workflow for MCP
 
-### Step 4: Verify Connection
-After enabling, I can search for workflows and execute them from the app.
+For EACH workflow you create:
+1. Open the workflow
+2. Click the **Settings** (gear) icon
+3. Toggle **"Available in MCP"** ON
+4. Save the workflow
 
----
-
-## Part 3: Miro Board Setup
-
-### Current Issue
-The links you provided are invitation URLs:
-```
-https://miro.com/welcomeonboard/...
-```
-
-### What's Needed
-After accepting the invitation, navigate to your board and copy the URL from the browser. It should look like:
-```
-https://miro.com/app/board/uXjVN1234567=/
-```
-
-### Once You Have the Board URL
-I can:
-1. Explore the board contents
-2. Create diagrams (flowcharts, UML, ERD)
-3. Add documentation
-4. Build process maps for 51Talk operations
+Without this step, workflows won't be visible to the Lovable agent!
 
 ---
 
-## Part 4: Quick Navigation Reference
+## Part 3: Navigation Quick Reference
 
-| Feature | Route | Status |
-|---------|-------|--------|
-| Team Email (Outlook) | `/team-email` | **Active** (you're here) |
-| Team Chat (Teams) | `/team-chat` | Ready |
-| System Settings (n8n) | `/system-settings` | Ready |
-| Coaching Hub (Miro) | `/coaching-hub` | Ready |
-
----
-
-## Recommended Next Steps
-
-1. **Create n8n workflows** using the blueprints above
-2. **Enable MCP access** for each workflow
-3. **Accept Miro invitation** and share the direct board URL
-4. **Test integrations** by navigating to `/team-chat` for Teams
+| Feature | Route | How to Access |
+|---------|-------|---------------|
+| Microsoft Teams Chat | `/team-chat` | Sidebar → Communication → Team Chat |
+| Outlook Email | `/team-email` | Sidebar → Communication → Team Email |
+| n8n Workflow Panel | `/system-settings` | Sidebar → System Settings → Automations tab |
+| Miro Board Viewer | `/coaching-hub` | Sidebar → Coaching Hub → View Miro Board |
+| Tickets | `/tickets` | Sidebar → Tickets |
 
 ---
 
-## Technical Notes
+## Part 4: Miro Board Content
 
-### Supabase API for n8n
-- **Base URL**: `https://pqbnkujddktdwjcszpep.supabase.co`
-- **REST API**: `/rest/v1/[table_name]`
-- **Edge Functions**: `/functions/v1/[function_name]`
-- **Required Headers**:
-  - `apikey`: Your anon key
-  - `Authorization`: `Bearer [token]`
-  - `Content-Type`: `application/json`
+The connected board (`uXjVGHKq4pk=`) is currently empty. Once you add content to the board in Miro, I can:
 
-### n8n Webhook Edge Functions (READY TO USE)
-These webhook endpoints are deployed and ready for n8n to call:
+- Explore frames, documents, and diagrams
+- Create process flowcharts for 51Talk operations
+- Add documentation directly to the board
+- Build training materials with UML diagrams
 
-1. **Report Generation**: `POST https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-report-generation`
-   - Body: `{"reportType": "daily_dpr" | "weekly_summary" | "quality_audit" | "coaching_progress", "format": "json" | "csv" | "summary"}`
+To add diagrams, ask me: *"Create a call quality audit flowchart on the Miro board"*
 
-2. **Ticket Routing**: `POST https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-ticket-routing`
-   - Body: `{"ticketId": "uuid", "ticketType": "escalation" | "customer_request" | "agent_request" | "department_consultation", "priority": "high" | "medium" | "low"}`
+---
 
-3. **Data Sync**: `POST https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync`
-   - Body: `{"syncType": "notion_kb" | "metrics_import" | "dpr_update" | "full_sync", "data": [...]}`
+## Part 5: API Reference for n8n
 
-### Edge Functions Available
-- `generate-excel-report` - AI-powered report generation
-- `generate-powerpoint-review` - Lean Six Sigma presentations
-- `send-coaching-notification` - Team notifications
-- `transcribe-call` - Audio transcription
-- `analyze-call-quality` - Quality scoring
+### Report Generation Endpoint
 
-### Miro Board
-- **Direct Board URL**: `https://miro.com/app/board/uXjVGHKq4pk=/`
-- Board is empty and ready for content creation
+**URL**: `POST /functions/v1/n8n-report-generation`
+
+**Payload Options**:
+```json
+{
+  "reportType": "daily_dpr" | "weekly_summary" | "quality_audit" | "coaching_progress",
+  "format": "json" | "csv" | "summary",
+  "dateRange": {
+    "start": "2024-01-01",
+    "end": "2024-01-31"
+  },
+  "teamId": "optional-uuid"
+}
+```
+
+### Ticket Routing Endpoint
+
+**URL**: `POST /functions/v1/n8n-ticket-routing`
+
+**Payload**:
+```json
+{
+  "ticketId": "uuid",
+  "ticketType": "escalation" | "customer_request" | "agent_request" | "department_consultation",
+  "priority": "high" | "medium" | "low",
+  "teamId": "optional-uuid"
+}
+```
+
+### Data Sync Endpoint
+
+**URL**: `POST /functions/v1/n8n-data-sync`
+
+**Payload Options**:
+```json
+{
+  "syncType": "notion_kb" | "metrics_import" | "dpr_update" | "full_sync",
+  "data": [
+    // Array of records matching the sync type
+  ]
+}
+```
+
+---
+
+## Next Steps
+
+1. **Create workflows in n8n** using the blueprints above
+2. **Enable "Available in MCP"** for each workflow
+3. **Test each workflow** individually before enabling
+4. Once enabled, ask me: *"Show me available n8n workflows"* to verify
+
+After you create the workflows, I'll be able to:
+- Execute them on demand
+- Pass data to them
+- Monitor their results
+
