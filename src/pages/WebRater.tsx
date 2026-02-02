@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, Globe, Send, BookOpen, GraduationCap, ExternalLink, Loader2 } from 'lucide-react';
+import { Search, Globe, Send, BookOpen, GraduationCap, ExternalLink, Loader2, Sparkles } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,11 +7,13 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
-  sources?: { title: string; url: string }[];
+  sources?: { title: string; url: string; excerpt?: string }[];
+  usedRealSearch?: boolean;
 }
 
 const SUGGESTED_QUERIES = [
@@ -55,7 +57,8 @@ export default function WebRater() {
         const assistantMessage: Message = {
           role: 'assistant',
           content: data.result,
-          sources: data.sources
+          sources: data.sources,
+          usedRealSearch: data.usedRealSearch,
         };
         setMessages(prev => [...prev, assistantMessage]);
       } else {
@@ -135,22 +138,45 @@ export default function WebRater() {
                             : 'bg-muted'
                         }`}
                       >
-                        <p className="whitespace-pre-wrap">{message.content}</p>
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="whitespace-pre-wrap flex-1">{message.content}</p>
+                          {message.role === 'assistant' && (
+                            <TextToSpeechButton 
+                              text={message.content} 
+                              size="sm"
+                              className="flex-shrink-0 mt-0.5"
+                            />
+                          )}
+                        </div>
+                        {message.usedRealSearch && (
+                          <div className="mt-2">
+                            <Badge variant="outline" className="text-xs bg-success/10 text-success border-success/30">
+                              <Sparkles className="h-3 w-3 mr-1" />
+                              Real-time web search
+                            </Badge>
+                          </div>
+                        )}
                         {message.sources && message.sources.length > 0 && (
                           <div className="mt-3 pt-3 border-t border-border/50">
                             <p className="text-xs font-medium mb-2">Sources:</p>
-                            <div className="space-y-1">
+                            <div className="space-y-2">
                               {message.sources.map((source, sidx) => (
-                                <a
-                                  key={sidx}
-                                  href={source.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="flex items-center gap-1 text-xs hover:underline"
-                                >
-                                  <ExternalLink className="h-3 w-3" />
-                                  {source.title}
-                                </a>
+                                <div key={sidx} className="text-xs">
+                                  <a
+                                    href={source.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center gap-1 hover:underline font-medium"
+                                  >
+                                    <ExternalLink className="h-3 w-3" />
+                                    {source.title}
+                                  </a>
+                                  {source.excerpt && (
+                                    <p className="text-muted-foreground mt-1 line-clamp-2">
+                                      {source.excerpt}
+                                    </p>
+                                  )}
+                                </div>
                               ))}
                             </div>
                           </div>

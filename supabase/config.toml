@@ -35,3 +35,9 @@ verify_jwt = false
 
 [functions.analyze-customer-sentiment]
 verify_jwt = false
+
+[functions.firecrawl-search]
+verify_jwt = false
+
+[functions.elevenlabs-tts]
+verify_jwt = false
