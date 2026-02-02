@@ -1,4 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
+import { validators, sanitizeForAI, validationErrorResponse, VALID_CALL_TYPES } from "../_shared/validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,7 +14,6 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
   const OPENAI_API_KEY = Deno.env.get("assisthub");
 
-  // Try Lovable AI first
   if (LOVABLE_API_KEY) {
     try {
       const response = await fetch(LOVABLE_GATEWAY, {
@@ -45,7 +46,6 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
     }
   }
 
-  // Fallback to OpenAI
   if (!OPENAI_API_KEY) {
     throw new Error("AI service unavailable - no API keys configured");
   }
@@ -80,17 +80,32 @@ serve(async (req) => {
   }
 
   try {
-    const { transcription, callType } = await req.json();
-
-    if (!transcription) {
-      return new Response(
-        JSON.stringify({ error: "No transcription provided" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
     }
 
-    console.log("Generating remark for call type:", callType);
-    console.log("Transcription length:", transcription.length);
+    const { transcription, callType } = await req.json();
+
+    // INPUT VALIDATION
+    if (!transcription || typeof transcription !== 'string') {
+      return validationErrorResponse(['Transcription is required and must be a string']);
+    }
+
+    if (!validators.text(transcription, 10, 50000)) {
+      return validationErrorResponse(['Transcription must be 10-50000 characters']);
+    }
+
+    if (callType && !validators.enum(callType, VALID_CALL_TYPES)) {
+      return validationErrorResponse(['Invalid call type']);
+    }
+
+    // Sanitize transcription
+    const sanitizedTranscription = sanitizeForAI(transcription);
+
+    console.log("Generating remark for user:", auth.user?.id, "call type:", callType);
+    console.log("Transcription length:", sanitizedTranscription.length);
 
     const systemPrompt = `You are an expert call center quality analyst. Your task is to generate professional CRM remarks from call transcriptions.
 
@@ -126,7 +141,7 @@ CUSTOMER STATUS: [Satisfied/Neutral/Needs Attention]`;
       { role: "system", content: systemPrompt },
       { 
         role: "user", 
-        content: `Generate a CRM remark for the following ${callType || 'service'} call transcription:\n\n${transcription}` 
+        content: `Generate a CRM remark for the following ${callType || 'service'} call transcription:\n\n${sanitizedTranscription}` 
       },
     ];
 

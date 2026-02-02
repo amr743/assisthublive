@@ -1,5 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authenticateRequest, authErrorResponse, authorizeRole, MANAGEMENT_ROLES } from "../_shared/auth.ts";
+import { validators, validationErrorResponse, VALID_POOL_CATEGORIES } from "../_shared/validation.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -31,15 +33,79 @@ serve(async (req) => {
   }
 
   try {
-    const { userId, planDate, poolDistributions, manualTasks = [] }: GamePlanRequest = await req.json();
-
-    if (!userId || !planDate || !poolDistributions) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Missing required fields' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
     }
 
+    const { userId, planDate, poolDistributions, manualTasks = [] }: GamePlanRequest = await req.json();
+
+    // INPUT VALIDATION
+    const errors: string[] = [];
+
+    if (!userId || !validators.uuid(userId)) {
+      errors.push('Invalid userId format (must be UUID)');
+    }
+
+    if (!planDate || !validators.date(planDate)) {
+      errors.push('Invalid planDate format (must be valid date)');
+    }
+
+    if (!poolDistributions || !validators.array(poolDistributions, 10)) {
+      errors.push('Pool distributions must be an array with max 10 items');
+    } else {
+      for (const dist of poolDistributions) {
+        if (!validators.enum(dist.pool, VALID_POOL_CATEGORIES)) {
+          errors.push(`Invalid pool category: ${dist.pool}. Must be one of: ${VALID_POOL_CATEGORIES.join(', ')}`);
+        }
+        if (!validators.number(dist.percentage, 0, 100)) {
+          errors.push('Percentage must be a number between 0 and 100');
+        }
+      }
+    }
+
+    if (manualTasks && !validators.array(manualTasks, 20)) {
+      errors.push('Manual tasks limited to 20 items');
+    } else if (manualTasks) {
+      for (const task of manualTasks) {
+        if (!validators.text(task.title, 1, 200)) {
+          errors.push('Task title must be 1-200 characters');
+        }
+        if (task.description && !validators.text(task.description, 1, 1000)) {
+          errors.push('Task description must be 1-1000 characters');
+        }
+      }
+    }
+
+    if (errors.length > 0) {
+      return validationErrorResponse(errors);
+    }
+
+    // AUTHORIZATION CHECK
+    const authenticatedUserId = auth.user!.id;
+    
+    // If creating plan for self, allow
+    // If creating plan for others, require management role
+    if (userId !== authenticatedUserId) {
+      const { authorized, role } = await authorizeRole(auth.supabaseClient, authenticatedUserId, MANAGEMENT_ROLES);
+      if (!authorized) {
+        return authErrorResponse('Cannot create game plans for other users without management role', 403);
+      }
+      
+      // Verify target user is in caller's hierarchy
+      const { data: hierarchyCheck } = await auth.supabaseClient.rpc('get_hierarchy_members', {
+        _user_id: authenticatedUserId
+      });
+      
+      if (!hierarchyCheck || !hierarchyCheck.includes(userId)) {
+        return authErrorResponse('User not in your management hierarchy', 403);
+      }
+      
+      console.log('Manager', authenticatedUserId, 'creating game plan for', userId, 'role:', role);
+    }
+
+    // Now use service role for data operations (after authorization)
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
     const supabaseAdmin = createClient(supabaseUrl, supabaseKey);
@@ -163,7 +229,7 @@ serve(async (req) => {
         .from('daily_game_plans')
         .insert({
           user_id: userId,
-          created_by: userId, // Will be overwritten by auth context
+          created_by: authenticatedUserId,
           plan_date: planDate,
           plan_rules: { poolDistributions, manualTasks },
           generated_tasks: tasks,
@@ -189,7 +255,7 @@ serve(async (req) => {
         .insert(tasksToInsert);
     }
 
-    console.log('Game plan generated:', { userId, planDate, taskCount: tasks.length });
+    console.log('Game plan generated:', { userId, planDate, taskCount: tasks.length, createdBy: authenticatedUserId });
 
     return new Response(
       JSON.stringify({

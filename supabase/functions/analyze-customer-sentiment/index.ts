@@ -1,5 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authenticateRequest, authErrorResponse, authorizeRole, MANAGEMENT_ROLES } from "../_shared/auth.ts";
+import { validators, sanitizeForAI, validationErrorResponse } from "../_shared/validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,15 +37,45 @@ serve(async (req) => {
   }
 
   try {
-    const authHeader = req.headers.get("Authorization");
+    // AUTHENTICATION CHECK (REQUIRED)
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
+    }
+
+    // AUTHORIZATION CHECK - Require management role for sentiment analysis
+    const { authorized, role } = await authorizeRole(auth.supabaseClient, auth.user!.id, MANAGEMENT_ROLES);
+    if (!authorized) {
+      return authErrorResponse('Management role required for sentiment analysis', 403);
+    }
+
     const { callId, transcription, customerId } = await req.json();
 
-    if (!transcription) {
-      return new Response(
-        JSON.stringify({ error: "No transcription provided" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    // INPUT VALIDATION
+    const errors: string[] = [];
+
+    if (!transcription || typeof transcription !== 'string') {
+      errors.push('Transcription is required and must be a string');
+    } else if (!validators.text(transcription, 50, 100000)) {
+      errors.push('Transcription must be 50-100000 characters');
     }
+
+    if (callId && !validators.uuid(callId)) {
+      errors.push('Invalid callId format (must be UUID)');
+    }
+
+    if (customerId && !validators.uuid(customerId)) {
+      errors.push('Invalid customerId format (must be UUID)');
+    }
+
+    if (errors.length > 0) {
+      return validationErrorResponse(errors);
+    }
+
+    // Sanitize transcription
+    const sanitizedTranscription = sanitizeForAI(transcription);
+
+    console.log('Sentiment analysis requested by:', auth.user?.id, 'role:', role);
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) {
@@ -63,7 +95,7 @@ serve(async (req) => {
           { role: "system", content: SENTIMENT_SYSTEM_PROMPT },
           { 
             role: "user", 
-            content: `Analyze the following call transcription for customer sentiment and root causes:\n\n${transcription}` 
+            content: `Analyze the following call transcription for customer sentiment and root causes:\n\n${sanitizedTranscription}` 
           },
         ],
         tools: [
@@ -158,29 +190,21 @@ serve(async (req) => {
 
     const analysis = JSON.parse(toolCall.function.arguments);
 
-    // Store in database
+    // Use service role for database insertion (after authorization)
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // Get user from auth header if available
-    let analyzedBy = null;
-    if (authHeader) {
-      const token = authHeader.replace("Bearer ", "");
-      const { data: claimsData } = await supabase.auth.getClaims(token);
-      analyzedBy = claimsData?.claims?.sub;
-    }
-
     const { data: insertedData, error: insertError } = await supabase
       .from("customer_sentiment_analysis")
       .insert({
-        call_id: callId,
-        customer_id: customerId,
+        call_id: callId || null,
+        customer_id: customerId || null,
         frustration_moments: analysis.frustration_moments,
         root_causes: analysis.root_causes,
         recommendations: analysis.recommendations,
         severity_level: analysis.severity_level,
-        analyzed_by: analyzedBy,
+        analyzed_by: auth.user!.id, // Always set from authenticated user
       })
       .select()
       .single();
@@ -188,6 +212,8 @@ serve(async (req) => {
     if (insertError) {
       console.error("Failed to store analysis:", insertError);
     }
+
+    console.log('Sentiment analysis completed by:', auth.user?.id, 'severity:', analysis.severity_level);
 
     return new Response(
       JSON.stringify({ 

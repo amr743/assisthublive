@@ -1,4 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
+import { validators, sanitizeForAI, validationErrorResponse } from "../_shared/validation.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -21,7 +23,6 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
   const OPENAI_API_KEY = Deno.env.get("assisthub");
 
-  // Try Lovable AI first
   if (LOVABLE_API_KEY) {
     try {
       const response = await fetch(LOVABLE_GATEWAY, {
@@ -53,7 +54,6 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
     }
   }
 
-  // Fallback to OpenAI
   if (!OPENAI_API_KEY) {
     throw new Error("AI service unavailable - no API keys configured");
   }
@@ -86,14 +86,27 @@ serve(async (req) => {
   }
 
   try {
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
+    }
+
     const { query } = await req.json();
 
-    if (!query) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Query is required' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    // INPUT VALIDATION
+    if (!query || typeof query !== 'string') {
+      return validationErrorResponse(['Query is required and must be a string']);
     }
+
+    if (!validators.text(query, 1, 500)) {
+      return validationErrorResponse(['Query must be 1-500 characters']);
+    }
+
+    // Sanitize query
+    const sanitizedQuery = sanitizeForAI(query);
+
+    console.log('Web rater search for user:', auth.user?.id, 'query:', sanitizedQuery);
 
     const FIRECRAWL_API_KEY = Deno.env.get('FIRECRAWL_API_KEY');
 
@@ -102,11 +115,11 @@ serve(async (req) => {
 
     // If Firecrawl is configured, use real web search
     if (FIRECRAWL_API_KEY) {
-      console.log('Using Firecrawl for real web search:', query);
+      console.log('Using Firecrawl for real web search:', sanitizedQuery);
 
       // Build search query with domain filters
       const domainFilter = EDUCATIONAL_DOMAINS.map(d => `site:${d}`).join(' OR ');
-      const searchQuery = `${query} (${domainFilter})`;
+      const searchQuery = `${sanitizedQuery} (${domainFilter})`;
 
       try {
         const searchResponse = await fetch('https://api.firecrawl.dev/v1/search', {
@@ -129,14 +142,12 @@ serve(async (req) => {
           console.log('Firecrawl results:', searchData.data?.length || 0);
 
           if (searchData.data && searchData.data.length > 0) {
-            // Extract content from search results
             realSources = searchData.data.map((item: any) => ({
               title: item.title || 'Educational Resource',
               url: item.url,
               excerpt: item.description || item.markdown?.slice(0, 200) || '',
             }));
 
-            // Combine markdown content for AI synthesis
             scrapedContent = searchData.data
               .map((item: any) => {
                 const content = item.markdown || item.description || '';
@@ -172,7 +183,7 @@ Keep responses concise but comprehensive.`;
 
     const messages = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: `Research and provide information about: ${query}` }
+      { role: 'user', content: `Research and provide information about: ${sanitizedQuery}` }
     ];
 
     const { data: aiResponse, usedFallback } = await callAIWithFallback(messages);

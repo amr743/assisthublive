@@ -1,4 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticateRequest, authErrorResponse, authorizeRole, COACHING_ROLES } from "../_shared/auth.ts";
+import { validators, validationErrorResponse } from "../_shared/validation.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -46,7 +48,6 @@ async function callAIWithFallback(messages: any[], responseFormat?: any) {
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
   const OPENAI_API_KEY = Deno.env.get("assisthub");
 
-  // Try Lovable AI first
   if (LOVABLE_API_KEY) {
     try {
       const response = await fetch(LOVABLE_GATEWAY, {
@@ -78,7 +79,6 @@ async function callAIWithFallback(messages: any[], responseFormat?: any) {
     }
   }
 
-  // Fallback to OpenAI
   if (!OPENAI_API_KEY) {
     throw new Error("AI service unavailable - no API keys configured");
   }
@@ -112,14 +112,40 @@ serve(async (req) => {
   }
 
   try {
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
+    }
+
+    // AUTHORIZATION CHECK - Require coaching roles
+    const { authorized, role } = await authorizeRole(auth.supabaseClient, auth.user!.id, COACHING_ROLES);
+    if (!authorized) {
+      return authErrorResponse('Insufficient permissions to generate coaching points', 403);
+    }
+
     const { analysis, scorecard_results, agent_name } = await req.json();
     
+    // INPUT VALIDATION
     if (!analysis && !scorecard_results) {
-      return new Response(
-        JSON.stringify({ error: 'Analysis or scorecard results are required' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return validationErrorResponse(['Analysis or scorecard results are required']);
     }
+
+    if (agent_name && !validators.text(agent_name, 1, 100)) {
+      return validationErrorResponse(['Agent name must be 1-100 characters']);
+    }
+
+    // Validate analysis object structure if provided
+    if (analysis && !validators.object(analysis)) {
+      return validationErrorResponse(['Analysis must be a valid object']);
+    }
+
+    // Validate scorecard_results if provided
+    if (scorecard_results && !validators.object(scorecard_results)) {
+      return validationErrorResponse(['Scorecard results must be a valid object']);
+    }
+
+    console.log('Generating coaching points by user:', auth.user?.id, 'role:', role);
 
     const context = `
 Agent: ${agent_name || 'Agent'}
