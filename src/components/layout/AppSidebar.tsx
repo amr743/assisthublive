@@ -15,6 +15,8 @@ import {
   Settings, 
   Database,
   LogOut,
+  Mail,
+  Video,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -78,6 +80,9 @@ const tabPermissions: Record<string, AppRole[]> = {
   'system-settings': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   // UPDATED: Add realtime_analyst
   'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team', 'realtime_analyst'],
+  // NEW: Microsoft integrations - available to ALL roles
+  'team-email': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'team-chat': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
 };
 
 interface NavItem {
@@ -111,6 +116,12 @@ const toolsNavItems: NavItem[] = [
   { title: '51Talk Assist', url: '/51talk-assist', icon: Bot, slug: '51talk-assist' },
 ];
 
+// NEW: Communication nav items
+const communicationNavItems: NavItem[] = [
+  { title: 'Team Email', url: '/team-email', icon: Mail, slug: 'team-email' },
+  { title: 'Team Chat', url: '/team-chat', icon: Video, slug: 'team-chat' },
+];
+
 const managementNavItems: NavItem[] = [
   { title: 'Role Overview', url: '/role-overview', icon: Users, slug: 'role-overview' },
   { 
@@ -138,6 +149,7 @@ export function AppSidebar() {
 
   const filteredMainNav = mainNavItems.filter(item => hasAccess(item.slug));
   const filteredToolsNav = toolsNavItems.filter(item => hasAccess(item.slug));
+  const filteredCommunicationNav = communicationNavItems.filter(item => hasAccess(item.slug));
   const filteredManagementNav = managementNavItems.filter(item => hasAccess(item.slug));
 
   const handleSignOut = async () => {
@@ -208,6 +220,17 @@ export function AppSidebar() {
             </SidebarGroupLabel>
             <SidebarGroupContent>
               {renderNavItems(filteredToolsNav)}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+
+        {filteredCommunicationNav.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-semibold uppercase tracking-wider px-3">
+              Communication
+            </SidebarGroupLabel>
+            <SidebarGroupContent>
+              {renderNavItems(filteredCommunicationNav)}
             </SidebarGroupContent>
           </SidebarGroup>
         )}
