@@ -47,7 +47,7 @@ export default function FiveTalkAssist() {
     setIsLoading(true);
 
     try {
-      const { data, error } = await supabase.functions.invoke('51talk-assist', {
+      const { data, error } = await supabase.functions.invoke('fiftyone-talk-assist', {
         body: {
           message: input,
           conversationHistory: messages.slice(-6).map(m => ({ role: m.role, content: m.content })),
