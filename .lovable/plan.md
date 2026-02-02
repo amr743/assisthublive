@@ -1,231 +1,253 @@
 
-# Implementation Plan: Dashboard DPR Integration, AI Reports, and Tickets Enhancement
+# Implementation Plan: n8n Workflows and Navigation Fixes
 
-## Overview
-This plan covers updating the SmallTeamView with DPR integration, creating AI-powered edge functions for report generation, and enhancing the tickets system with new features.
+## Current Status
 
----
+### Routes Already Working
+- `/team-email` → Outlook Integration (you're here now!)
+- `/team-chat` → Teams Integration
 
-## Part 1: SmallTeamView DPR Integration
+### n8n Status
+- Connected to: `assistanthub.app.n8n.cloud`
+- Available workflows: **0** (need to create them)
 
-### Current State
-The SmallTeamView component displays basic metrics (class consumption, referrals, quality, SOP) but lacks the full DPR report table that management views have.
-
-### Changes Required
-1. Import and integrate `DPRReportTable` component
-2. Add `SOPBreakdownCard` for detailed SOP metrics per team member
-3. Fetch small team member IDs using `get_small_team_members` database function
-4. Add tabs for "Summary View" and "Detailed DPR"
-
-### File Changes
-**Modified: `src/components/dashboard/SmallTeamView.tsx`**
-- Add DPRReportTable integration with agentIds filter for small team members
-- Include SOPBreakdownCard showing aggregated team SOP metrics
-- Add ExportReportsPanel for seniors/coaches to export their team data
+### Miro Status
+- The provided links are onboarding/invitation URLs
+- After accepting the invitation, you'll get a board URL like: `https://miro.com/app/board/uXjVN...`
 
 ---
 
-## Part 2: AI-Powered Edge Functions
+## Part 1: n8n Workflow Creation Guide
 
-### 2.1 Generate Excel Report Edge Function
-**New File: `supabase/functions/generate-excel-report/index.ts`**
+Since I cannot directly create workflows in your n8n instance (workflows must be created in the n8n UI), here are detailed blueprints for each workflow:
 
-Purpose: Generate formatted Excel reports using AI to structure and analyze data
+### Workflow 1: Automated Report Generation
 
-Key Features:
-- Accepts report type parameter (class_consumption, referrals, sop, dpr, quality)
-- Queries relevant metrics data based on user's hierarchy access
-- Uses Lovable AI to generate analysis summary for each report
-- Returns CSV format with AI-generated insights column
+**Purpose**: Generate and distribute daily/weekly DPR reports
 
-### 2.2 Generate PowerPoint Review Edge Function
-**New File: `supabase/functions/generate-powerpoint-review/index.ts`**
+**Trigger**: Schedule (Cron)
+- Daily at 6:00 PM PHT (10:00 UTC)
 
-Purpose: Generate AI-powered presentations using Lean Six Sigma methodologies
-
-Key Features:
-- Accepts analysis type (swot, tows, pdca, dmaic, root_cause)
-- Fetches historical metrics data for trend analysis
-- Uses Lovable AI (gemini-3-pro-preview) for deep analysis
-- Generates structured JSON output for presentation slides
-- Updates `ai_generated_reports` table with generated content
-
-AI Prompt Structure:
+**Nodes to Add**:
 ```text
-You are a Lean Six Sigma analyst creating a performance review presentation.
+1. Schedule Trigger
+   └─ Cron: 0 10 * * * (daily at 6 PM PHT)
 
-Analysis Type: {swot|tows|pdca|dmaic|root_cause}
-Period: {week|month|quarter|year}
-Team Data: {metrics_json}
+2. HTTP Request - Get Metrics
+   └─ URL: https://pqbnkujddktdwjcszpep.supabase.co/rest/v1/metrics_snapshots
+   └─ Headers: 
+      - apikey: [your anon key]
+      - Authorization: Bearer [service role key]
+   └─ Query: select=*&snapshot_date=gte.{{ $now.minus(1, 'day').toISODate() }}
 
-Generate a comprehensive analysis following the selected methodology.
-Output JSON structure for presentation slides including:
-- Executive Summary
-- Key Metrics Overview  
-- {Analysis Type} Breakdown
-- Trends and Insights
-- Action Plan for Next Period
-- Recommendations
+3. Code Node - Transform Data
+   └─ Convert JSON to CSV format
+   └─ Calculate summary statistics
+
+4. HTTP Request - AI Analysis (optional)
+   └─ Call generate-excel-report edge function
+   └─ URL: https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/generate-excel-report
+
+5. Email/Slack/Teams - Send Report
+   └─ Attach CSV file
+   └─ Include AI summary in body
+```
+
+### Workflow 2: Smart Ticket Routing
+
+**Purpose**: Auto-assign tickets based on workload and expertise
+
+**Trigger**: Webhook
+- POST endpoint for new ticket creation
+
+**Nodes to Add**:
+```text
+1. Webhook Trigger
+   └─ Method: POST
+   └─ Path: /ticket-routing
+
+2. Switch Node - Check Ticket Type
+   └─ Conditions:
+      - escalation → Route to TL queue
+      - department_consultation → Route to specialist
+      - agent_request → Route to senior
+      - customer_request → Route to available agent
+
+3. HTTP Request - Get Available Agents
+   └─ Query profiles table for team members
+   └─ Filter by role and current ticket count
+
+4. Code Node - Select Best Agent
+   └─ Algorithm: Lowest current workload + matching expertise
+
+5. HTTP Request - Assign Ticket
+   └─ PATCH to tickets table
+   └─ Set assigned_to, assigned_by, status
+
+6. HTTP Request - Send Notification
+   └─ Call send-coaching-notification edge function
+   └─ Notify assigned agent
+```
+
+### Workflow 3: Data Synchronization
+
+**Purpose**: Sync data between Excel imports, Notion, and dashboard
+
+**Trigger**: Webhook (on file upload) + Schedule (hourly sync)
+
+**Nodes to Add**:
+```text
+1. Webhook Trigger OR Schedule Trigger
+   └─ Webhook: /data-sync
+   └─ Schedule: Every hour
+
+2. HTTP Request - Fetch Notion Data
+   └─ Use Notion API to get knowledge base updates
+
+3. Code Node - Compare & Transform
+   └─ Compare Notion data with local database
+   └─ Identify new/updated records
+
+4. HTTP Request - Upsert to Supabase
+   └─ POST to knowledge_base table
+   └─ Use upsert for metrics_snapshots
+
+5. HTTP Request - Trigger Dashboard Refresh
+   └─ Optional webhook to notify frontend
+```
+
+### Workflow 4: Notion Knowledge Base Sync
+
+**Purpose**: Two-way sync between Notion and app knowledge base
+
+**Trigger**: Schedule (every 30 minutes)
+
+**Nodes to Add**:
+```text
+1. Schedule Trigger
+   └─ Every 30 minutes
+
+2. Notion Node - Search Pages
+   └─ Database: 51Talk Knowledge Base
+   └─ Filter: last_edited_time > last_sync_time
+
+3. Loop Over Items
+
+4. HTTP Request - Upsert to Supabase
+   └─ Table: knowledge_base
+   └─ Match on notion_page_id
+
+5. HTTP Request - Update Sync Timestamp
+   └─ Store last successful sync time
+```
+
+### Workflow 5: Coaching Session Reminders
+
+**Purpose**: Send reminders for upcoming coaching sessions
+
+**Trigger**: Schedule (every 30 minutes)
+
+**Nodes to Add**:
+```text
+1. Schedule Trigger
+   └─ Every 30 minutes
+
+2. HTTP Request - Get Upcoming Sessions
+   └─ Query coaching_tickets table
+   └─ Filter: scheduled_at between now and now+24h
+   └─ Filter: reminder_sent = false
+
+3. Loop Over Items
+
+4. Email/Teams - Send Reminder
+   └─ To: agent and coach
+   └─ Include session details
+
+5. HTTP Request - Mark Reminder Sent
+   └─ Update coaching_tickets.reminder_sent = true
 ```
 
 ---
 
-## Part 3: Tickets System Enhancement
+## Part 2: n8n Setup Steps
 
-### 3.1 Add Department Consultation Ticket Type
+### Step 1: Enable MCP Access
+1. Go to your n8n instance: `assistanthub.app.n8n.cloud`
+2. Navigate to **Settings → MCP access**
+3. Toggle **Enable MCP access**
 
-**Modified: `src/pages/Tickets.tsx`**
-- Add `department_consultation` to ticket types enum
-- Update type labels mapping
-- Add filter option for department consultation
+### Step 2: Create Each Workflow
+1. Click **+ Create Workflow**
+2. Add nodes as described above
+3. Test each workflow individually
 
-**Modified: `src/components/live-call/SubmitTicketDialog.tsx`**
-- Update ticket types array to include:
-  - Escalation
-  - Agent Request
-  - Customer Request
-  - Department Consultation (new)
+### Step 3: Enable MCP for Each Workflow
+1. Open workflow → **Settings** (gear icon)
+2. Toggle **Available in MCP**
+3. Save workflow
 
-### 3.2 Screenshot Upload Feature
-
-**New Component: `src/components/tickets/TicketScreenshotUploader.tsx`**
-Based on existing `ScreenshotUploader.tsx` pattern:
-- Drag & drop file upload
-- Image preview with remove option
-- Upload to `ticket-screenshots` storage bucket
-- Return URL for ticket attachment
-
-**Integration:**
-- Add to ticket creation dialog
-- Store URL in `tickets` table (uses existing schema)
-- Display screenshot preview in ticket view
-
-### 3.3 Assign Ticket Feature
-
-**New Component: `src/components/tickets/AssignTicketDialog.tsx`**
-Features:
-- Searchable dropdown of agents (CRM names from profiles)
-- Filter by team or search by name
-- Shows agent's current ticket load
-- Sets `assigned_to`, `assigned_by`, `assigned_at` fields
-
-**Role-Based Access:**
-| Role | Can Submit | Can Assign |
-|------|------------|------------|
-| Agent, Trainee | Yes | No |
-| Senior, Coach | Yes | Yes (small team) |
-| Team Leader+ | Yes | Yes (all) |
-
-**Integration in Tickets.tsx:**
-- Add "Assign Ticket" button next to "Submit Ticket" for authorized roles
-- Update canAssignTickets logic to include senior_agent and coach
-- Implement assignment flow with notification
+### Step 4: Verify Connection
+After enabling, I can search for workflows and execute them from the app.
 
 ---
 
-## Part 4: Config Updates
+## Part 3: Miro Board Setup
 
-**Modified: `supabase/config.toml`**
-Add new edge functions:
-```toml
-[functions.generate-excel-report]
-verify_jwt = false
-
-[functions.generate-powerpoint-review]
-verify_jwt = false
+### Current Issue
+The links you provided are invitation URLs:
+```
+https://miro.com/welcomeonboard/...
 ```
 
----
-
-## Implementation Sequence
-
-### Step 1: SmallTeamView Enhancement
-1. Update SmallTeamView.tsx with DPR table integration
-2. Add tabs for Summary/Detailed views
-3. Include export capabilities
-
-### Step 2: Edge Functions
-1. Create generate-excel-report function with AI analysis
-2. Create generate-powerpoint-review function with Lean Six Sigma methodologies
-3. Update ExportReportsPanel to call edge functions
-4. Update config.toml
-
-### Step 3: Tickets Enhancement
-1. Create TicketScreenshotUploader component
-2. Create AssignTicketDialog component
-3. Update Tickets.tsx with new type and features
-4. Update SubmitTicketDialog with screenshot upload
-
----
-
-## Technical Details
-
-### SmallTeamView DPR Integration
-```typescript
-// Fetch small team member IDs
-const { data: smallTeamIds } = await supabase.rpc('get_small_team_members', { _user_id: user.id });
-
-// Pass to DPRReportTable
-<DPRReportTable 
-  title="Small Team DPR"
-  agentIds={smallTeamIds}
-  showExport={true}
-/>
+### What's Needed
+After accepting the invitation, navigate to your board and copy the URL from the browser. It should look like:
+```
+https://miro.com/app/board/uXjVN1234567=/
 ```
 
-### AI Report Generation Pattern
-```typescript
-// Edge function uses shared AI fallback
-const { response, usedFallback } = await callAIWithFallback({
-  model: "google/gemini-3-pro-preview",
-  messages: [
-    { role: "system", content: LEAN_SIX_SIGMA_PROMPT },
-    { role: "user", content: `Analyze: ${JSON.stringify(metricsData)}` }
-  ],
-  response_format: { type: "json_object" }
-});
-```
-
-### Ticket Assignment Flow
-```typescript
-// AssignTicketDialog onAssign handler
-const handleAssign = async (assigneeId: string) => {
-  await supabase.from('tickets').update({
-    assigned_to: assigneeId,
-    assigned_by: user.id,
-    assigned_at: new Date().toISOString(),
-    status: 'in_progress'
-  }).eq('id', ticketId);
-  
-  // Send notification
-  await supabase.functions.invoke('send-coaching-notification', {
-    body: { type: 'ticket_assigned', recipientId: assigneeId, ticketId }
-  });
-};
-```
+### Once You Have the Board URL
+I can:
+1. Explore the board contents
+2. Create diagrams (flowcharts, UML, ERD)
+3. Add documentation
+4. Build process maps for 51Talk operations
 
 ---
 
-## Security Considerations
+## Part 4: Quick Navigation Reference
 
-1. **Edge Functions**: Use `authenticateRequest` and `authorizeRole` helpers
-2. **Ticket Assignment**: Verify assigner has appropriate role level
-3. **Screenshot Upload**: Validate file type/size, use RLS on storage bucket
-4. **Report Generation**: Scope data access to user's hierarchy
+| Feature | Route | Status |
+|---------|-------|--------|
+| Team Email (Outlook) | `/team-email` | **Active** (you're here) |
+| Team Chat (Teams) | `/team-chat` | Ready |
+| System Settings (n8n) | `/system-settings` | Ready |
+| Coaching Hub (Miro) | `/coaching-hub` | Ready |
 
 ---
 
-## Files to Create/Modify Summary
+## Recommended Next Steps
 
-### New Files
-- `supabase/functions/generate-excel-report/index.ts`
-- `supabase/functions/generate-powerpoint-review/index.ts`
-- `src/components/tickets/TicketScreenshotUploader.tsx`
-- `src/components/tickets/AssignTicketDialog.tsx`
+1. **Create n8n workflows** using the blueprints above
+2. **Enable MCP access** for each workflow
+3. **Accept Miro invitation** and share the direct board URL
+4. **Test integrations** by navigating to `/team-chat` for Teams
 
-### Modified Files
-- `src/components/dashboard/SmallTeamView.tsx`
-- `src/pages/Tickets.tsx`
-- `src/components/live-call/SubmitTicketDialog.tsx`
-- `src/components/dashboard/ExportReportsPanel.tsx`
-- `supabase/config.toml`
+---
+
+## Technical Notes
+
+### Supabase API for n8n
+- **Base URL**: `https://pqbnkujddktdwjcszpep.supabase.co`
+- **REST API**: `/rest/v1/[table_name]`
+- **Edge Functions**: `/functions/v1/[function_name]`
+- **Required Headers**:
+  - `apikey`: Your anon key
+  - `Authorization`: `Bearer [token]`
+  - `Content-Type`: `application/json`
+
+### Edge Functions Available
+- `generate-excel-report` - AI-powered report generation
+- `generate-powerpoint-review` - Lean Six Sigma presentations
+- `send-coaching-notification` - Team notifications
+- `transcribe-call` - Audio transcription
+- `analyze-call-quality` - Quality scoring
