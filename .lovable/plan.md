@@ -1,318 +1,212 @@
 
 
-# n8n Workflow Creation and Navigation Guide
+# Microsoft Graph API Integration & Navigation Update
 
-## Current Status Summary
+## Overview
 
-### What's Already in Place
-
-| Component | Status | Location |
-|-----------|--------|----------|
-| Teams Integration | Active | `/team-chat` (you're here now!) |
-| Outlook Integration | Active | `/team-email` |
-| Miro Board | Connected | `uXjVGHKq4pk=` (empty, ready for content) |
-| n8n Instance | Connected | `assistanthub.app.n8n.cloud` |
-| n8n Workflows | 0 available | Need to be created in n8n UI |
-
-### Edge Functions Ready for n8n
-
-Three webhook endpoints are deployed and waiting:
-
-| Function | Endpoint | Purpose |
-|----------|----------|---------|
-| `n8n-report-generation` | `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-report-generation` | Generate DPR, weekly, quality, coaching reports |
-| `n8n-ticket-routing` | `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-ticket-routing` | Auto-assign tickets by workload |
-| `n8n-data-sync` | `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync` | Sync Notion/Excel data to database |
+Transform the current iframe-based Outlook and Teams pages into **real API-powered integrations** using Microsoft Graph API, and update navigation routes from `/team-email` and `/team-chat` to `/outlook-integration` and `/teams-integration`.
 
 ---
 
-## Part 1: Creating n8n Workflows
+## Current State
 
-Since workflows must be created directly in the n8n UI, here are step-by-step instructions for each workflow:
+| Component | Current Implementation |
+|-----------|----------------------|
+| Outlook (`/team-email`) | Iframe embed with fallback UI |
+| Teams (`/team-chat`) | Iframe embed with fallback UI + mock status data |
+| Microsoft Auth | Not configured |
+| Navigation | `/team-email`, `/team-chat` routes |
 
-### Workflow 1: Automated Report Generation
+## Target State
 
-**Purpose**: Daily/weekly DPR reports sent via email
-
-**n8n Setup Steps**:
-
-1. Create new workflow: Click **+ Create Workflow**
-2. Add **Schedule Trigger** node:
-   - Type: Cron
-   - Expression: `0 10 * * *` (daily at 6 PM PHT / 10:00 UTC)
-
-3. Add **HTTP Request** node:
-   - Method: `POST`
-   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-report-generation`
-   - Headers:
-     - `Content-Type`: `application/json`
-     - `apikey`: `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBxYm5rdWpkZGt0ZHdqY3N6cGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk5ODY4MTEsImV4cCI6MjA4NTU2MjgxMX0.OlDVG0B4a9LnUwDuDk-xhV2Tr0aUlG02i3pJL4py7tc`
-   - Body (JSON):
-```json
-{
-  "reportType": "daily_dpr",
-  "format": "csv"
-}
-```
-
-4. Add **Email Send** node (Gmail, Outlook, or SMTP):
-   - Subject: `Daily DPR Report - {{ $now.format('YYYY-MM-DD') }}`
-   - Body: Include `{{ $json.summary }}`
-   - Attachment: `{{ $json.data }}` (CSV content)
-
-5. **Enable "Available in MCP"**: Workflow Settings → Toggle On
+| Component | New Implementation |
+|-----------|-------------------|
+| Outlook (`/outlook-integration`) | Real email list, compose, send via Graph API |
+| Teams (`/teams-integration`) | Real chat list, messages, presence via Graph API |
+| Microsoft Auth | OAuth2 with MSAL browser library |
+| Navigation | `/outlook-integration`, `/teams-integration` routes |
 
 ---
 
-### Workflow 2: Smart Ticket Routing
+## Architecture
 
-**Purpose**: Auto-assign tickets based on type and agent workload
-
-**n8n Setup Steps**:
-
-1. Create new workflow
-2. Add **Webhook** trigger:
-   - Method: `POST`
-   - Path: `/ticket-routing`
-   - Copy the webhook URL for later use
-
-3. Add **HTTP Request** node:
-   - Method: `POST`
-   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-ticket-routing`
-   - Headers:
-     - `Content-Type`: `application/json`
-     - `apikey`: (same anon key as above)
-   - Body:
-```json
-{
-  "ticketId": "{{ $json.ticketId }}",
-  "ticketType": "{{ $json.ticketType }}",
-  "priority": "{{ $json.priority }}",
-  "teamId": "{{ $json.teamId }}"
-}
-```
-
-4. Add **Respond to Webhook** node:
-   - Response: `{{ $json }}`
-
-5. **Enable "Available in MCP"**
-
----
-
-### Workflow 3: Notion Knowledge Base Sync
-
-**Purpose**: Sync articles from Notion to the app
-
-**n8n Setup Steps**:
-
-1. Create new workflow
-2. Add **Schedule Trigger**:
-   - Expression: `*/30 * * * *` (every 30 minutes)
-
-3. Add **Notion** node (Database Query):
-   - Database: `51Talk Knowledge Base`
-   - Filter: Last edited in past 30 minutes
-
-4. Add **Code** node to transform data:
-```javascript
-return items.map(item => ({
-  json: {
-    title: item.json.properties.Name.title[0]?.plain_text,
-    content: item.json.properties.Content?.rich_text[0]?.plain_text || '',
-    category: item.json.properties.Category?.select?.name || 'General',
-    notionPageId: item.json.id,
-    tags: item.json.properties.Tags?.multi_select?.map(t => t.name) || []
-  }
-}));
-```
-
-5. Add **HTTP Request** node:
-   - Method: `POST`
-   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync`
-   - Body:
-```json
-{
-  "syncType": "notion_kb",
-  "data": {{ $json }}
-}
-```
-
-6. **Enable "Available in MCP"**
-
----
-
-### Workflow 4: Metrics Data Import
-
-**Purpose**: Import Excel metrics to dashboard
-
-**n8n Setup Steps**:
-
-1. Create new workflow
-2. Add **Webhook** trigger:
-   - Path: `/metrics-import`
-   - Accepts file upload
-
-3. Add **Spreadsheet File** node:
-   - Parse uploaded Excel/CSV
-
-4. Add **Code** node to map columns:
-```javascript
-return items.map(item => ({
-  json: {
-    agentCrmName: item.json['Agent Name'] || item.json['CRM Name'],
-    teamName: item.json['Team'],
-    dataType: 'class_consumption',
-    class12PlusPct: parseFloat(item.json['12+ Class %']) || 0,
-    qualityScore: parseFloat(item.json['Quality Score']) || 0
-  }
-}));
-```
-
-5. Add **HTTP Request** node:
-   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync`
-   - Body:
-```json
-{
-  "syncType": "metrics_import",
-  "data": {{ $json }}
-}
-```
-
-6. **Enable "Available in MCP"**
-
----
-
-### Workflow 5: Coaching Session Reminders
-
-**Purpose**: Send reminders for upcoming sessions
-
-**n8n Setup Steps**:
-
-1. Create new workflow
-2. Add **Schedule Trigger**:
-   - Expression: `*/30 * * * *` (every 30 minutes)
-
-3. Add **HTTP Request** node (Query upcoming sessions):
-   - Method: `GET`
-   - URL: `https://pqbnkujddktdwjcszpep.supabase.co/rest/v1/coaching_tickets`
-   - Headers:
-     - `apikey`: (anon key)
-   - Query: `?status=eq.scheduled&scheduled_date=gte.{{ $now.toISODate() }}`
-
-4. Add **Filter** node:
-   - Keep sessions in next 24 hours
-
-5. Add **Microsoft Teams** or **Email** node:
-   - Send reminder to agent and coach
-
-6. **Enable "Available in MCP"**
-
----
-
-## Part 2: Critical Setup Steps in n8n
-
-### Step 1: Enable MCP Access
-
-1. Go to: `https://assistanthub.app.n8n.cloud`
-2. Navigate to: **Settings → MCP access**
-3. Toggle: **Enable MCP access**
-4. Copy the MCP URL (already connected to Lovable)
-
-### Step 2: Enable Each Workflow for MCP
-
-For EACH workflow you create:
-1. Open the workflow
-2. Click the **Settings** (gear) icon
-3. Toggle **"Available in MCP"** ON
-4. Save the workflow
-
-Without this step, workflows won't be visible to the Lovable agent!
-
----
-
-## Part 3: Navigation Quick Reference
-
-| Feature | Route | How to Access |
-|---------|-------|---------------|
-| Microsoft Teams Chat | `/team-chat` | Sidebar → Communication → Team Chat |
-| Outlook Email | `/team-email` | Sidebar → Communication → Team Email |
-| n8n Workflow Panel | `/system-settings` | Sidebar → System Settings → Automations tab |
-| Miro Board Viewer | `/coaching-hub` | Sidebar → Coaching Hub → View Miro Board |
-| Tickets | `/tickets` | Sidebar → Tickets |
-
----
-
-## Part 4: Miro Board Content
-
-The connected board (`uXjVGHKq4pk=`) is currently empty. Once you add content to the board in Miro, I can:
-
-- Explore frames, documents, and diagrams
-- Create process flowcharts for 51Talk operations
-- Add documentation directly to the board
-- Build training materials with UML diagrams
-
-To add diagrams, ask me: *"Create a call quality audit flowchart on the Miro board"*
-
----
-
-## Part 5: API Reference for n8n
-
-### Report Generation Endpoint
-
-**URL**: `POST /functions/v1/n8n-report-generation`
-
-**Payload Options**:
-```json
-{
-  "reportType": "daily_dpr" | "weekly_summary" | "quality_audit" | "coaching_progress",
-  "format": "json" | "csv" | "summary",
-  "dateRange": {
-    "start": "2024-01-01",
-    "end": "2024-01-31"
-  },
-  "teamId": "optional-uuid"
-}
-```
-
-### Ticket Routing Endpoint
-
-**URL**: `POST /functions/v1/n8n-ticket-routing`
-
-**Payload**:
-```json
-{
-  "ticketId": "uuid",
-  "ticketType": "escalation" | "customer_request" | "agent_request" | "department_consultation",
-  "priority": "high" | "medium" | "low",
-  "teamId": "optional-uuid"
-}
-```
-
-### Data Sync Endpoint
-
-**URL**: `POST /functions/v1/n8n-data-sync`
-
-**Payload Options**:
-```json
-{
-  "syncType": "notion_kb" | "metrics_import" | "dpr_update" | "full_sync",
-  "data": [
-    // Array of records matching the sync type
-  ]
-}
+```text
++-------------------+     +----------------------+     +-------------------+
+|   React Frontend  | --> | Backend Functions    | --> | Microsoft Graph   |
+|   (MSAL Auth)     |     | (Token Exchange)     |     | API               |
++-------------------+     +----------------------+     +-------------------+
+        |                          |                           |
+        v                          v                           v
+  - Login popup            - Validate tokens           - /me/messages
+  - Token storage          - Proxy API calls           - /me/chats  
+  - Refresh tokens         - Handle errors             - /me/presence
 ```
 
 ---
 
-## Next Steps
+## Implementation Steps
 
-1. **Create workflows in n8n** using the blueprints above
-2. **Enable "Available in MCP"** for each workflow
-3. **Test each workflow** individually before enabling
-4. Once enabled, ask me: *"Show me available n8n workflows"* to verify
+### Phase 1: Microsoft App Registration (User Action Required)
 
-After you create the workflows, I'll be able to:
-- Execute them on demand
-- Pass data to them
-- Monitor their results
+Before implementation, you'll need to register an Azure AD application:
+
+1. Go to [Azure Portal](https://portal.azure.com) → Azure Active Directory → App registrations
+2. Click **New registration**
+3. Configure:
+   - Name: `51Talk Assist Hub`
+   - Redirect URI: `https://id-preview--2f1ff3bd-1ee7-49f7-ac48-7b053c177d94.lovable.app` (SPA type)
+4. Under **API permissions**, add:
+   - `Mail.Read`, `Mail.Send` (for Outlook)
+   - `Chat.Read`, `ChannelMessage.Read.All`, `Presence.Read` (for Teams)
+   - `User.Read` (basic profile)
+5. Copy **Application (client) ID** and **Directory (tenant) ID**
+
+---
+
+### Phase 2: Backend Edge Function
+
+Create `supabase/functions/microsoft-graph-proxy/index.ts`:
+
+- Handles token validation
+- Proxies requests to Microsoft Graph API
+- Supports endpoints:
+  - `GET /messages` - Fetch inbox emails
+  - `POST /messages/send` - Send email
+  - `GET /chats` - Fetch Teams chats
+  - `GET /chats/{id}/messages` - Fetch chat messages
+  - `GET /presence` - Get user presence status
+
+---
+
+### Phase 3: Frontend Auth Context
+
+Create `src/contexts/MicrosoftAuthContext.tsx`:
+
+- Initialize MSAL browser client
+- Handle OAuth2 login/logout
+- Manage access tokens with automatic refresh
+- Expose `signInWithMicrosoft()`, `signOut()`, `getAccessToken()`
+
+---
+
+### Phase 4: Update Routes & Navigation
+
+**App.tsx changes:**
+- Change `/team-email` → `/outlook-integration`
+- Change `/team-chat` → `/teams-integration`
+
+**AppSidebar.tsx changes:**
+- Update `communicationNavItems` URLs
+- Keep labels as "Team Email" and "Team Chat"
+
+---
+
+### Phase 5: Outlook Integration Page
+
+Rebuild `src/pages/OutlookIntegration.tsx`:
+
+**Features:**
+- Email inbox list with sender, subject, preview
+- Compose new email dialog
+- Send email functionality
+- Mark as read/unread
+- Search emails
+- Folder navigation (Inbox, Sent, Drafts)
+
+**Components to create:**
+- `src/components/outlook/EmailList.tsx`
+- `src/components/outlook/EmailDetail.tsx`
+- `src/components/outlook/ComposeEmail.tsx`
+
+---
+
+### Phase 6: Teams Integration Page
+
+Rebuild `src/pages/TeamsIntegration.tsx`:
+
+**Features:**
+- Chat/channel list
+- Real-time presence indicators
+- Message thread view
+- Send message functionality
+- User search
+
+**Components to create:**
+- `src/components/teams/ChatList.tsx`
+- `src/components/teams/ChatThread.tsx`
+- `src/components/teams/PresenceIndicator.tsx`
+
+---
+
+## Files to Create/Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `supabase/functions/microsoft-graph-proxy/index.ts` | Create | API proxy for Graph calls |
+| `src/contexts/MicrosoftAuthContext.tsx` | Create | MSAL auth provider |
+| `src/hooks/useMicrosoftGraph.ts` | Create | Graph API hooks |
+| `src/components/outlook/EmailList.tsx` | Create | Email list component |
+| `src/components/outlook/EmailDetail.tsx` | Create | Email detail view |
+| `src/components/outlook/ComposeEmail.tsx` | Create | Compose email dialog |
+| `src/components/teams/ChatList.tsx` | Create | Chat list component |
+| `src/components/teams/ChatThread.tsx` | Create | Chat messages view |
+| `src/components/teams/PresenceIndicator.tsx` | Create | Online status badge |
+| `src/pages/OutlookIntegration.tsx` | Rewrite | Full Outlook integration |
+| `src/pages/TeamsIntegration.tsx` | Rewrite | Full Teams integration |
+| `src/App.tsx` | Modify | Update routes |
+| `src/components/layout/AppSidebar.tsx` | Modify | Update nav URLs |
+| `supabase/config.toml` | Modify | Add new edge function |
+
+---
+
+## Required Secrets
+
+Before I can implement this, you'll need to provide these credentials:
+
+| Secret Name | Description | Where to get it |
+|-------------|-------------|-----------------|
+| `MICROSOFT_CLIENT_ID` | Azure AD App Client ID | Azure Portal → App registrations |
+| `MICROSOFT_TENANT_ID` | Azure AD Directory/Tenant ID | Azure Portal → App registrations |
+
+These will be stored securely and used by the backend function.
+
+---
+
+## Security Considerations
+
+1. **Token handling**: Access tokens stored in memory only, refresh tokens handled by MSAL
+2. **API proxy**: All Graph API calls go through the backend function to prevent token exposure
+3. **Scope limitations**: Only request minimum required permissions
+4. **RLS integration**: Link Microsoft identity to existing user profiles where possible
+
+---
+
+## User Experience
+
+**Before (current):**
+- Iframe often blocked by org security
+- No real data integration
+- Manual "Open in New Tab" workaround
+
+**After (new):**
+- Native email/chat interface within the app
+- Real-time data from Microsoft 365
+- Seamless authentication with SSO
+- No iframe restrictions
+
+---
+
+## Dependencies
+
+Will need to install:
+- `@azure/msal-browser` - Microsoft Authentication Library for browser
+
+---
+
+## Next Steps After Approval
+
+1. You provide Microsoft Azure AD credentials (Client ID & Tenant ID)
+2. I implement the full integration
+3. Test with your Microsoft 365 account
+4. Deploy and verify
 
