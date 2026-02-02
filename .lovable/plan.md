@@ -245,9 +245,25 @@ I can:
   - `Authorization`: `Bearer [token]`
   - `Content-Type`: `application/json`
 
+### n8n Webhook Edge Functions (READY TO USE)
+These webhook endpoints are deployed and ready for n8n to call:
+
+1. **Report Generation**: `POST https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-report-generation`
+   - Body: `{"reportType": "daily_dpr" | "weekly_summary" | "quality_audit" | "coaching_progress", "format": "json" | "csv" | "summary"}`
+
+2. **Ticket Routing**: `POST https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-ticket-routing`
+   - Body: `{"ticketId": "uuid", "ticketType": "escalation" | "customer_request" | "agent_request" | "department_consultation", "priority": "high" | "medium" | "low"}`
+
+3. **Data Sync**: `POST https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync`
+   - Body: `{"syncType": "notion_kb" | "metrics_import" | "dpr_update" | "full_sync", "data": [...]}`
+
 ### Edge Functions Available
 - `generate-excel-report` - AI-powered report generation
 - `generate-powerpoint-review` - Lean Six Sigma presentations
 - `send-coaching-notification` - Team notifications
 - `transcribe-call` - Audio transcription
 - `analyze-call-quality` - Quality scoring
+
+### Miro Board
+- **Direct Board URL**: `https://miro.com/app/board/uXjVGHKq4pk=/`
+- Board is empty and ready for content creation

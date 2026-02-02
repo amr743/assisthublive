@@ -23,9 +23,12 @@ interface MiroBoard {
 
 // Note: This component displays Miro boards connected via MCP
 // Actual board operations are performed by the agent using Miro MCP tools
+// Default board URL for 51Talk process maps
+const DEFAULT_MIRO_BOARD = 'https://miro.com/app/board/uXjVGHKq4pk=/';
+
 export function MiroBoardViewer() {
   const [boards] = useState<MiroBoard[]>([]);
-  const [boardUrl, setBoardUrl] = useState('');
+  const [boardUrl, setBoardUrl] = useState(DEFAULT_MIRO_BOARD);
   const [isExploring, setIsExploring] = useState(false);
   const [selectedBoard, setSelectedBoard] = useState<MiroBoard | null>(null);
 

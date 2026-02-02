@@ -47,3 +47,12 @@ verify_jwt = false
 
 [functions.generate-powerpoint-review]
 verify_jwt = false
+
+[functions.n8n-ticket-routing]
+verify_jwt = false
+
+[functions.n8n-data-sync]
+verify_jwt = false
+
+[functions.n8n-report-generation]
+verify_jwt = false
