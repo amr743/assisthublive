@@ -26,6 +26,8 @@ import RoleOverview from "./pages/RoleOverview";
 import Planner from "./pages/Planner";
 import SystemSettings from "./pages/SystemSettings";
 import SharePointDatabase from "./pages/SharePointDatabase";
+import OutlookIntegration from "./pages/OutlookIntegration";
+import TeamsIntegration from "./pages/TeamsIntegration";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -117,6 +119,16 @@ const App = () => (
             <Route path="/sharepoint-database" element={
               <ProtectedRoute>
                 <MainLayout><SharePointDatabase /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/team-email" element={
+              <ProtectedRoute>
+                <MainLayout><OutlookIntegration /></MainLayout>
+              </ProtectedRoute>
+            } />
+            <Route path="/team-chat" element={
+              <ProtectedRoute>
+                <MainLayout><TeamsIntegration /></MainLayout>
               </ProtectedRoute>
             } />
             <Route path="/admin-login" element={<AdminLogin />} />
