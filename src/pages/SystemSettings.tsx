@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
+import { WorkflowPanel } from '@/components/settings/WorkflowPanel';
 
 export default function SystemSettings() {
   const { role } = useAuth();
@@ -109,6 +110,9 @@ export default function SystemSettings() {
           </CardContent>
         </Card>
       </div>
+
+      {/* n8n Workflow Automations */}
+      <WorkflowPanel />
 
       {/* Data Management - Only visible to Admin, BLM, RTA, Reporting Team */}
       {canAccessDataManagement && (

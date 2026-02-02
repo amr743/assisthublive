@@ -18,7 +18,7 @@ serve(async (req) => {
 
     if (!text) {
       return new Response(
-        JSON.stringify({ success: false, error: 'Text is required' }),
+        JSON.stringify({ success: false, error: 'Text is required', errorType: 'unknown' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -30,7 +30,7 @@ serve(async (req) => {
     if (!ELEVENLABS_API_KEY) {
       console.error('ELEVENLABS_API_KEY not configured');
       return new Response(
-        JSON.stringify({ success: false, error: 'ElevenLabs connector not configured' }),
+        JSON.stringify({ success: false, error: 'ElevenLabs connector not configured', errorType: 'auth_error' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -62,8 +62,32 @@ serve(async (req) => {
     if (!response.ok) {
       const errorText = await response.text();
       console.error('ElevenLabs API error:', response.status, errorText);
+      
+      // Determine error type based on status code
+      let errorType: string;
+      let retryAfter: number | undefined;
+      
+      if (response.status === 429) {
+        errorType = 'rate_limit';
+        const retryHeader = response.headers.get('retry-after');
+        retryAfter = retryHeader ? parseInt(retryHeader, 10) : 30;
+      } else if (response.status === 401) {
+        // ElevenLabs returns 401 for "unusual activity" rate limiting
+        errorType = 'auth_error';
+        retryAfter = 60;
+      } else if (response.status === 402 || errorText.toLowerCase().includes('quota')) {
+        errorType = 'quota_exceeded';
+      } else {
+        errorType = 'unknown';
+      }
+      
       return new Response(
-        JSON.stringify({ success: false, error: `TTS generation failed: ${response.status}` }),
+        JSON.stringify({ 
+          success: false, 
+          error: `TTS generation failed: ${response.status}`,
+          errorType,
+          retryAfter,
+        }),
         { status: response.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -82,7 +106,7 @@ serve(async (req) => {
     console.error('ElevenLabs TTS error:', error);
     const message = error instanceof Error ? error.message : 'TTS generation failed';
     return new Response(
-      JSON.stringify({ success: false, error: message }),
+      JSON.stringify({ success: false, error: message, errorType: 'unknown' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
