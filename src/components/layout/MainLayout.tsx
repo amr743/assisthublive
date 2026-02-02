@@ -3,20 +3,12 @@ import { AppSidebar } from './AppSidebar';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
 import { Bell, FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { UniversalSearch } from './UniversalSearch';
 import { LanguageToggle } from './LanguageToggle';
-
 interface MainLayoutProps {
   children: React.ReactNode;
 }
-
 const roleColors: Record<AppRole, string> = {
   business_line_manager: 'bg-purple-600 text-white',
   operation_manager: 'bg-blue-600 text-white',
@@ -32,7 +24,6 @@ const roleColors: Record<AppRole, string> = {
   trainee: 'bg-amber-500 text-black',
   quality: 'bg-pink-600 text-white'
 };
-
 const roleLabels: Record<AppRole, string> = {
   business_line_manager: 'Business Line Manager',
   operation_manager: 'Operation Manager',
@@ -48,28 +39,16 @@ const roleLabels: Record<AppRole, string> = {
   trainee: 'Trainee',
   quality: 'Quality'
 };
-
-const ALL_ROLES: AppRole[] = [
-  'admin',
-  'business_line_manager',
-  'operation_manager',
-  'team_leader',
-  'lnd_management',
-  'trainer',
-  'trainee',
-  'quality',
-  'coach',
-  'senior_agent',
-  'agent',
-  'realtime_analyst',
-  'reporting_team',
-];
-
-export function MainLayout({ children }: MainLayoutProps) {
-  const { role, setDevRole, profile } = useAuth();
-
-  return (
-    <SidebarProvider>
+const ALL_ROLES: AppRole[] = ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'lnd_management', 'trainer', 'trainee', 'quality', 'coach', 'senior_agent', 'agent', 'realtime_analyst', 'reporting_team'];
+export function MainLayout({
+  children
+}: MainLayoutProps) {
+  const {
+    role,
+    setDevRole,
+    profile
+  } = useAuth();
+  return <SidebarProvider>
       <div className="min-h-screen flex w-full">
         <AppSidebar />
         <div className="flex-1 flex flex-col">
@@ -97,24 +76,7 @@ export function MainLayout({ children }: MainLayoutProps) {
               </Button>
               
               {/* Dev Role Switcher - kept for testing */}
-              <div className="flex items-center gap-2 px-2 py-1 bg-amber-500/10 border border-amber-500/30 rounded-md">
-                <FlaskConical className="h-4 w-4 text-amber-500" />
-                <Select value={role} onValueChange={(value) => setDevRole(value as AppRole)}>
-                  <SelectTrigger className="w-[180px] h-8 text-xs border-0 bg-transparent">
-                    <SelectValue placeholder="Select role" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover">
-                    {ALL_ROLES.map((r) => (
-                      <SelectItem key={r} value={r} className="text-xs">
-                        <div className="flex items-center gap-2">
-                          <span className={`w-2 h-2 rounded-full ${roleColors[r].split(' ')[0]}`} />
-                          {roleLabels[r]}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              
             </div>
           </header>
           <main className="flex-1 p-6 bg-background overflow-auto">
@@ -122,6 +84,5 @@ export function MainLayout({ children }: MainLayoutProps) {
           </main>
         </div>
       </div>
-    </SidebarProvider>
-  );
+    </SidebarProvider>;
 }
