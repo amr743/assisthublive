@@ -10,6 +10,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
 
 interface CoachingTicket {
   id: string;
@@ -334,11 +335,14 @@ export default function CoachingHub() {
             {isLoading ? (
               <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
             ) : (
-              renderTicketList(myTickets, true)
-            )}
-          </CardContent>
-        </Card>
+            renderTicketList(myTickets, true)
+          )}
+        </CardContent>
+      </Card>
       )}
+
+      {/* Miro Process Maps */}
+      <MiroBoardViewer />
     </div>
   );
 }

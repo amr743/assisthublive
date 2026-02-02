@@ -15,6 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
+import { NotionSearchModal } from '@/components/knowledge-base/NotionSearchModal';
 
 interface Article {
   id: string;
@@ -133,14 +134,16 @@ export default function KnowledgeBase() {
           <h1 className="text-3xl font-bold text-foreground">Knowledge Base</h1>
           <p className="text-muted-foreground">Documentation and training resources</p>
         </div>
-        {canManageArticles && (
-          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-            <DialogTrigger asChild>
-              <Button className="shadow-sm">
-                <Plus className="mr-2 h-4 w-4" />
-                New Article
-              </Button>
-            </DialogTrigger>
+        <div className="flex items-center gap-2">
+          <NotionSearchModal />
+          {canManageArticles && (
+            <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+              <DialogTrigger asChild>
+                <Button className="shadow-sm">
+                  <Plus className="mr-2 h-4 w-4" />
+                  New Article
+                </Button>
+              </DialogTrigger>
             <DialogContent className="max-w-2xl">
               <DialogHeader>
                 <DialogTitle>Create New Article</DialogTitle>
@@ -196,7 +199,8 @@ export default function KnowledgeBase() {
               </div>
             </DialogContent>
           </Dialog>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Search */}
