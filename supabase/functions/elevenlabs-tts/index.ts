@@ -1,4 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
+import { validators, validationErrorResponse } from "../_shared/validation.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -14,16 +16,27 @@ serve(async (req) => {
   }
 
   try {
-    const { text, voiceId } = await req.json();
-
-    if (!text) {
-      return new Response(
-        JSON.stringify({ success: false, error: 'Text is required', errorType: 'unknown' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
     }
 
-    // Limit text to 5000 characters
+    const { text, voiceId } = await req.json();
+
+    // INPUT VALIDATION
+    if (!text || typeof text !== 'string') {
+      return validationErrorResponse(['Text must be a non-empty string']);
+    }
+
+    if (!validators.text(text, 1, 5000)) {
+      return validationErrorResponse(['Text must be 1-5000 characters']);
+    }
+
+    if (voiceId && typeof voiceId !== 'string') {
+      return validationErrorResponse(['Voice ID must be a string']);
+    }
+
     const truncatedText = text.slice(0, 5000);
 
     const ELEVENLABS_API_KEY = Deno.env.get('ELEVENLABS_API_KEY');
@@ -36,7 +49,7 @@ serve(async (req) => {
     }
 
     const selectedVoiceId = voiceId || DEFAULT_VOICE_ID;
-    console.log('Generating TTS with voice:', selectedVoiceId, 'Text length:', truncatedText.length);
+    console.log('Generating TTS for user:', auth.user?.id, 'voice:', selectedVoiceId, 'text length:', truncatedText.length);
 
     const response = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${selectedVoiceId}?output_format=mp3_44100_128`,
@@ -63,7 +76,6 @@ serve(async (req) => {
       const errorText = await response.text();
       console.error('ElevenLabs API error:', response.status, errorText);
       
-      // Determine error type based on status code
       let errorType: string;
       let retryAfter: number | undefined;
       
@@ -72,7 +84,6 @@ serve(async (req) => {
         const retryHeader = response.headers.get('retry-after');
         retryAfter = retryHeader ? parseInt(retryHeader, 10) : 30;
       } else if (response.status === 401) {
-        // ElevenLabs returns 401 for "unusual activity" rate limiting
         errorType = 'auth_error';
         retryAfter = 60;
       } else if (response.status === 402 || errorText.toLowerCase().includes('quota')) {

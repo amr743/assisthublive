@@ -1,4 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
+import { validators, sanitizeForAI, validationErrorResponse } from "../_shared/validation.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -20,14 +22,25 @@ serve(async (req) => {
   }
 
   try {
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
+    }
+
     const { query, options } = await req.json();
 
-    if (!query) {
-      return new Response(
-        JSON.stringify({ success: false, error: 'Query is required' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    // INPUT VALIDATION
+    if (!query || typeof query !== 'string') {
+      return validationErrorResponse(['Query is required and must be a string']);
     }
+
+    if (!validators.text(query, 1, 500)) {
+      return validationErrorResponse(['Query must be 1-500 characters']);
+    }
+
+    // Sanitize query
+    const sanitizedQuery = sanitizeForAI(query);
 
     const FIRECRAWL_API_KEY = Deno.env.get('FIRECRAWL_API_KEY');
     if (!FIRECRAWL_API_KEY) {
@@ -38,12 +51,12 @@ serve(async (req) => {
       );
     }
 
-    console.log('Searching with Firecrawl:', query);
+    console.log('Searching with Firecrawl for user:', auth.user?.id, 'query:', sanitizedQuery);
 
     // Build search query with domain filters
     const domains = options?.domains || EDUCATIONAL_DOMAINS;
     const domainFilter = domains.map((d: string) => `site:${d}`).join(' OR ');
-    const searchQuery = `${query} (${domainFilter})`;
+    const searchQuery = `${sanitizedQuery} (${domainFilter})`;
 
     // Call Firecrawl search API
     const searchResponse = await fetch('https://api.firecrawl.dev/v1/search', {
@@ -54,7 +67,7 @@ serve(async (req) => {
       },
       body: JSON.stringify({
         query: searchQuery,
-        limit: options?.limit || 5,
+        limit: Math.min(options?.limit || 5, 10), // Cap at 10 results
         scrapeOptions: {
           formats: ['markdown'],
         },
@@ -85,7 +98,7 @@ serve(async (req) => {
       JSON.stringify({
         success: true,
         results,
-        query: query,
+        query: sanitizedQuery,
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

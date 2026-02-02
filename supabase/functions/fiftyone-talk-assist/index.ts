@@ -1,4 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
+import { validators, sanitizeForAI, validationErrorResponse } from "../_shared/validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -61,7 +63,6 @@ async function callAIWithFallback(messages: any[], tools?: any[], toolChoice?: a
     tool_choice: toolChoice,
   };
 
-  // Try Lovable AI first
   if (LOVABLE_API_KEY) {
     try {
       const response = await fetch(LOVABLE_GATEWAY, {
@@ -89,7 +90,6 @@ async function callAIWithFallback(messages: any[], tools?: any[], toolChoice?: a
     }
   }
 
-  // Fallback to OpenAI
   if (!OPENAI_API_KEY) {
     throw new Error("AI service unavailable - no API keys configured");
   }
@@ -126,12 +126,43 @@ serve(async (req) => {
   }
 
   try {
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
+    }
+
     const { message, conversationHistory } = await req.json();
+
+    // INPUT VALIDATION
+    if (!validators.text(message, 1, 2000)) {
+      return validationErrorResponse(['Message must be 1-2000 characters']);
+    }
+
+    if (conversationHistory !== undefined && conversationHistory !== null) {
+      if (!validators.array(conversationHistory, 20)) {
+        return validationErrorResponse(['Conversation history limited to 20 messages']);
+      }
+      
+      for (const msg of conversationHistory) {
+        if (!msg.role || !['user', 'assistant', 'system'].includes(msg.role)) {
+          return validationErrorResponse(['Invalid message role in history']);
+        }
+        if (!validators.text(msg.content, 1, 5000)) {
+          return validationErrorResponse(['Message content too long in history']);
+        }
+      }
+    }
+
+    // Sanitize message for AI
+    const sanitizedMessage = sanitizeForAI(message);
+
+    console.log('51Talk Assist request from user:', auth.user?.id);
 
     const messages = [
       { role: "system", content: ASSIST_SYSTEM_PROMPT },
       ...(conversationHistory || []),
-      { role: "user", content: message },
+      { role: "user", content: sanitizedMessage },
     ];
 
     const tools = [
@@ -203,7 +234,6 @@ serve(async (req) => {
     let responseText = assistantMessage?.content || "I apologize, but I couldn't generate a response.";
     let structured = null;
 
-    // Check for tool calls
     if (assistantMessage?.tool_calls && assistantMessage.tool_calls.length > 0) {
       const toolCall = assistantMessage.tool_calls[0];
       if (toolCall.function?.name === "provide_structured_guidance") {

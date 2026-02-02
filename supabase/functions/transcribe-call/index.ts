@@ -1,4 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
+import { validators, validationErrorResponse } from "../_shared/validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,7 +14,6 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
   const OPENAI_API_KEY = Deno.env.get("assisthub");
 
-  // Try Lovable AI first
   if (LOVABLE_API_KEY) {
     try {
       const response = await fetch(LOVABLE_GATEWAY, {
@@ -45,8 +46,6 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
     }
   }
 
-  // Fallback to OpenAI (note: OpenAI chat completions doesn't support audio input directly)
-  // For transcription, we'll return an error suggesting Whisper API instead
   if (!OPENAI_API_KEY) {
     throw new Error("AI service unavailable - no API keys configured");
   }
@@ -81,16 +80,31 @@ serve(async (req) => {
   }
 
   try {
-    const { audio } = await req.json();
-
-    if (!audio) {
-      return new Response(
-        JSON.stringify({ error: "No audio data provided" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
     }
 
-    console.log("Transcribing audio chunk, base64 length:", audio.length);
+    const { audio } = await req.json();
+
+    // INPUT VALIDATION
+    if (!audio || typeof audio !== 'string') {
+      return validationErrorResponse(['Audio data must be a base64 string']);
+    }
+
+    // Limit to 10MB base64 (~7.5MB actual audio)
+    const MAX_BASE64_SIZE = 10 * 1024 * 1024;
+    if (audio.length > MAX_BASE64_SIZE) {
+      return validationErrorResponse(['Audio file too large (max 10MB base64)']);
+    }
+
+    // Validate base64 format
+    if (!validators.base64(audio, MAX_BASE64_SIZE)) {
+      return validationErrorResponse(['Invalid base64 audio data']);
+    }
+
+    console.log("Transcribing audio for user:", auth.user?.id, "base64 length:", audio.length);
 
     // Use Gemini for transcription (it has multimodal audio capabilities)
     const messages = [
