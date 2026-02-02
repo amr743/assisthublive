@@ -47,6 +47,79 @@ Always provide a helpful text response. When appropriate, include structured dat
 
 Be concise but thorough. Focus on actionable advice the agent can use immediately while on a call.`;
 
+const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+
+async function callAIWithFallback(messages: any[], tools?: any[], toolChoice?: any) {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  const OPENAI_API_KEY = Deno.env.get("assisthub");
+
+  const requestBody = {
+    model: "google/gemini-3-flash-preview",
+    messages,
+    tools,
+    tool_choice: toolChoice,
+  };
+
+  // Try Lovable AI first
+  if (LOVABLE_API_KEY) {
+    try {
+      const response = await fetch(LOVABLE_GATEWAY, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(requestBody),
+      });
+
+      if (response.ok) {
+        return { data: await response.json(), usedFallback: false };
+      }
+
+      if (response.status !== 429 && response.status !== 402) {
+        const errorText = await response.text();
+        throw new Error(`Lovable AI error: ${response.status} - ${errorText}`);
+      }
+
+      console.log(`Lovable AI rate limited (${response.status}), trying OpenAI fallback...`);
+    } catch (error) {
+      if (!OPENAI_API_KEY) throw error;
+      console.error("Lovable AI error, trying fallback:", error);
+    }
+  }
+
+  // Fallback to OpenAI
+  if (!OPENAI_API_KEY) {
+    throw new Error("AI service unavailable - no API keys configured");
+  }
+
+  console.log("Using OpenAI fallback with assisthub key");
+  
+  const openaiBody = {
+    model: "gpt-4o-mini",
+    messages,
+    tools,
+    tool_choice: toolChoice,
+  };
+
+  const response = await fetch(OPENAI_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(openaiBody),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`OpenAI error: ${response.status} - ${errorText}`);
+  }
+
+  return { data: await response.json(), usedFallback: true };
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -54,11 +127,6 @@ serve(async (req) => {
 
   try {
     const { message, conversationHistory } = await req.json();
-    
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
 
     const messages = [
       { role: "system", content: ASSIST_SYSTEM_PROMPT },
@@ -66,97 +134,70 @@ serve(async (req) => {
       { role: "user", content: message },
     ];
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages,
-        tools: [
-          {
-            type: "function",
-            function: {
-              name: "provide_structured_guidance",
-              description: "Provide structured guidance with articles, steps, phrases, and checklist",
-              parameters: {
-                type: "object",
-                properties: {
-                  situation_type: {
-                    type: "string",
-                    description: "Type of situation (e.g., 'Teacher Change', 'Scheduling', 'Technical')"
+    const tools = [
+      {
+        type: "function",
+        function: {
+          name: "provide_structured_guidance",
+          description: "Provide structured guidance with articles, steps, phrases, and checklist",
+          parameters: {
+            type: "object",
+            properties: {
+              situation_type: {
+                type: "string",
+                description: "Type of situation (e.g., 'Teacher Change', 'Scheduling', 'Technical')"
+              },
+              relevant_articles: {
+                type: "array",
+                items: { type: "string" },
+                description: "Knowledge Base article numbers (e.g., 'KB-001', 'KB-003')"
+              },
+              guidance_steps: {
+                type: "array",
+                items: { type: "string" },
+                description: "Step-by-step guidance for handling the situation"
+              },
+              suggested_phrases: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    context: { type: "string" },
+                    phrase: { type: "string" }
                   },
-                  relevant_articles: {
-                    type: "array",
-                    items: { type: "string" },
-                    description: "Knowledge Base article numbers (e.g., 'KB-001', 'KB-003')"
-                  },
-                  guidance_steps: {
-                    type: "array",
-                    items: { type: "string" },
-                    description: "Step-by-step guidance for handling the situation"
-                  },
-                  suggested_phrases: {
-                    type: "array",
-                    items: {
-                      type: "object",
-                      properties: {
-                        context: { type: "string" },
-                        phrase: { type: "string" }
-                      },
-                      required: ["context", "phrase"]
-                    },
-                    description: "Suggested phrases for different contexts"
-                  },
-                  quality_checklist: {
-                    type: "array",
-                    items: {
-                      type: "object",
-                      properties: {
-                        attribute: { type: "string" },
-                        action: { type: "string" }
-                      },
-                      required: ["attribute", "action"]
-                    },
-                    description: "Quality checklist items"
-                  },
-                  process_reference: {
-                    type: "string",
-                    description: "Reference to specific process or article"
-                  }
+                  required: ["context", "phrase"]
                 },
-                required: ["situation_type"]
+                description: "Suggested phrases for different contexts"
+              },
+              quality_checklist: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    attribute: { type: "string" },
+                    action: { type: "string" }
+                  },
+                  required: ["attribute", "action"]
+                },
+                description: "Quality checklist items"
+              },
+              process_reference: {
+                type: "string",
+                description: "Reference to specific process or article"
               }
-            }
+            },
+            required: ["situation_type"]
           }
-        ],
-        tool_choice: "auto",
-      }),
-    });
+        }
+      }
+    ];
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("AI gateway error:", response.status, errorText);
-      
-      if (response.status === 429) {
-        return new Response(
-          JSON.stringify({ error: "Rate limit exceeded. Please try again later." }),
-          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-      if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: "AI credits exhausted. Please add credits." }),
-          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-      
-      throw new Error(`AI gateway error: ${response.status}`);
+    const { data, usedFallback } = await callAIWithFallback(messages, tools, "auto");
+    
+    if (usedFallback) {
+      console.log("Response served via OpenAI fallback");
     }
 
-    const data = await response.json();
     const assistantMessage = data.choices?.[0]?.message;
 
     let responseText = assistantMessage?.content || "I apologize, but I couldn't generate a response.";
@@ -177,7 +218,8 @@ serve(async (req) => {
     return new Response(
       JSON.stringify({ 
         response: responseText,
-        structured 
+        structured,
+        usedFallback
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

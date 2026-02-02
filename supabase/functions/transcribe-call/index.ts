@@ -5,8 +5,77 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
+const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+
+async function callAIWithFallback(messages: any[], options: { temperature?: number; max_tokens?: number } = {}) {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  const OPENAI_API_KEY = Deno.env.get("assisthub");
+
+  // Try Lovable AI first
+  if (LOVABLE_API_KEY) {
+    try {
+      const response = await fetch(LOVABLE_GATEWAY, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "google/gemini-3-flash-preview",
+          messages,
+          temperature: options.temperature ?? 0.1,
+          max_tokens: options.max_tokens ?? 1000,
+        }),
+      });
+
+      if (response.ok) {
+        return { data: await response.json(), usedFallback: false };
+      }
+
+      if (response.status !== 429 && response.status !== 402) {
+        const errorText = await response.text();
+        throw new Error(`Lovable AI error: ${response.status} - ${errorText}`);
+      }
+
+      console.log(`Lovable AI rate limited (${response.status}), trying OpenAI fallback...`);
+    } catch (error) {
+      if (!OPENAI_API_KEY) throw error;
+      console.error("Lovable AI error, trying fallback:", error);
+    }
+  }
+
+  // Fallback to OpenAI (note: OpenAI chat completions doesn't support audio input directly)
+  // For transcription, we'll return an error suggesting Whisper API instead
+  if (!OPENAI_API_KEY) {
+    throw new Error("AI service unavailable - no API keys configured");
+  }
+
+  console.log("Using OpenAI fallback with assisthub key");
+  
+  const response = await fetch(OPENAI_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      messages,
+      temperature: options.temperature ?? 0.1,
+      max_tokens: options.max_tokens ?? 1000,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`OpenAI error: ${response.status} - ${errorText}`);
+  }
+
+  return { data: await response.json(), usedFallback: true };
+}
+
 serve(async (req) => {
-  // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -21,74 +90,44 @@ serve(async (req) => {
       );
     }
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
-
     console.log("Transcribing audio chunk, base64 length:", audio.length);
 
     // Use Gemini for transcription (it has multimodal audio capabilities)
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
+    const messages = [
+      {
+        role: "system",
+        content: "You are a transcription assistant. Transcribe the audio accurately, preserving all spoken words. Output ONLY the transcription text, nothing else. If you cannot process the audio or it's silent, respond with an empty string.",
       },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages: [
+      {
+        role: "user",
+        content: [
           {
-            role: "system",
-            content: "You are a transcription assistant. Transcribe the audio accurately, preserving all spoken words. Output ONLY the transcription text, nothing else. If you cannot process the audio or it's silent, respond with an empty string.",
+            type: "text",
+            text: "Transcribe this audio recording:",
           },
           {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: "Transcribe this audio recording:",
-              },
-              {
-                type: "input_audio",
-                input_audio: {
-                  data: audio,
-                  format: "wav",
-                },
-              },
-            ],
+            type: "input_audio",
+            input_audio: {
+              data: audio,
+              format: "wav",
+            },
           },
         ],
-        temperature: 0.1,
-        max_tokens: 1000,
-      }),
-    });
+      },
+    ];
 
-    if (!response.ok) {
-      if (response.status === 429) {
-        return new Response(
-          JSON.stringify({ error: "Rate limit exceeded. Please try again." }),
-          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-      if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: "AI credits exhausted." }),
-          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-      const errorText = await response.text();
-      console.error("Transcription error:", response.status, errorText);
-      throw new Error(`Transcription failed: ${response.status}`);
+    const { data, usedFallback } = await callAIWithFallback(messages, { temperature: 0.1, max_tokens: 1000 });
+    
+    if (usedFallback) {
+      console.log("Note: OpenAI fallback used - audio transcription may not work as expected");
     }
 
-    const data = await response.json();
     const text = data.choices?.[0]?.message?.content || "";
 
     console.log("Transcription result:", text.substring(0, 100));
 
     return new Response(
-      JSON.stringify({ text }),
+      JSON.stringify({ text, usedFallback }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {

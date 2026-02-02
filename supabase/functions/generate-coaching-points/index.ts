@@ -39,6 +39,73 @@ You are a coaching specialist creating actionable coaching points for customer s
 }
 `;
 
+const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+
+async function callAIWithFallback(messages: any[], responseFormat?: any) {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  const OPENAI_API_KEY = Deno.env.get("assisthub");
+
+  // Try Lovable AI first
+  if (LOVABLE_API_KEY) {
+    try {
+      const response = await fetch(LOVABLE_GATEWAY, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "google/gemini-3-flash-preview",
+          messages,
+          response_format: responseFormat,
+        }),
+      });
+
+      if (response.ok) {
+        return { data: await response.json(), usedFallback: false };
+      }
+
+      if (response.status !== 429 && response.status !== 402) {
+        const errorText = await response.text();
+        throw new Error(`Lovable AI error: ${response.status} - ${errorText}`);
+      }
+
+      console.log(`Lovable AI rate limited (${response.status}), trying OpenAI fallback...`);
+    } catch (error) {
+      if (!OPENAI_API_KEY) throw error;
+      console.error("Lovable AI error, trying fallback:", error);
+    }
+  }
+
+  // Fallback to OpenAI
+  if (!OPENAI_API_KEY) {
+    throw new Error("AI service unavailable - no API keys configured");
+  }
+
+  console.log("Using OpenAI fallback with assisthub key");
+  
+  const response = await fetch(OPENAI_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      messages,
+      response_format: responseFormat,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`OpenAI error: ${response.status} - ${errorText}`);
+  }
+
+  return { data: await response.json(), usedFallback: true };
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -54,11 +121,6 @@ serve(async (req) => {
       );
     }
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
-    }
-
     const context = `
 Agent: ${agent_name || 'Agent'}
 
@@ -69,44 +131,20 @@ ${scorecard_results ? `Scorecard Results:
 ${JSON.stringify(scorecard_results, null, 2)}` : ''}
 `;
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages: [
-          { role: "system", content: COACHING_GUIDELINES },
-          { 
-            role: "user", 
-            content: `Generate coaching points for this agent based on the following data:\n\n${context}\n\nProvide your coaching recommendations in the specified JSON format.`
-          }
-        ],
-        response_format: { type: "json_object" }
-      }),
-    });
+    const messages = [
+      { role: "system", content: COACHING_GUIDELINES },
+      { 
+        role: "user", 
+        content: `Generate coaching points for this agent based on the following data:\n\n${context}\n\nProvide your coaching recommendations in the specified JSON format.`
+      }
+    ];
 
-    if (!response.ok) {
-      if (response.status === 429) {
-        return new Response(
-          JSON.stringify({ error: "Rate limits exceeded, please try again later." }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: "Payment required, please add funds." }),
-          { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      const errorText = await response.text();
-      console.error("AI gateway error:", response.status, errorText);
-      throw new Error(`AI gateway error: ${response.status}`);
+    const { data, usedFallback } = await callAIWithFallback(messages, { type: "json_object" });
+    
+    if (usedFallback) {
+      console.log("Response served via OpenAI fallback");
     }
 
-    const data = await response.json();
     const coachingContent = data.choices?.[0]?.message?.content;
     
     let coaching;
@@ -120,7 +158,7 @@ ${JSON.stringify(scorecard_results, null, 2)}` : ''}
     console.log("Coaching points generated successfully");
     
     return new Response(
-      JSON.stringify({ coaching }),
+      JSON.stringify({ coaching, usedFallback }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
