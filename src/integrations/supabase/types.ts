@@ -14,6 +14,30 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_keys: {
+        Row: {
+          created_at: string | null
+          id: string
+          is_active: boolean | null
+          key_hash: string
+          last_used_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          key_hash: string
+          last_used_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          key_hash?: string
+          last_used_at?: string | null
+        }
+        Relationships: []
+      }
       agent_metrics: {
         Row: {
           calls_monitored: number | null
@@ -296,6 +320,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      business_units: {
+        Row: {
+          created_at: string | null
+          id: string
+          manager_id: string | null
+          name: string
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          manager_id?: string | null
+          name: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          manager_id?: string | null
+          name?: string
+        }
+        Relationships: []
       }
       call_audits: {
         Row: {
@@ -651,6 +696,42 @@ export type Database = {
         }
         Relationships: []
       }
+      daily_game_plans: {
+        Row: {
+          created_at: string | null
+          created_by: string
+          generated_tasks: Json | null
+          id: string
+          plan_date: string
+          plan_rules: Json | null
+          status: string | null
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          created_by: string
+          generated_tasks?: Json | null
+          id?: string
+          plan_date: string
+          plan_rules?: Json | null
+          status?: string | null
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          created_by?: string
+          generated_tasks?: Json | null
+          id?: string
+          plan_date?: string
+          plan_rules?: Json | null
+          status?: string | null
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       follow_up_schedules: {
         Row: {
           agent_id: string
@@ -688,6 +769,75 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      game_plan_tasks: {
+        Row: {
+          alarm_enabled: boolean | null
+          completed_at: string | null
+          created_at: string | null
+          customer_id: string | null
+          description: string | null
+          due_at: string | null
+          id: string
+          plan_id: string | null
+          pool_category: string | null
+          priority: number | null
+          scheduled_time: string | null
+          status: string | null
+          task_type: string
+          title: string
+          user_id: string
+        }
+        Insert: {
+          alarm_enabled?: boolean | null
+          completed_at?: string | null
+          created_at?: string | null
+          customer_id?: string | null
+          description?: string | null
+          due_at?: string | null
+          id?: string
+          plan_id?: string | null
+          pool_category?: string | null
+          priority?: number | null
+          scheduled_time?: string | null
+          status?: string | null
+          task_type: string
+          title: string
+          user_id: string
+        }
+        Update: {
+          alarm_enabled?: boolean | null
+          completed_at?: string | null
+          created_at?: string | null
+          customer_id?: string | null
+          description?: string | null
+          due_at?: string | null
+          id?: string
+          plan_id?: string | null
+          pool_category?: string | null
+          priority?: number | null
+          scheduled_time?: string | null
+          status?: string | null
+          task_type?: string
+          title?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_plan_tasks_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "game_plan_tasks_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "daily_game_plans"
             referencedColumns: ["id"]
           },
         ]
@@ -734,10 +884,17 @@ export type Database = {
       profiles: {
         Row: {
           avatar_url: string | null
+          business_unit_id: string | null
           created_at: string
+          crm_name: string | null
           email: string
+          fiftyone_email: string | null
           id: string
+          must_reset_password: boolean | null
           name: string
+          position: string | null
+          quality_supervisor_id: string | null
+          recovery_email: string | null
           small_team_id: string | null
           team_id: string | null
           trainer_id: string | null
@@ -746,10 +903,17 @@ export type Database = {
         }
         Insert: {
           avatar_url?: string | null
+          business_unit_id?: string | null
           created_at?: string
+          crm_name?: string | null
           email: string
+          fiftyone_email?: string | null
           id?: string
+          must_reset_password?: boolean | null
           name: string
+          position?: string | null
+          quality_supervisor_id?: string | null
+          recovery_email?: string | null
           small_team_id?: string | null
           team_id?: string | null
           trainer_id?: string | null
@@ -758,10 +922,17 @@ export type Database = {
         }
         Update: {
           avatar_url?: string | null
+          business_unit_id?: string | null
           created_at?: string
+          crm_name?: string | null
           email?: string
+          fiftyone_email?: string | null
           id?: string
+          must_reset_password?: boolean | null
           name?: string
+          position?: string | null
+          quality_supervisor_id?: string | null
+          recovery_email?: string | null
           small_team_id?: string | null
           team_id?: string | null
           trainer_id?: string | null
