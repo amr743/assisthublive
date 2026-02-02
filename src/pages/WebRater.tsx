@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
+import { VoiceSelector, useVoicePreference } from '@/components/shared/VoiceSelector';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -30,6 +31,7 @@ export default function WebRater() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const { voiceId, setVoiceId } = useVoicePreference();
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -97,10 +99,15 @@ export default function WebRater() {
         {/* Main Chat Area */}
         <Card className="lg:col-span-3 flex flex-col">
           <CardHeader className="pb-3">
-            <CardTitle className="text-lg">Research Assistant</CardTitle>
-            <CardDescription>
-              Ask questions about English learning, CEFR levels, Cambridge assessments, and more
-            </CardDescription>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-lg">Research Assistant</CardTitle>
+                <CardDescription>
+                  Ask questions about English learning, CEFR levels, Cambridge assessments, and more
+                </CardDescription>
+              </div>
+              <VoiceSelector value={voiceId} onChange={setVoiceId} compact />
+            </div>
           </CardHeader>
           <CardContent className="flex-1 flex flex-col min-h-0">
             <ScrollArea className="flex-1 pr-4" ref={scrollRef}>
@@ -144,6 +151,7 @@ export default function WebRater() {
                             <TextToSpeechButton 
                               text={message.content} 
                               size="sm"
+                              voiceId={voiceId}
                               className="flex-shrink-0 mt-0.5"
                             />
                           )}
