@@ -16,6 +16,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 import { NotionSearchModal } from '@/components/knowledge-base/NotionSearchModal';
+import { DataverseImportModal } from '@/components/knowledge-base/DataverseImportModal';
 
 interface Article {
   id: string;
@@ -136,6 +137,12 @@ export default function KnowledgeBase() {
         </div>
         <div className="flex items-center gap-2">
           <NotionSearchModal />
+          {canManageArticles && (
+            <DataverseImportModal 
+              onImportComplete={fetchArticles}
+              existingArticleNumbers={articles.map(a => a.article_number).filter(Boolean) as string[]}
+            />
+          )}
           {canManageArticles && (
             <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
               <DialogTrigger asChild>
