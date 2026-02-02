@@ -27,6 +27,19 @@ export function ScreenshotUploader({ onImageUploaded, existingUrl }: ScreenshotU
     setIsDragging(false);
   }, []);
 
+  const getSignedUrl = async (fileName: string): Promise<string | null> => {
+    const { data, error } = await supabase.storage
+      .from('audit-uploads')
+      .createSignedUrl(fileName, 3600); // 1 hour expiry
+
+    if (error) {
+      console.error('Error creating signed URL:', error);
+      return null;
+    }
+
+    return data.signedUrl;
+  };
+
   const uploadFile = async (file: File) => {
     const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
     if (!allowedTypes.includes(file.type)) {
@@ -70,12 +83,15 @@ export function ScreenshotUploader({ onImageUploaded, existingUrl }: ScreenshotU
 
       if (uploadError) throw uploadError;
 
-      const { data: { publicUrl } } = supabase.storage
-        .from('audit-uploads')
-        .getPublicUrl(fileName);
+      // Use signed URL instead of public URL for secure access
+      const signedUrl = await getSignedUrl(fileName);
+      
+      if (!signedUrl) {
+        throw new Error('Failed to generate secure URL');
+      }
 
-      setUploadedImage({ url: publicUrl });
-      onImageUploaded(publicUrl, base64);
+      setUploadedImage({ url: signedUrl });
+      onImageUploaded(signedUrl, base64);
       
       toast({
         title: 'Screenshot uploaded',
