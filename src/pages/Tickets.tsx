@@ -14,6 +14,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { AssignTicketDialog } from '@/components/tickets/AssignTicketDialog';
 
 interface TicketData {
   id: string;
@@ -48,7 +49,7 @@ export default function Tickets() {
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
   const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
   const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
-  const canAssignTickets = isManagement;
+  const canAssignTickets = isManagement || isSeniorOrCoach;
 
   // Page title based on role
   const pageTitle = isAgentOrTrainee ? 'My Requests' : 'Tickets';
@@ -171,6 +172,7 @@ export default function Tickets() {
     escalation: 'Escalation',
     agent_request: 'Agent Request',
     customer_request: 'Customer Request',
+    department_consultation: 'Dept. Consultation',
   };
 
   const renderTicketList = (ticketList: TicketData[], showAssign: boolean = false) => (
@@ -188,7 +190,7 @@ export default function Tickets() {
               <div>
                 <p className="font-medium">{ticket.subject}</p>
                 <p className="text-sm text-muted-foreground">
-                  {typeLabels[ticket.ticket_type]} • {format(new Date(ticket.created_at), 'MMM d, h:mm a')}
+                  {typeLabels[ticket.ticket_type] || ticket.ticket_type} • {format(new Date(ticket.created_at), 'MMM d, h:mm a')}
                 </p>
               </div>
             </div>
@@ -196,11 +198,12 @@ export default function Tickets() {
               <Badge variant="outline" className={statusColors[ticket.status]}>
                 {ticket.status.replace('_', ' ')}
               </Badge>
-              {showAssign && canAssignTickets && ticket.status === 'open' && (
-                <Button variant="outline" size="sm">
-                  <UserPlus className="mr-1 h-3 w-3" />
-                  Assign
-                </Button>
+              {showAssign && canAssignTickets && ticket.status === 'open' && !ticket.assigned_to && (
+                <AssignTicketDialog
+                  ticketId={ticket.id}
+                  ticketSubject={ticket.subject}
+                  onAssigned={fetchTickets}
+                />
               )}
               <Button variant="outline" size="sm">View</Button>
             </div>
@@ -237,9 +240,10 @@ export default function Tickets() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="escalation">Escalation</SelectItem>
+                <SelectItem value="escalation">Escalation</SelectItem>
                     <SelectItem value="agent_request">Agent Request</SelectItem>
                     <SelectItem value="customer_request">Customer Request</SelectItem>
+                    <SelectItem value="department_consultation">Department Consultation</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -352,6 +356,7 @@ export default function Tickets() {
                 <SelectItem value="escalation">Escalation</SelectItem>
                 <SelectItem value="agent_request">Agent Request</SelectItem>
                 <SelectItem value="customer_request">Customer Request</SelectItem>
+                <SelectItem value="department_consultation">Dept. Consultation</SelectItem>
               </SelectContent>
             </Select>
           </div>

@@ -1,1 +1,49 @@
 project_id = "pqbnkujddktdwjcszpep"
+
+[functions.admin-key-login]
+verify_jwt = false
+
+[functions.analyze-call-quality]
+verify_jwt = false
+
+[functions.analyze-customer-sentiment]
+verify_jwt = false
+
+[functions.audit-remark-screenshot]
+verify_jwt = false
+
+[functions.create-user-credentials]
+verify_jwt = false
+
+[functions.elevenlabs-tts]
+verify_jwt = false
+
+[functions.fiftyone-talk-assist]
+verify_jwt = false
+
+[functions.firecrawl-search]
+verify_jwt = false
+
+[functions.generate-call-remark]
+verify_jwt = false
+
+[functions.generate-coaching-points]
+verify_jwt = false
+
+[functions.generate-game-plan]
+verify_jwt = false
+
+[functions.send-coaching-notification]
+verify_jwt = false
+
+[functions.transcribe-call]
+verify_jwt = false
+
+[functions.web-rater-search]
+verify_jwt = false
+
+[functions.generate-excel-report]
+verify_jwt = false
+
+[functions.generate-powerpoint-review]
+verify_jwt = false

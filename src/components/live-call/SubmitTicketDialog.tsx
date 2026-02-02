@@ -12,24 +12,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { TicketScreenshotUploader } from '@/components/tickets/TicketScreenshotUploader';
 
 const ticketSchema = z.object({
   ticket_type: z.string().min(1, 'Ticket type is required'),
   priority: z.enum(['low', 'medium', 'high', 'urgent']),
   subject: z.string().min(1, 'Subject is required'),
   description: z.string().optional(),
+  screenshot_url: z.string().optional(),
 });
 
 type TicketFormData = z.infer<typeof ticketSchema>;
 
 const ticketTypes = [
-  'Technical Support',
-  'Billing Inquiry',
-  'Schedule Change',
-  'Complaint',
-  'Refund Request',
-  'General Inquiry',
-  'Other',
+  'Escalation',
+  'Agent Request',
+  'Customer Request',
+  'Department Consultation',
 ];
 
 interface SubmitTicketDialogProps {
@@ -188,6 +187,24 @@ export function SubmitTicketDialog({ customerId, callId }: SubmitTicketDialogPro
                       placeholder="Provide detailed information about the issue..."
                       className="min-h-[100px]"
                       {...field} 
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="screenshot_url"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Screenshot (Optional)</FormLabel>
+                  <FormControl>
+                    <TicketScreenshotUploader 
+                      onUpload={(url) => field.onChange(url)}
+                      existingUrl={field.value}
+                      onRemove={() => field.onChange('')}
                     />
                   </FormControl>
                   <FormMessage />
