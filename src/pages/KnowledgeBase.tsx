@@ -14,6 +14,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 
 interface Article {
   id: string;
@@ -257,9 +258,15 @@ export default function KnowledgeBase() {
                   Last updated {format(new Date(selectedArticle.updated_at), 'MMM d, yyyy')}
                 </CardDescription>
               </div>
-              <Button variant="outline" onClick={() => setSelectedArticle(null)}>
-                Back to List
-              </Button>
+              <div className="flex items-center gap-2">
+                <TextToSpeechButton 
+                  text={selectedArticle.content} 
+                  size="md"
+                />
+                <Button variant="outline" onClick={() => setSelectedArticle(null)}>
+                  Back to List
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent>

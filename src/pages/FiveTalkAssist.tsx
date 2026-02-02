@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -226,7 +227,16 @@ export default function FiveTalkAssist() {
                         : 'bg-card border shadow-sm'
                     }`}
                   >
-                    <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm whitespace-pre-wrap flex-1">{message.content}</p>
+                      {message.role === 'assistant' && (
+                        <TextToSpeechButton 
+                          text={message.content} 
+                          size="sm"
+                          className="flex-shrink-0 mt-0.5"
+                        />
+                      )}
+                    </div>
                     {message.structured && renderStructuredResponse(message.structured)}
                   </div>
                 </div>
