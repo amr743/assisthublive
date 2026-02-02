@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mail, Lock, User, Shield } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,12 +8,20 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
+import { signInSchema, signUpSchema } from '@/lib/validations';
 import fiftyOneTalkLogo from '@/assets/51talk-logo.jpg';
 
 export default function Auth() {
   const navigate = useNavigate();
-  const { signIn, signUp } = useAuth();
-  const [isLoading, setIsLoading] = useState(false);
+  const { signIn, signUp, isAuthenticated, isLoading } = useAuth();
+
+  // Redirect authenticated users to dashboard
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      navigate('/', { replace: true });
+    }
+  }, [isAuthenticated, isLoading, navigate]);
+  const [formLoading, setFormLoading] = useState(false);
   
   // Login form state
   const [loginEmail, setLoginEmail] = useState('');
@@ -28,12 +36,18 @@ export default function Auth() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!loginEmail.trim() || !loginPassword.trim()) {
-      toast.error('Please fill in all fields');
+    const validation = signInSchema.safeParse({
+      email: loginEmail,
+      password: loginPassword,
+    });
+
+    if (!validation.success) {
+      const firstError = validation.error.errors[0];
+      toast.error(firstError.message);
       return;
     }
 
-    setIsLoading(true);
+    setFormLoading(true);
 
     try {
       const { error } = await signIn(loginEmail, loginPassword);
@@ -50,32 +64,29 @@ export default function Auth() {
       toast.success('Login successful');
       navigate('/');
     } catch (error: any) {
-      console.error('Login error:', error);
       toast.error('An unexpected error occurred');
     } finally {
-      setIsLoading(false);
+      setFormLoading(false);
     }
   };
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!signupName.trim() || !signupEmail.trim() || !signupPassword.trim()) {
-      toast.error('Please fill in all fields');
+    const validation = signUpSchema.safeParse({
+      name: signupName,
+      email: signupEmail,
+      password: signupPassword,
+      confirmPassword: signupConfirmPassword,
+    });
+
+    if (!validation.success) {
+      const firstError = validation.error.errors[0];
+      toast.error(firstError.message);
       return;
     }
 
-    if (signupPassword !== signupConfirmPassword) {
-      toast.error('Passwords do not match');
-      return;
-    }
-
-    if (signupPassword.length < 6) {
-      toast.error('Password must be at least 6 characters');
-      return;
-    }
-
-    setIsLoading(true);
+    setFormLoading(true);
 
     try {
       const { error } = await signUp(signupEmail, signupPassword, signupName);
@@ -91,10 +102,9 @@ export default function Auth() {
 
       toast.success('Account created! Please check your email to verify your account.');
     } catch (error: any) {
-      console.error('Signup error:', error);
       toast.error('An unexpected error occurred');
     } finally {
-      setIsLoading(false);
+      setFormLoading(false);
     }
   };
 
@@ -151,8 +161,8 @@ export default function Auth() {
                   </div>
                 </div>
 
-                <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? 'Signing in...' : 'Sign In'}
+                <Button type="submit" className="w-full" disabled={formLoading}>
+                  {formLoading ? 'Signing in...' : 'Sign In'}
                 </Button>
               </form>
             </TabsContent>
@@ -219,8 +229,8 @@ export default function Auth() {
                   </div>
                 </div>
 
-                <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? 'Creating account...' : 'Create Account'}
+                <Button type="submit" className="w-full" disabled={formLoading}>
+                  {formLoading ? 'Creating account...' : 'Create Account'}
                 </Button>
               </form>
             </TabsContent>

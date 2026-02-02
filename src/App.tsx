@@ -12,6 +12,7 @@ import { LanguageProvider } from "@/components/layout/LanguageToggle";
 import Dashboard from "./pages/Dashboard";
 import StartLiveCall from "./pages/StartLiveCall";
 import AdminLogin from "./pages/AdminLogin";
+import Auth from "./pages/Auth";
 import CustomerProfile from "./pages/CustomerProfile";
 import Monitor from "./pages/Monitor";
 import MetricsDashboard from "./pages/MetricsDashboard";
@@ -120,6 +121,7 @@ const App = () => (
                 </ProtectedRoute>
               } />
               <Route path="/admin-login" element={<AdminLogin />} />
+              <Route path="/auth" element={<Auth />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
