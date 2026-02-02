@@ -1,230 +1,103 @@
 
-
-# Miro Workflow Diagrams for Automation Processes
+# Plan: Add Test Agent Data + Enhance MiroBoardViewer
 
 ## Overview
-
-Create three comprehensive flowchart diagrams on your Miro board that document the automation workflows for:
-1. **Automated Reports** - DPR, weekly summaries, quality audits
-2. **Smart Ticket Routing** - Workload-based assignment logic  
-3. **Data Synchronization** - Notion KB, metrics, and DPR updates
-
-These diagrams will serve as visual documentation accessible via the Coaching Hub's Miro Board Viewer.
+This plan covers two enhancements:
+1. **Adding test agent data** via database migration so the ticket routing webhook can successfully assign tickets
+2. **Enhancing the MiroBoardViewer** to display the 4 workflow documents discovered on the Miro board
 
 ---
 
-## Diagram 1: Automated Reports Workflow
+## Part 1: Test Agent Data
 
-```text
-+------------------+     +-----------------+     +------------------+
-| Schedule Trigger | --> | Report Type     | --> | Query Database   |
-| (Daily 6PM)      |     | Detection       |     | Tables           |
-+------------------+     +-----------------+     +------------------+
-                                                         |
-         +------------------------------------------+----+
-         |                    |                    |
-         v                    v                    v
-+----------------+   +----------------+   +------------------+
-| Daily DPR      |   | Weekly Summary |   | Quality Audit    |
-| - dpr_reports  |   | - metrics      |   | - call_audits    |
-| - agents data  |   | - coaching     |   | - scores         |
-+----------------+   +----------------+   +------------------+
-         |                    |                    |
-         +--------------------+--------------------+
-                              |
-                              v
-                    +------------------+
-                    | Calculate        |
-                    | Aggregates       |
-                    +------------------+
-                              |
-                              v
-                    +------------------+
-                    | Format Output    |
-                    | (JSON/CSV/PDF)   |
-                    +------------------+
-                              |
-                              v
-                    +------------------+
-                    | Send via Email/  |
-                    | Teams/Dashboard  |
-                    +------------------+
+Since profiles and user_roles are linked to auth.users (and we can't create auth users via SQL), we'll create a **seed data edge function** that can be called to populate test data. This is the safest approach for creating test users with proper auth integration.
+
+### Database Changes
+Create sample team data that doesn't require auth users:
+
+```sql
+-- Create a test team
+INSERT INTO teams (id, name) VALUES 
+  ('11111111-1111-1111-1111-111111111111', 'Alpha Team');
 ```
 
+### Edge Function: `seed-test-data`
+Creates test users with the Supabase Admin API:
+- 3 test agents (agent1@test.com, agent2@test.com, agent3@test.com)
+- 1 senior agent (senior1@test.com) 
+- 1 team leader (tl1@test.com)
+
+Each user will have:
+- Auth account created via admin API
+- Profile entry with team assignment
+- Role entry in user_roles table
+
 ---
 
-## Diagram 2: Smart Ticket Routing Workflow
+## Part 2: Enhanced MiroBoardViewer
+
+### Current State
+The component has:
+- URL input for board exploration
+- Placeholder UI for board items
+- Static guidance text
+
+### Proposed Enhancements
+
+**Pre-configured workflow documents** - Show the 4 documents created on the board:
 
 ```text
-+------------------+
-| New Ticket       |
-| Created          |
-+------------------+
-         |
-         v
-+------------------+
-| Ticket Type?     |
-+------------------+
-    |   |   |   |
-    v   v   v   v
-+-----+ +-----+ +-----+ +-----+
-|Escal| |Agent| |Cust | |Dept |
-|ation| |Req  | |Req  | |Cons |
-+-----+ +-----+ +-----+ +-----+
-    |   |   |   |
-    v   v   v   v
-+-------+ +-------+ +-------+ +-------+
-|Team   | |Senior | |Agent  | |Quality|
-|Leader | |Agent  | |       | |       |
-+-------+ +-------+ +-------+ +-------+
-         \    |    /    /
-          v   v   v   v
-        +------------------+
-        | Query Available  |
-        | Agents by Role   |
-        +------------------+
-                 |
-                 v
-        +------------------+
-        | Check Workload   |
-        | (Open Tickets)   |
-        +------------------+
-                 |
-                 v
-        +------------------+
-        | Select Agent with|
-        | Lowest Workload  |
-        +------------------+
-                 |
-                 v
-        +------------------+
-        | Assign Ticket &  |
-        | Send Notification|
-        +------------------+
+┌─────────────────────────────────────────────────┐
+│  Process Maps (Miro)                            │
+├─────────────────────────────────────────────────┤
+│  📄 n8n Workflow Documentation - Overview       │
+│  📄 Automated Reports - Detailed Flow           │
+│  📄 Smart Ticket Routing - Detailed Flow        │
+│  📄 Data Synchronization - Detailed Flow        │
+└─────────────────────────────────────────────────┘
 ```
+
+**Code changes to `MiroBoardViewer.tsx`:**
+
+1. Add hardcoded workflow documents data structure with:
+   - Document title, type, and Miro widget ID
+   - Direct links to each document on the board
+
+2. Display workflow documents in a dedicated "Workflow Documentation" section:
+   - Card layout with document icons
+   - "Open in Miro" links that navigate directly to each document
+   - Badge showing document type
+
+3. Keep the explore functionality for discovering additional board content
 
 ---
 
-## Diagram 3: Data Synchronization Workflow
+## Files to Create/Modify
 
-```text
-+------------------+     +------------------+
-| External Source  |     | Webhook Trigger  |
-| (Notion/Excel)   | --> | n8n-data-sync    |
-+------------------+     +------------------+
-                                  |
-                                  v
-                         +------------------+
-                         | Sync Type?       |
-                         +------------------+
-            +------------|-------------+----+
-            |            |             |    |
-            v            v             v    v
-    +----------+  +----------+  +--------+  +-------+
-    |Notion KB |  |Metrics   |  |DPR     |  |Full   |
-    |Sync      |  |Import    |  |Update  |  |Sync   |
-    +----------+  +----------+  +--------+  +-------+
-            |            |             |
-            v            v             v
-    +----------+  +----------+  +--------+
-    |knowledge_|  |metrics_  |  |dpr_    |
-    |articles  |  |snapshots |  |reports |
-    +----------+  +----------+  +--------+
-            |            |             |
-            +------------+-------------+
-                         |
-                         v
-                +------------------+
-                | Log Results      |
-                | Records/Errors   |
-                +------------------+
-                         |
-                         v
-                +------------------+
-                | Dashboard Update |
-                | Notification     |
-                +------------------+
-```
-
----
-
-## Implementation Steps
-
-### Phase 1: Create Automated Reports Flowchart
-- Position at x=0, y=0 on the Miro board
-- Use color scheme: Blue for triggers, Yellow for processes, Green for outputs
-- Include clusters for "Data Sources", "Processing", and "Delivery"
-
-### Phase 2: Create Ticket Routing Flowchart  
-- Position at x=2000, y=0 (offset to avoid overlap)
-- Use color scheme: Orange for decisions, Blue for roles, Green for actions
-- Include clusters for "Ticket Types", "Role Mapping", and "Assignment"
-
-### Phase 3: Create Data Sync Flowchart
-- Position at x=4000, y=0 
-- Use color scheme: Purple for sources, Yellow for sync types, Green for database tables
-- Include clusters for "Sources", "Sync Operations", and "Output"
-
-### Phase 4: Create Documentation Doc
-- Add a summary document on the board explaining:
-  - Edge function endpoints
-  - Webhook URLs for n8n integration
-  - Expected payloads and responses
+| File | Action | Description |
+|------|--------|-------------|
+| `supabase/functions/seed-test-data/index.ts` | Create | Edge function to create test users |
+| `src/components/coaching/MiroBoardViewer.tsx` | Modify | Add workflow documents display |
 
 ---
 
 ## Technical Details
 
-### Edge Function Endpoints (Already Deployed)
+### Edge Function Security
+- Uses service role key (admin operations)
+- Protected by authorization check (admin only)
+- Follows existing `_shared/auth.ts` patterns
 
-| Function | Purpose | Trigger |
-|----------|---------|---------|
-| `n8n-report-generation` | Generate DPR, weekly, quality, coaching reports | Webhook |
-| `n8n-ticket-routing` | Smart workload-based ticket assignment | Webhook |
-| `n8n-data-sync` | Sync Notion/Excel data to database | Webhook |
-
-### n8n Webhook URLs
-
-```text
-Reports:  https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-report-generation
-Tickets:  https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-ticket-routing
-Data:     https://pqbnkujddktdwjcszpep.supabase.co/functions/v1/n8n-data-sync
-```
-
-### Report Types Supported
-- `daily_dpr` - Agent performance metrics
-- `weekly_summary` - Metrics and coaching overview
-- `quality_audit` - Call audit scores and status
-- `coaching_progress` - Session counts and minutes
-
-### Ticket Types and Role Mapping
-- `escalation` → Team Leader
-- `agent_request` → Senior Agent  
-- `customer_request` → Agent
-- `department_consultation` → Quality
-
-### Sync Types Supported
-- `notion_kb` - Knowledge base articles
-- `metrics_import` - Excel/external metrics
-- `dpr_update` - DPR report data
-- `full_sync` - Comprehensive sync
+### MiroBoardViewer Updates
+- Pre-configured documents with widget IDs from the Miro board
+- Direct deep links: `https://miro.com/app/board/uXjVGHKq4pk=/?moveToWidget={widgetId}`
+- Collapsible sections for Overview vs Detailed workflows
 
 ---
 
-## Files Affected
-
-| Action | Location | Purpose |
-|--------|----------|---------|
-| Create | Miro Board `uXjVGHKq4pk=` | 3 flowchart diagrams |
-| Create | Miro Board | Documentation doc |
-
----
-
-## Expected Outcome
-
-After implementation, you will have:
-1. Three professional flowchart diagrams visualizing the automation workflows
-2. A documentation document with technical details
-3. All diagrams accessible via the Coaching Hub's Miro Board Viewer
-4. Clear visual reference for team training and onboarding
-
+## Testing Plan
+After implementation:
+1. Call seed-test-data function to create test agents
+2. Re-test n8n-ticket-routing webhook → should return successful assignment
+3. Verify MiroBoardViewer shows all 4 documents
+4. Test "Open in Miro" links navigate to correct documents
