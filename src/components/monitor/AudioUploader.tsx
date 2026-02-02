@@ -27,6 +27,19 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
     setIsDragging(false);
   }, []);
 
+  const getSignedUrl = async (fileName: string): Promise<string | null> => {
+    const { data, error } = await supabase.storage
+      .from('audit-uploads')
+      .createSignedUrl(fileName, 3600); // 1 hour expiry
+
+    if (error) {
+      console.error('Error creating signed URL:', error);
+      return null;
+    }
+
+    return data.signedUrl;
+  };
+
   const uploadFile = async (file: File) => {
     const allowedTypes = ['audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm', 'audio/x-m4a'];
     if (!allowedTypes.includes(file.type)) {
@@ -59,12 +72,15 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
       if (uploadError) throw uploadError;
 
-      const { data: { publicUrl } } = supabase.storage
-        .from('audit-uploads')
-        .getPublicUrl(fileName);
+      // Use signed URL instead of public URL for secure access
+      const signedUrl = await getSignedUrl(fileName);
+      
+      if (!signedUrl) {
+        throw new Error('Failed to generate secure URL');
+      }
 
-      setUploadedFile({ name: file.name, url: publicUrl });
-      onAudioUploaded(publicUrl, file.name);
+      setUploadedFile({ name: file.name, url: signedUrl });
+      onAudioUploaded(signedUrl, file.name);
       
       toast({
         title: 'Audio uploaded',

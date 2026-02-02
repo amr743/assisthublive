@@ -15,8 +15,6 @@ import {
   Settings, 
   Database,
   LogOut,
-  Mail,
-  Video,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -59,30 +57,22 @@ const roleLabels: Record<AppRole, string> = {
   quality: 'Quality'
 };
 
-// Define tab access permissions based on role - UPDATED per plan
+// Define tab access permissions based on role
 const tabPermissions: Record<string, AppRole[]> = {
   'start-live-call': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  // UPDATED: Remove 'agent' from monitor - basic agents should NOT see Monitor
   'monitor': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
   'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  // UPDATED: Available to ALL roles
   'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'coaching-hub': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'tickets': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
-  // UPDATED: Remove senior_agent and coach - management only
   'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
   'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'role-overview': ['admin', 'business_line_manager', 'operation_manager'],
-  // Available to all with dynamic naming
   'planner': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'system-settings': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  // UPDATED: Add realtime_analyst
   'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team', 'realtime_analyst'],
-  // NEW: Microsoft integrations - available to ALL roles
-  'outlook-integration': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'teams-integration': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
 };
 
 interface NavItem {
@@ -116,12 +106,6 @@ const toolsNavItems: NavItem[] = [
   { title: '51Talk Assist', url: '/51talk-assist', icon: Bot, slug: '51talk-assist' },
 ];
 
-// NEW: Communication nav items
-const communicationNavItems: NavItem[] = [
-  { title: 'Team Email', url: '/outlook-integration', icon: Mail, slug: 'outlook-integration' },
-  { title: 'Team Chat', url: '/teams-integration', icon: Video, slug: 'teams-integration' },
-];
-
 const managementNavItems: NavItem[] = [
   { title: 'Role Overview', url: '/role-overview', icon: Users, slug: 'role-overview' },
   { 
@@ -129,7 +113,6 @@ const managementNavItems: NavItem[] = [
     url: '/planner', 
     icon: Calendar, 
     slug: 'planner',
-    // UPDATED: Dynamic title for agents/trainees
     dynamicTitle: (role) => ['agent', 'trainee'].includes(role) ? 'My Daily Workflow' : 'Planner'
   },
   { title: 'System Settings', url: '/system-settings', icon: Settings, slug: 'system-settings' },
@@ -149,7 +132,6 @@ export function AppSidebar() {
 
   const filteredMainNav = mainNavItems.filter(item => hasAccess(item.slug));
   const filteredToolsNav = toolsNavItems.filter(item => hasAccess(item.slug));
-  const filteredCommunicationNav = communicationNavItems.filter(item => hasAccess(item.slug));
   const filteredManagementNav = managementNavItems.filter(item => hasAccess(item.slug));
 
   const handleSignOut = async () => {
@@ -220,17 +202,6 @@ export function AppSidebar() {
             </SidebarGroupLabel>
             <SidebarGroupContent>
               {renderNavItems(filteredToolsNav)}
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-
-        {filteredCommunicationNav.length > 0 && (
-          <SidebarGroup>
-            <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-semibold uppercase tracking-wider px-3">
-              Communication
-            </SidebarGroupLabel>
-            <SidebarGroupContent>
-              {renderNavItems(filteredCommunicationNav)}
             </SidebarGroupContent>
           </SidebarGroup>
         )}

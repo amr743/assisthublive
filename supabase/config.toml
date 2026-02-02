@@ -57,8 +57,5 @@ verify_jwt = false
 [functions.n8n-report-generation]
 verify_jwt = false
 
-[functions.microsoft-graph-proxy]
-verify_jwt = false
-
 [functions.seed-test-data]
 verify_jwt = false
