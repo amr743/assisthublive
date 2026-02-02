@@ -45,7 +45,6 @@ export function MainLayout({
 }: MainLayoutProps) {
   const {
     role,
-    setDevRole,
     profile
   } = useAuth();
   return <SidebarProvider>
