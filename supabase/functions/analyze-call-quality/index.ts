@@ -328,6 +328,73 @@ The referral must be a SERVICE, not a sales pitch. Follow the "Needs-Based Refer
   "coaching_recommendations": [{"priority": "high|medium|low", "topic": "", "recommendation": ""}]
 }`;
 
+const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+
+async function callAIWithFallback(messages: any[], options: { response_format?: any } = {}) {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  const OPENAI_API_KEY = Deno.env.get("assisthub");
+
+  // Try Lovable AI first
+  if (LOVABLE_API_KEY) {
+    try {
+      const response = await fetch(LOVABLE_GATEWAY, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "google/gemini-2.5-flash",
+          messages,
+          response_format: options.response_format,
+        }),
+      });
+
+      if (response.ok) {
+        return { data: await response.json(), usedFallback: false };
+      }
+
+      if (response.status !== 429 && response.status !== 402) {
+        const errorText = await response.text();
+        throw new Error(`Lovable AI error: ${response.status} - ${errorText}`);
+      }
+
+      console.log(`Lovable AI rate limited (${response.status}), trying OpenAI fallback...`);
+    } catch (error) {
+      if (!OPENAI_API_KEY) throw error;
+      console.error("Lovable AI error, trying fallback:", error);
+    }
+  }
+
+  // Fallback to OpenAI
+  if (!OPENAI_API_KEY) {
+    throw new Error("AI service unavailable - no API keys configured");
+  }
+
+  console.log("Using OpenAI fallback with assisthub key");
+  
+  const response = await fetch(OPENAI_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4o",
+      messages,
+      response_format: options.response_format,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`OpenAI error: ${response.status} - ${errorText}`);
+  }
+
+  return { data: await response.json(), usedFallback: true };
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -341,11 +408,6 @@ serve(async (req) => {
         JSON.stringify({ error: 'Transcript is required' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
-    }
-
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
     }
 
     let userPrompt = `Analyze this 51Talk Adult LOB ${call_type || 'customer service'} call transcript using the v2.2 Calibrated SOP Rules & Scoring Logic framework.
@@ -366,41 +428,19 @@ ${remark_text}`;
 
 Provide your comprehensive analysis in the specified JSON format.`;
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        messages: [
-          { role: "system", content: QUALITY_ANALYST_PROMPT },
-          { role: "user", content: userPrompt }
-        ],
-        response_format: { type: "json_object" }
-      }),
+    const messages = [
+      { role: "system", content: QUALITY_ANALYST_PROMPT },
+      { role: "user", content: userPrompt }
+    ];
+
+    const { data, usedFallback } = await callAIWithFallback(messages, { 
+      response_format: { type: "json_object" } 
     });
 
-    if (!response.ok) {
-      if (response.status === 429) {
-        return new Response(
-          JSON.stringify({ error: "Rate limits exceeded, please try again later." }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: "Payment required, please add funds." }),
-          { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      const errorText = await response.text();
-      console.error("AI gateway error:", response.status, errorText);
-      throw new Error(`AI gateway error: ${response.status}`);
+    if (usedFallback) {
+      console.log("Response served via OpenAI fallback");
     }
 
-    const data = await response.json();
     const analysisContent = data.choices?.[0]?.message?.content;
     
     let analysis;
@@ -408,7 +448,6 @@ Provide your comprehensive analysis in the specified JSON format.`;
       analysis = JSON.parse(analysisContent);
     } catch {
       console.error("Failed to parse AI response:", analysisContent);
-      // Try to extract JSON from the response
       const jsonMatch = analysisContent?.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         analysis = JSON.parse(jsonMatch[0]);
@@ -420,7 +459,7 @@ Provide your comprehensive analysis in the specified JSON format.`;
     console.log("Call analysis completed successfully with v2.2 framework");
     
     return new Response(
-      JSON.stringify({ analysis }),
+      JSON.stringify({ analysis, usedFallback }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 

@@ -14,6 +14,72 @@ const EDUCATIONAL_DOMAINS = [
   'britishcouncil.org',
 ];
 
+const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+
+async function callAIWithFallback(messages: any[], options: { temperature?: number; max_tokens?: number } = {}) {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  const OPENAI_API_KEY = Deno.env.get("assisthub");
+
+  // Try Lovable AI first
+  if (LOVABLE_API_KEY) {
+    try {
+      const response = await fetch(LOVABLE_GATEWAY, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "google/gemini-2.5-flash",
+          messages,
+          stream: false,
+        }),
+      });
+
+      if (response.ok) {
+        return { data: await response.json(), usedFallback: false };
+      }
+
+      if (response.status !== 429 && response.status !== 402) {
+        const errorText = await response.text();
+        throw new Error(`Lovable AI error: ${response.status} - ${errorText}`);
+      }
+
+      console.log(`Lovable AI rate limited (${response.status}), trying OpenAI fallback...`);
+    } catch (error) {
+      if (!OPENAI_API_KEY) throw error;
+      console.error("Lovable AI error, trying fallback:", error);
+    }
+  }
+
+  // Fallback to OpenAI
+  if (!OPENAI_API_KEY) {
+    throw new Error("AI service unavailable - no API keys configured");
+  }
+
+  console.log("Using OpenAI fallback with assisthub key");
+  
+  const response = await fetch(OPENAI_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      messages,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`OpenAI error: ${response.status} - ${errorText}`);
+  }
+
+  return { data: await response.json(), usedFallback: true };
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -30,11 +96,6 @@ serve(async (req) => {
     }
 
     const FIRECRAWL_API_KEY = Deno.env.get('FIRECRAWL_API_KEY');
-    const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
-
-    if (!LOVABLE_API_KEY) {
-      throw new Error('LOVABLE_API_KEY is not configured');
-    }
 
     let scrapedContent = '';
     let realSources: { title: string; url: string; excerpt?: string }[] = [];
@@ -109,29 +170,17 @@ When answering queries:
 
 Keep responses concise but comprehensive.`;
 
-    const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${LOVABLE_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: `Research and provide information about: ${query}` }
-        ],
-        stream: false,
-      }),
-    });
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `Research and provide information about: ${query}` }
+    ];
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error('AI Gateway error:', response.status, errorText);
-      throw new Error('Failed to get AI response');
+    const { data: aiResponse, usedFallback } = await callAIWithFallback(messages);
+
+    if (usedFallback) {
+      console.log("Response served via OpenAI fallback");
     }
 
-    const aiResponse = await response.json();
     const content = aiResponse.choices?.[0]?.message?.content || 'No results found';
 
     // Use real sources if available, otherwise use default educational sources
@@ -147,6 +196,7 @@ Keep responses concise but comprehensive.`;
         result: content,
         sources,
         usedRealSearch: realSources.length > 0,
+        usedFallback,
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
