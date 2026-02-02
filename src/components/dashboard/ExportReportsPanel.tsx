@@ -1,0 +1,306 @@
+import { useState } from 'react';
+import { FileSpreadsheet, Presentation, Download, Loader2, ChevronDown, FileText, Target, Users, ClipboardCheck } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
+
+interface ExportReportsPanelProps {
+  className?: string;
+}
+
+type ReportType = 'class_consumption' | 'referrals' | 'sop' | 'dpr' | 'quality';
+type AnalysisType = 'swot' | 'tows' | 'pdca' | 'dmaic' | 'root_cause';
+
+export function ExportReportsPanel({ className }: ExportReportsPanelProps) {
+  const { user, role } = useAuth();
+  const [isExporting, setIsExporting] = useState(false);
+  const [isPPTDialogOpen, setIsPPTDialogOpen] = useState(false);
+  const [selectedAnalysis, setSelectedAnalysis] = useState<AnalysisType>('swot');
+  const [selectedPeriod, setSelectedPeriod] = useState<string>('month');
+
+  // Only show for TL+ roles
+  const canExport = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality', 'trainer'].includes(role);
+
+  if (!canExport) return null;
+
+  const handleExcelExport = async (reportType: ReportType) => {
+    setIsExporting(true);
+    try {
+      // For now, generate CSV directly from client
+      // In production, this would call an edge function
+      
+      let data: any[] = [];
+      let filename = '';
+      let headers: string[] = [];
+
+      switch (reportType) {
+        case 'class_consumption':
+          filename = 'Class_Consumption_Report';
+          headers = ['Agent', 'Team', 'Total Leads', 'Class 1+%', 'Class 8+%', 'Class 12+%'];
+          const { data: classData } = await supabase.from('agent_metrics').select('*');
+          data = classData?.map(m => ({
+            agent: m.user_id,
+            team: '-',
+            total_leads: m.total_leads,
+            class_1_plus: m.class_1_plus_pct,
+            class_8_plus: m.class_8_plus_pct,
+            class_12_plus: m.class_12_plus_pct,
+          })) || [];
+          break;
+
+        case 'referrals':
+          filename = 'Referrals_Report';
+          headers = ['Agent', 'Team', 'Leads Target', 'Leads Achieved', 'Paid Target', 'Paid Achieved', 'Gap'];
+          const { data: refData } = await supabase.from('agent_metrics').select('*');
+          data = refData?.map(m => ({
+            agent: m.user_id,
+            team: '-',
+            leads_target: m.referral_leads_target,
+            leads_achieved: m.referral_leads_achieved,
+            paid_target: m.referral_paid_target,
+            paid_achieved: m.referral_paid_achieved,
+            gap: (m.referral_leads_target || 0) - (m.referral_leads_achieved || 0),
+          })) || [];
+          break;
+
+        case 'sop':
+          filename = 'SOP_Report';
+          headers = ['Agent', 'Team', 'First Call Total', 'First Call %', 'Absence Total', 'Absence %', 'CI Total', 'CI %', 'SOP Total', 'Avg %'];
+          const { data: sopData } = await supabase.from('agent_metrics').select('*');
+          data = sopData?.map(m => ({
+            agent: m.user_id,
+            team: '-',
+            fc_total: m.sop_first_call_total,
+            fc_pct: m.sop_first_call_ontime_pct,
+            abs_total: m.sop_absence_total,
+            abs_pct: m.sop_absence_ontime_pct,
+            ci_total: m.sop_class_interruption_total,
+            ci_pct: m.sop_class_interruption_ontime_pct,
+            sop_total: m.sop_total,
+            avg_pct: m.sop_avg_ontime_pct,
+          })) || [];
+          break;
+
+        case 'dpr':
+          filename = 'DPR_Full_Report';
+          headers = ['Agent', 'Team', 'Class 12+%', 'Referrals', 'Ref Target', 'SOP FC%', 'SOP Abs%', 'SOP CI%', 'SOP Total', 'Quality'];
+          const { data: dprData } = await supabase.from('agent_metrics').select('*');
+          data = dprData?.map(m => ({
+            agent: m.user_id,
+            team: '-',
+            class_12: m.class_12_plus_pct,
+            referrals: m.referral_leads_achieved,
+            ref_target: m.referral_leads_target,
+            sop_fc: m.sop_first_call_ontime_pct,
+            sop_abs: m.sop_absence_ontime_pct,
+            sop_ci: m.sop_class_interruption_ontime_pct,
+            sop_total: m.sop_avg_ontime_pct,
+            quality: m.quality_score_avg,
+          })) || [];
+          break;
+
+        default:
+          throw new Error('Unknown report type');
+      }
+
+      // Generate CSV
+      const csvRows = [
+        headers.join(','),
+        ...data.map(row => Object.values(row).join(','))
+      ];
+      const csvContent = csvRows.join('\n');
+      
+      // Download
+      const blob = new Blob([csvContent], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${filename}_${new Date().toISOString().split('T')[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      toast.success(`${filename} exported successfully`);
+    } catch (error) {
+      console.error('Export error:', error);
+      toast.error('Failed to export report');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handlePowerPointGenerate = async () => {
+    setIsExporting(true);
+    try {
+      // This would call an AI edge function to generate the presentation
+      // For now, show a placeholder message
+      toast.info('PowerPoint generation will be processed. You will be notified when ready.');
+      
+      // Store the request in AI generated reports table
+      const { error } = await supabase.from('ai_generated_reports').insert({
+        report_type: 'powerpoint',
+        report_title: `Monthly Review - ${selectedAnalysis.toUpperCase()} Analysis`,
+        generated_by: user?.id,
+        analysis_type: selectedAnalysis,
+        status: 'pending',
+        content_json: {
+          analysis_type: selectedAnalysis,
+          period: selectedPeriod,
+          requested_at: new Date().toISOString(),
+        }
+      });
+
+      if (error) throw error;
+
+      toast.success('PowerPoint generation request submitted');
+      setIsPPTDialogOpen(false);
+    } catch (error) {
+      console.error('PowerPoint generation error:', error);
+      toast.error('Failed to request PowerPoint generation');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const analysisOptions = [
+    { value: 'swot', label: 'SWOT Analysis', description: 'Strengths, Weaknesses, Opportunities, Threats' },
+    { value: 'tows', label: 'TOWS Matrix', description: 'Strategic options based on SWOT' },
+    { value: 'pdca', label: 'PDCA Cycle', description: 'Plan-Do-Check-Act improvement cycle' },
+    { value: 'dmaic', label: 'DMAIC', description: 'Define-Measure-Analyze-Improve-Control' },
+    { value: 'root_cause', label: 'Root Cause Analysis', description: 'Identify underlying issues' },
+  ];
+
+  return (
+    <Card className={className}>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Download className="h-5 w-5" />
+          Export Reports
+        </CardTitle>
+        <CardDescription>Generate Excel reports or AI-powered PowerPoint presentations</CardDescription>
+      </CardHeader>
+      <CardContent className="flex gap-3">
+        {/* Excel Export Dropdown */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" disabled={isExporting}>
+              {isExporting ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="mr-2 h-4 w-4" />
+              )}
+              Export Excel
+              <ChevronDown className="ml-2 h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuItem onClick={() => handleExcelExport('class_consumption')}>
+              <Target className="mr-2 h-4 w-4" />
+              Class Consumption
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => handleExcelExport('referrals')}>
+              <Users className="mr-2 h-4 w-4" />
+              Referrals Report
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => handleExcelExport('sop')}>
+              <ClipboardCheck className="mr-2 h-4 w-4" />
+              SOP Report
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => handleExcelExport('dpr')}>
+              <FileText className="mr-2 h-4 w-4" />
+              Full DPR Report
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* PowerPoint Generation */}
+        <Button 
+          variant="default" 
+          onClick={() => setIsPPTDialogOpen(true)}
+          disabled={isExporting}
+        >
+          <Presentation className="mr-2 h-4 w-4" />
+          Generate Review
+        </Button>
+
+        {/* PowerPoint Configuration Dialog */}
+        <Dialog open={isPPTDialogOpen} onOpenChange={setIsPPTDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Generate Performance Review</DialogTitle>
+              <DialogDescription>
+                AI will analyze your team data using Lean Six Sigma methodologies and generate a comprehensive presentation
+              </DialogDescription>
+            </DialogHeader>
+            
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Analysis Method</Label>
+                <Select value={selectedAnalysis} onValueChange={(v) => setSelectedAnalysis(v as AnalysisType)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {analysisOptions.map(opt => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        <div>
+                          <div className="font-medium">{opt.label}</div>
+                          <div className="text-xs text-muted-foreground">{opt.description}</div>
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Report Period</Label>
+                <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="week">Last Week</SelectItem>
+                    <SelectItem value="month">This Month</SelectItem>
+                    <SelectItem value="quarter">This Quarter</SelectItem>
+                    <SelectItem value="year">Year to Date</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="p-3 rounded-lg bg-muted/50 text-sm">
+                <p className="font-medium mb-1">What you'll get:</p>
+                <ul className="text-muted-foreground text-xs space-y-1">
+                  <li>• Executive summary with key metrics</li>
+                  <li>• {analysisOptions.find(o => o.value === selectedAnalysis)?.label} breakdown</li>
+                  <li>• Performance trends and insights</li>
+                  <li>• Action plan for next period</li>
+                </ul>
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsPPTDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handlePowerPointGenerate} disabled={isExporting}>
+                {isExporting ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Presentation className="mr-2 h-4 w-4" />
+                )}
+                Generate Presentation
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </CardContent>
+    </Card>
+  );
+}

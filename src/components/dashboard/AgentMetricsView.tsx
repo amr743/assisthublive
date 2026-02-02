@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
-import { BookOpen, Users, Award, ClipboardCheck, TrendingUp, TrendingDown, Target } from 'lucide-react';
+import { BookOpen, Users, Award, ClipboardCheck, TrendingUp, TrendingDown, Target, Ticket } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { SOPBreakdownCard, calculateSOPTotalScore } from './SOPBreakdownCard';
+import { DPRReportTable } from './DPRReportTable';
+import { cn } from '@/lib/utils';
 
 interface MetricCardProps {
   title: string;
@@ -13,11 +16,12 @@ interface MetricCardProps {
   trend?: 'up' | 'down' | 'neutral';
   progress?: number;
   subtitle?: string;
+  className?: string;
 }
 
-function MetricCard({ title, value, target, icon, trend, progress, subtitle }: MetricCardProps) {
+function MetricCard({ title, value, target, icon, trend, progress, subtitle, className }: MetricCardProps) {
   return (
-    <Card>
+    <Card className={className}>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium">{title}</CardTitle>
         <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
@@ -46,6 +50,11 @@ interface SOPMetric {
   onTimePct: number;
 }
 
+interface TicketCount {
+  openCoaching: number;
+  myRequests: number;
+}
+
 export function AgentMetricsView() {
   const { user } = useAuth();
   const [metrics, setMetrics] = useState<{
@@ -56,13 +65,14 @@ export function AgentMetricsView() {
     sops: SOPMetric[];
     totalSOP: number;
     avgSOPOntime: number;
+    sopTotalScore: number;
   } | null>(null);
-  const [tickets, setTickets] = useState<any[]>([]);
+  const [ticketCounts, setTicketCounts] = useState<TicketCount>({ openCoaching: 0, myRequests: 0 });
 
   useEffect(() => {
     if (user) {
       fetchMetrics();
-      fetchTickets();
+      fetchTicketCounts();
     }
   }, [user]);
 
@@ -90,6 +100,13 @@ export function AgentMetricsView() {
       : 0;
 
     if (metricsData) {
+      const firstCallPct = Number(metricsData.sop_first_call_ontime_pct) || 0;
+      const absencePct = Number(metricsData.sop_absence_ontime_pct) || 0;
+      const ciPct = Number(metricsData.sop_class_interruption_ontime_pct) || 0;
+      
+      // Calculate SOP Total Score using the formula
+      const sopTotalScore = calculateSOPTotalScore(firstCallPct, absencePct, ciPct);
+
       setMetrics({
         classConsumption: {
           totalLeads: metricsData.total_leads || 0,
@@ -105,12 +122,13 @@ export function AgentMetricsView() {
         qualityScore: avgQuality,
         totalAudits: audits?.length || 0,
         sops: [
-          { name: 'First Call', total: metricsData.sop_first_call_total || 0, onTimePct: Number(metricsData.sop_first_call_ontime_pct) || 0 },
-          { name: 'Absence Warning', total: metricsData.sop_absence_total || 0, onTimePct: Number(metricsData.sop_absence_ontime_pct) || 0 },
-          { name: 'Class Interruption', total: metricsData.sop_class_interruption_total || 0, onTimePct: Number(metricsData.sop_class_interruption_ontime_pct) || 0 },
+          { name: 'First Call', total: metricsData.sop_first_call_total || 0, onTimePct: firstCallPct },
+          { name: 'Absence Warning', total: metricsData.sop_absence_total || 0, onTimePct: absencePct },
+          { name: 'Class Interruption', total: metricsData.sop_class_interruption_total || 0, onTimePct: ciPct },
         ],
         totalSOP: metricsData.sop_total || 0,
         avgSOPOntime: Number(metricsData.sop_avg_ontime_pct) || 0,
+        sopTotalScore,
       });
     } else {
       // Default empty metrics
@@ -126,19 +144,32 @@ export function AgentMetricsView() {
         ],
         totalSOP: 0,
         avgSOPOntime: 0,
+        sopTotalScore: 0,
       });
     }
   };
 
-  const fetchTickets = async () => {
+  const fetchTicketCounts = async () => {
     if (!user) return;
-    const { data } = await supabase
+    
+    // Fetch coaching tickets assigned to user
+    const { data: coachingTickets } = await supabase
+      .from('coaching_tickets')
+      .select('id, status')
+      .eq('agent_id', user.id)
+      .neq('status', 'completed');
+
+    // Fetch my submitted tickets
+    const { data: myTickets } = await supabase
       .from('tickets')
-      .select('*')
+      .select('id, status')
       .eq('submitted_by', user.id)
-      .order('created_at', { ascending: false })
-      .limit(10);
-    setTickets(data || []);
+      .in('status', ['open', 'in_progress']);
+
+    setTicketCounts({
+      openCoaching: coachingTickets?.length || 0,
+      myRequests: myTickets?.length || 0,
+    });
   };
 
   if (!metrics) return <div className="text-muted-foreground">Loading metrics...</div>;
@@ -147,12 +178,18 @@ export function AgentMetricsView() {
     ? (metrics.referrals.leadsAchieved / metrics.referrals.leadsTarget) * 100 
     : 0;
 
+  const getScoreColor = (score: number, target: number = 80) => {
+    if (score >= target) return 'text-emerald-500';
+    if (score >= target * 0.85) return 'text-amber-500';
+    return 'text-destructive';
+  };
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-semibold mb-4">My Performance</h2>
         
-        {/* Main KPIs */}
+        {/* Main KPIs - 4 cards */}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <MetricCard
             title="Class Consumption"
@@ -169,6 +206,25 @@ export function AgentMetricsView() {
             progress={referralProgress}
             subtitle={`${metrics.referrals.paidAchieved}/${metrics.referrals.paidTarget} paid conversions`}
           />
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">SOP Total Score</CardTitle>
+              <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                <ClipboardCheck className="h-4 w-4" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-baseline gap-2">
+                <div className={cn("text-2xl font-bold", getScoreColor(metrics.sopTotalScore, 85))}>
+                  {metrics.sopTotalScore}%
+                </div>
+                {metrics.sopTotalScore >= 85 && <TrendingUp className="h-4 w-4 text-emerald-500" />}
+                {metrics.sopTotalScore < 75 && <TrendingDown className="h-4 w-4 text-destructive" />}
+              </div>
+              <Progress value={metrics.sopTotalScore} className="h-2 mt-2" />
+              <p className="text-xs text-muted-foreground mt-1">{metrics.totalSOP} total SOPs processed</p>
+            </CardContent>
+          </Card>
           <MetricCard
             title="Quality Score"
             value={`${metrics.qualityScore}%`}
@@ -176,74 +232,54 @@ export function AgentMetricsView() {
             trend={metrics.qualityScore >= 80 ? 'up' : metrics.qualityScore < 70 ? 'down' : 'neutral'}
             subtitle={`Based on ${metrics.totalAudits} audited calls`}
           />
-          <MetricCard
-            title="Total SOP Score"
-            value={`${metrics.avgSOPOntime}%`}
-            icon={<ClipboardCheck className="h-4 w-4" />}
-            subtitle={`${metrics.totalSOP} total SOPs processed`}
-            progress={metrics.avgSOPOntime}
-          />
         </div>
       </div>
 
       {/* SOP Breakdown */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Target className="h-5 w-5" />
-            SOP Performance Breakdown
-          </CardTitle>
-          <CardDescription>First Call, Absence Warning, and Class Interruption SOPs</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-4 md:grid-cols-3">
-            {metrics.sops.map((sop) => (
-              <div key={sop.name} className="p-4 rounded-lg border bg-card">
-                <div className="flex justify-between items-start mb-2">
-                  <span className="text-sm font-medium">{sop.name}</span>
-                  <span className={`text-lg font-bold ${sop.onTimePct >= 90 ? 'text-emerald-500' : sop.onTimePct < 80 ? 'text-destructive' : 'text-amber-500'}`}>
-                    {sop.onTimePct}%
-                  </span>
-                </div>
-                <Progress value={sop.onTimePct} className="h-2" />
-                <p className="text-xs text-muted-foreground mt-1">{sop.total} total • On-time rate</p>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <SOPBreakdownCard 
+        sops={metrics.sops}
+        sopTotalScore={metrics.sopTotalScore}
+        avgOnTimePct={metrics.avgSOPOntime}
+        totalSOPs={metrics.totalSOP}
+      />
 
-      {/* Recent Tickets */}
-      <Card>
-        <CardHeader>
-          <CardTitle>My Submitted Tickets</CardTitle>
-          <CardDescription>Escalations, requests, and customer tickets</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {tickets.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No tickets submitted yet.</p>
-          ) : (
-            <div className="space-y-2">
-              {tickets.map((ticket) => (
-                <div key={ticket.id} className="flex items-center justify-between p-3 rounded-lg border">
-                  <div>
-                    <p className="font-medium text-sm">{ticket.subject}</p>
-                    <p className="text-xs text-muted-foreground">{ticket.ticket_type} • {new Date(ticket.created_at).toLocaleDateString()}</p>
-                  </div>
-                  <span className={`px-2 py-1 rounded text-xs font-medium ${
-                    ticket.status === 'open' ? 'bg-blue-100 text-blue-700' :
-                    ticket.status === 'in_progress' ? 'bg-amber-100 text-amber-700' :
-                    ticket.status === 'resolved' ? 'bg-emerald-100 text-emerald-700' :
-                    'bg-muted text-muted-foreground'
-                  }`}>
-                    {ticket.status}
-                  </span>
-                </div>
-              ))}
+      {/* Ticket Counts */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Open Coaching Tickets</CardTitle>
+            <div className="h-8 w-8 rounded-lg bg-amber-100 dark:bg-amber-950 flex items-center justify-center text-amber-600">
+              <Target className="h-4 w-4" />
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{ticketCounts.openCoaching}</div>
+            <p className="text-xs text-muted-foreground">Pending coaching sessions</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">My Request Tickets</CardTitle>
+            <div className="h-8 w-8 rounded-lg bg-blue-100 dark:bg-blue-950 flex items-center justify-center text-blue-600">
+              <Ticket className="h-4 w-4" />
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{ticketCounts.myRequests}</div>
+            <p className="text-xs text-muted-foreground">Open escalations & requests</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* DPR Report for Agent - their own data */}
+      {user && (
+        <DPRReportTable 
+          title="My Daily Performance Review"
+          description="Your personal performance metrics"
+          showExport={false}
+          agentIds={[user.id]}
+        />
+      )}
     </div>
   );
 }

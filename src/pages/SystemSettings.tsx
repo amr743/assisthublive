@@ -1,10 +1,11 @@
-import { Settings, Bell, Shield, Palette, Globe, Database } from 'lucide-react';
+import { Settings, Bell, Shield, Palette, Globe, Database, Wrench } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
 import { WorkflowPanel } from '@/components/settings/WorkflowPanel';
+import { TroubleshootingPanel } from '@/components/settings/TroubleshootingPanel';
 
 export default function SystemSettings() {
   const { role } = useAuth();
@@ -113,6 +114,9 @@ export default function SystemSettings() {
 
       {/* n8n Workflow Automations */}
       <WorkflowPanel />
+
+      {/* AI Troubleshooting Panel - Available to all users */}
+      <TroubleshootingPanel />
 
       {/* Data Management - Only visible to Admin, BLM, RTA, Reporting Team */}
       {canAccessDataManagement && (
