@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { MicrosoftAuthProvider } from "@/contexts/MicrosoftAuthContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { LanguageProvider } from "@/components/layout/LanguageToggle";
@@ -36,106 +37,108 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <AuthProvider>
-        <LanguageProvider>
-          <Toaster />
-          <Sonner />
-        <BrowserRouter>
-          <Routes>
-            <Route path="/" element={
-              <ProtectedRoute>
-                <MainLayout><Dashboard /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/start-live-call" element={
-              <ProtectedRoute>
-                <MainLayout><StartLiveCall /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/customer/:id" element={
-              <ProtectedRoute>
-                <MainLayout><CustomerProfile /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/monitor" element={
-              <ProtectedRoute>
-                <MainLayout><Monitor /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/metrics-dashboard" element={
-              <ProtectedRoute>
-                <MainLayout><MetricsDashboard /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/web-rater" element={
-              <ProtectedRoute>
-                <MainLayout><WebRater /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/coaching-hub" element={
-              <ProtectedRoute>
-                <MainLayout><CoachingHub /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/tickets" element={
-              <ProtectedRoute>
-                <MainLayout><Tickets /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/audit-history" element={
-              <ProtectedRoute>
-                <MainLayout><AuditHistory /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/customer-feedback" element={
-              <ProtectedRoute>
-                <MainLayout><CustomerFeedback /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/knowledge-base" element={
-              <ProtectedRoute>
-                <MainLayout><KnowledgeBase /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/51talk-assist" element={
-              <ProtectedRoute>
-                <MainLayout><FiveTalkAssist /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/role-overview" element={
-              <ProtectedRoute>
-                <MainLayout><RoleOverview /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/planner" element={
-              <ProtectedRoute>
-                <MainLayout><Planner /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/system-settings" element={
-              <ProtectedRoute>
-                <MainLayout><SystemSettings /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/sharepoint-database" element={
-              <ProtectedRoute>
-                <MainLayout><SharePointDatabase /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/team-email" element={
-              <ProtectedRoute>
-                <MainLayout><OutlookIntegration /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/team-chat" element={
-              <ProtectedRoute>
-                <MainLayout><TeamsIntegration /></MainLayout>
-              </ProtectedRoute>
-            } />
-            <Route path="/admin-login" element={<AdminLogin />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </BrowserRouter>
-        </LanguageProvider>
+        <MicrosoftAuthProvider>
+          <LanguageProvider>
+            <Toaster />
+            <Sonner />
+            <BrowserRouter>
+              <Routes>
+                <Route path="/" element={
+                  <ProtectedRoute>
+                    <MainLayout><Dashboard /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/start-live-call" element={
+                  <ProtectedRoute>
+                    <MainLayout><StartLiveCall /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/customer/:id" element={
+                  <ProtectedRoute>
+                    <MainLayout><CustomerProfile /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/monitor" element={
+                  <ProtectedRoute>
+                    <MainLayout><Monitor /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/metrics-dashboard" element={
+                  <ProtectedRoute>
+                    <MainLayout><MetricsDashboard /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/web-rater" element={
+                  <ProtectedRoute>
+                    <MainLayout><WebRater /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/coaching-hub" element={
+                  <ProtectedRoute>
+                    <MainLayout><CoachingHub /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/tickets" element={
+                  <ProtectedRoute>
+                    <MainLayout><Tickets /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/audit-history" element={
+                  <ProtectedRoute>
+                    <MainLayout><AuditHistory /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/customer-feedback" element={
+                  <ProtectedRoute>
+                    <MainLayout><CustomerFeedback /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/knowledge-base" element={
+                  <ProtectedRoute>
+                    <MainLayout><KnowledgeBase /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/51talk-assist" element={
+                  <ProtectedRoute>
+                    <MainLayout><FiveTalkAssist /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/role-overview" element={
+                  <ProtectedRoute>
+                    <MainLayout><RoleOverview /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/planner" element={
+                  <ProtectedRoute>
+                    <MainLayout><Planner /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/system-settings" element={
+                  <ProtectedRoute>
+                    <MainLayout><SystemSettings /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/sharepoint-database" element={
+                  <ProtectedRoute>
+                    <MainLayout><SharePointDatabase /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/outlook-integration" element={
+                  <ProtectedRoute>
+                    <MainLayout><OutlookIntegration /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/teams-integration" element={
+                  <ProtectedRoute>
+                    <MainLayout><TeamsIntegration /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/admin-login" element={<AdminLogin />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </BrowserRouter>
+          </LanguageProvider>
+        </MicrosoftAuthProvider>
       </AuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
