@@ -5,8 +5,76 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
+const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+
+async function callAIWithFallback(messages: any[], options: { temperature?: number; max_tokens?: number } = {}) {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  const OPENAI_API_KEY = Deno.env.get("assisthub");
+
+  // Try Lovable AI first
+  if (LOVABLE_API_KEY) {
+    try {
+      const response = await fetch(LOVABLE_GATEWAY, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "google/gemini-3-flash-preview",
+          messages,
+          temperature: options.temperature ?? 0.3,
+          max_tokens: options.max_tokens ?? 500,
+        }),
+      });
+
+      if (response.ok) {
+        return { data: await response.json(), usedFallback: false };
+      }
+
+      if (response.status !== 429 && response.status !== 402) {
+        const errorText = await response.text();
+        throw new Error(`Lovable AI error: ${response.status} - ${errorText}`);
+      }
+
+      console.log(`Lovable AI rate limited (${response.status}), trying OpenAI fallback...`);
+    } catch (error) {
+      if (!OPENAI_API_KEY) throw error;
+      console.error("Lovable AI error, trying fallback:", error);
+    }
+  }
+
+  // Fallback to OpenAI
+  if (!OPENAI_API_KEY) {
+    throw new Error("AI service unavailable - no API keys configured");
+  }
+
+  console.log("Using OpenAI fallback with assisthub key");
+  
+  const response = await fetch(OPENAI_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      messages,
+      temperature: options.temperature ?? 0.3,
+      max_tokens: options.max_tokens ?? 500,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`OpenAI error: ${response.status} - ${errorText}`);
+  }
+
+  return { data: await response.json(), usedFallback: true };
+}
+
 serve(async (req) => {
-  // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -19,11 +87,6 @@ serve(async (req) => {
         JSON.stringify({ error: "No transcription provided" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
-    }
-
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
     }
 
     console.log("Generating remark for call type:", callType);
@@ -59,45 +122,20 @@ ACTION ITEMS:
 
 CUSTOMER STATUS: [Satisfied/Neutral/Needs Attention]`;
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
+    const messages = [
+      { role: "system", content: systemPrompt },
+      { 
+        role: "user", 
+        content: `Generate a CRM remark for the following ${callType || 'service'} call transcription:\n\n${transcription}` 
       },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { 
-            role: "user", 
-            content: `Generate a CRM remark for the following ${callType || 'service'} call transcription:\n\n${transcription}` 
-          },
-        ],
-        temperature: 0.3,
-        max_tokens: 500,
-      }),
-    });
+    ];
 
-    if (!response.ok) {
-      if (response.status === 429) {
-        return new Response(
-          JSON.stringify({ error: "Rate limit exceeded. Please try again in a moment." }),
-          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-      if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: "AI credits exhausted. Please add credits to continue." }),
-          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-      const errorText = await response.text();
-      console.error("AI gateway error:", response.status, errorText);
-      throw new Error(`AI gateway error: ${response.status}`);
+    const { data, usedFallback } = await callAIWithFallback(messages, { temperature: 0.3, max_tokens: 500 });
+    
+    if (usedFallback) {
+      console.log("Response served via OpenAI fallback");
     }
 
-    const data = await response.json();
     const remark = data.choices?.[0]?.message?.content;
 
     if (!remark) {
@@ -107,7 +145,7 @@ CUSTOMER STATUS: [Satisfied/Neutral/Needs Attention]`;
     console.log("Remark generated successfully, length:", remark.length);
 
     return new Response(
-      JSON.stringify({ remark }),
+      JSON.stringify({ remark, usedFallback }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
