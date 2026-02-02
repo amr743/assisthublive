@@ -1,339 +1,231 @@
 
-# Comprehensive Metrics Dashboard & System Enhancement Plan
+# Implementation Plan: Dashboard DPR Integration, AI Reports, and Tickets Enhancement
 
 ## Overview
-This plan covers a major overhaul of the Metrics Dashboard, tickets system, customer database integration, AI-powered exports, and system troubleshooting features.
+This plan covers updating the SmallTeamView with DPR integration, creating AI-powered edge functions for report generation, and enhancing the tickets system with new features.
 
 ---
 
-## Part 1: Data Structure Analysis
+## Part 1: SmallTeamView DPR Integration
 
-### From Excel Files Analyzed:
+### Current State
+The SmallTeamView component displays basic metrics (class consumption, referrals, quality, SOP) but lacks the full DPR report table that management views have.
 
-**Referrals Data Structure:**
-| Column | Description |
-|--------|-------------|
-| Team | Team identifier (e.g., ME-EGLP03) |
-| CM Name | Agent CRM name |
-| Leads Target | Monthly leads target |
-| Paid Target | Paid conversion target |
-| Leads Ach. | Leads achieved |
-| Paid Ach. | Paid conversions achieved |
+### Changes Required
+1. Import and integrate `DPRReportTable` component
+2. Add `SOPBreakdownCard` for detailed SOP metrics per team member
+3. Fetch small team member IDs using `get_small_team_members` database function
+4. Add tabs for "Summary View" and "Detailed DPR"
 
-**SOPs Data Structure:**
-| Column | Description |
-|--------|-------------|
-| Agent Name | CRM name |
-| First call Total/On-Time % | First call SOP metrics |
-| Service warning - absence Total/On-Time % | Absence SOP |
-| Service warning - class interruption Total/On-Time % | Class interruption SOP |
-| Total SOPs | Total SOP count |
-| Average On-Time % | Overall SOP compliance |
+### File Changes
+**Modified: `src/components/dashboard/SmallTeamView.tsx`**
+- Add DPRReportTable integration with agentIds filter for small team members
+- Include SOPBreakdownCard showing aggregated team SOP metrics
+- Add ExportReportsPanel for seniors/coaches to export their team data
 
-**Class Consumption Data Structure:**
-| Column | Description |
-|--------|-------------|
-| CM | Agent CRM name |
-| Total Leads | Total assigned leads |
-| >=12 % | Students with 12+ classes (key metric) |
+---
 
-### SOP Total Calculation Formula (from screenshot):
+## Part 2: AI-Powered Edge Functions
+
+### 2.1 Generate Excel Report Edge Function
+**New File: `supabase/functions/generate-excel-report/index.ts`**
+
+Purpose: Generate formatted Excel reports using AI to structure and analyze data
+
+Key Features:
+- Accepts report type parameter (class_consumption, referrals, sop, dpr, quality)
+- Queries relevant metrics data based on user's hierarchy access
+- Uses Lovable AI to generate analysis summary for each report
+- Returns CSV format with AI-generated insights column
+
+### 2.2 Generate PowerPoint Review Edge Function
+**New File: `supabase/functions/generate-powerpoint-review/index.ts`**
+
+Purpose: Generate AI-powered presentations using Lean Six Sigma methodologies
+
+Key Features:
+- Accepts analysis type (swot, tows, pdca, dmaic, root_cause)
+- Fetches historical metrics data for trend analysis
+- Uses Lovable AI (gemini-3-pro-preview) for deep analysis
+- Generates structured JSON output for presentation slides
+- Updates `ai_generated_reports` table with generated content
+
+AI Prompt Structure:
 ```text
-SOP Total Score = (First Call Score x 50%) + (2-Warning SOP Score x 50%)
+You are a Lean Six Sigma analyst creating a performance review presentation.
 
-Where each component uses:
-- If B < 85%: Score = B x 0.6
-- If 85% <= B < 100%: Score = B
-- If B = 100%: Score = B x 1.1
+Analysis Type: {swot|tows|pdca|dmaic|root_cause}
+Period: {week|month|quarter|year}
+Team Data: {metrics_json}
 
-2-Warning SOP = Average of (Absence SOP + Class Interruption SOP)
+Generate a comprehensive analysis following the selected methodology.
+Output JSON structure for presentation slides including:
+- Executive Summary
+- Key Metrics Overview  
+- {Analysis Type} Breakdown
+- Trends and Insights
+- Action Plan for Next Period
+- Recommendations
 ```
 
 ---
 
-## Part 2: Database Schema Updates
+## Part 3: Tickets System Enhancement
 
-### New Tables Required:
+### 3.1 Add Department Consultation Ticket Type
 
-**1. metrics_snapshots** - Store imported Excel data
-```sql
-- id, import_date, data_type (referral/sop/class_consumption)
-- agent_crm_name, team_name
-- JSON data column for flexible storage
-```
+**Modified: `src/pages/Tickets.tsx`**
+- Add `department_consultation` to ticket types enum
+- Update type labels mapping
+- Add filter option for department consultation
 
-**2. dpr_reports** - Daily Performance Review
-```sql
-- id, report_date, agent_id
-- class_consumption_pct, referrals_achieved, referrals_target
-- sop_first_call_pct, sop_absence_pct, sop_class_interruption_pct
-- sop_total_score (calculated), quality_score
-```
+**Modified: `src/components/live-call/SubmitTicketDialog.tsx`**
+- Update ticket types array to include:
+  - Escalation
+  - Agent Request
+  - Customer Request
+  - Department Consultation (new)
 
-**3. ai_generated_reports** - Store AI exports
-```sql
-- id, report_type (excel/powerpoint), generated_by
-- report_period, content_json, file_url, created_at
-```
+### 3.2 Screenshot Upload Feature
+
+**New Component: `src/components/tickets/TicketScreenshotUploader.tsx`**
+Based on existing `ScreenshotUploader.tsx` pattern:
+- Drag & drop file upload
+- Image preview with remove option
+- Upload to `ticket-screenshots` storage bucket
+- Return URL for ticket attachment
+
+**Integration:**
+- Add to ticket creation dialog
+- Store URL in `tickets` table (uses existing schema)
+- Display screenshot preview in ticket view
+
+### 3.3 Assign Ticket Feature
+
+**New Component: `src/components/tickets/AssignTicketDialog.tsx`**
+Features:
+- Searchable dropdown of agents (CRM names from profiles)
+- Filter by team or search by name
+- Shows agent's current ticket load
+- Sets `assigned_to`, `assigned_by`, `assigned_at` fields
+
+**Role-Based Access:**
+| Role | Can Submit | Can Assign |
+|------|------------|------------|
+| Agent, Trainee | Yes | No |
+| Senior, Coach | Yes | Yes (small team) |
+| Team Leader+ | Yes | Yes (all) |
+
+**Integration in Tickets.tsx:**
+- Add "Assign Ticket" button next to "Submit Ticket" for authorized roles
+- Update canAssignTickets logic to include senior_agent and coach
+- Implement assignment flow with notification
 
 ---
 
-## Part 3: Metrics Dashboard Restructure
+## Part 4: Config Updates
 
-### 3.1 Agent View (role: agent, trainee)
-**Layout:**
-```text
-+------------------------------------------+
-| MY PERFORMANCE                           |
-+----------+----------+----------+---------+
-| Class    | Referrals| SOP      | Quality |
-| Cons.    | 15/39    | Total    | Score   |
-| 12.5%    | (38%)    | 87.5%    | 82%     |
-+----------+----------+----------+---------+
+**Modified: `supabase/config.toml`**
+Add new edge functions:
+```toml
+[functions.generate-excel-report]
+verify_jwt = false
 
-+------------------------------------------+
-| SOP BREAKDOWN                            |
-| First Call: 92% | Absence: 85% | CI: 86% |
-+------------------------------------------+
-
-+------------------------------------------+
-| MY TICKETS                               |
-| Open Coaching: 2 | My Requests: 3        |
-+------------------------------------------+
-
-+------------------------------------------+
-| MY DPR (Daily Performance Review)        |
-| [Table showing daily metrics]            |
-+------------------------------------------+
-```
-
-### 3.2 Senior/Coach View
-**Tabs:** My Performance | My Small Team
-- My Performance: Same as Agent View + DPR
-- My Small Team: Aggregated metrics + Individual DPR table
-
-### 3.3 Team Leader & Management View
-**Tabs:** Team Performance | Leadership Dashboard | Conformance
-
-**Team Performance Tab:**
-```text
-+------------------------------------------+
-| AVG CLASS    | SOP         | GENERATE   | EXPORT     |
-| CONSUMPTION  | COMPLIANCE  | REVIEW     | EXCEL      |
-| 9.7%         | 93.3%       | Lean Six   | Daily DB   |
-| Target: 50%  |             | Sigma Deck | Dump       |
-+------------------------------------------+
-
-+------------------------------------------+
-| TEAM DPR REPORT (LIVE DATABASE)          |
-| Agent ID | Class | Conv. | Ref | SOP FC  |
-| EGLP-x   | 13.1% | 0%    | 5   | 70/70   |
-| EGLP-y   | 9.64% | 1.69% | 3   | 76/76   |
-+------------------------------------------+
-```
-
-### 3.4 Conformance Tab (replaces Occupancy)
-```text
-+------------------------------------------+
-| TASK CONFORMANCE                         |
-| Daily Game Plan completion rate          |
-| [Progress bar: 75% complete]             |
-+------------------------------------------+
-
-+------------------------------------------+
-| REAL-TIME STATUS VIEW                    |
-| [Grid of agent status cards]             |
-| Available: 12 | Coaching: 3 | Break: 5   |
-+------------------------------------------+
+[functions.generate-powerpoint-review]
+verify_jwt = false
 ```
 
 ---
 
-## Part 4: Export Features (AI-Powered)
+## Implementation Sequence
 
-### 4.1 Export Excel Reports
-Button with dropdown options:
-- Class Consumption Report
-- Referrals Report
-- SOP Report
-- DPR (Full Daily Performance Review)
+### Step 1: SmallTeamView Enhancement
+1. Update SmallTeamView.tsx with DPR table integration
+2. Add tabs for Summary/Detailed views
+3. Include export capabilities
 
-**Implementation:**
-- Edge function: `generate-excel-report`
-- Uses Lovable AI to structure data
-- Returns downloadable .xlsx file
+### Step 2: Edge Functions
+1. Create generate-excel-report function with AI analysis
+2. Create generate-powerpoint-review function with Lean Six Sigma methodologies
+3. Update ExportReportsPanel to call edge functions
+4. Update config.toml
 
-### 4.2 Generate PowerPoint Review
-**AI Agent Capabilities:**
-- SWOT & TOWS Analysis
-- Root Cause Analysis
-- Lean Six Sigma (PDCA & DMAIC)
-- Monthly trend analysis
-- Action plans for next period
-
-**Implementation:**
-- Edge function: `generate-powerpoint-review`
-- Stores daily metrics history for trend analysis
-- Uses Lovable AI (gemini-3-flash-preview) for analysis
-- Returns downloadable .pptx file
+### Step 3: Tickets Enhancement
+1. Create TicketScreenshotUploader component
+2. Create AssignTicketDialog component
+3. Update Tickets.tsx with new type and features
+4. Update SubmitTicketDialog with screenshot upload
 
 ---
 
-## Part 5: Tickets System Enhancement
+## Technical Details
 
-### 5.1 Ticket Types
-- **Escalation** - Customer issue escalation
-- **Agent Request** - Internal agent requests
-- **Customer Request** - Direct customer requests
-- **Department Consultation** - Cross-department queries
+### SmallTeamView DPR Integration
+```typescript
+// Fetch small team member IDs
+const { data: smallTeamIds } = await supabase.rpc('get_small_team_members', { _user_id: user.id });
 
-### 5.2 Ticket Creation Form
-All types include:
-- Subject (required)
-- Full Description (required)
-- Priority (low/medium/high/urgent)
-- Screenshot Upload (optional)
+// Pass to DPRReportTable
+<DPRReportTable 
+  title="Small Team DPR"
+  agentIds={smallTeamIds}
+  showExport={true}
+/>
+```
 
-### 5.3 Role-Based Buttons
-| Role | Buttons Available |
-|------|-------------------|
-| Agent, Trainee | Submit Ticket |
-| Senior, Coach, TL+ | Submit Ticket, Assign Ticket |
+### AI Report Generation Pattern
+```typescript
+// Edge function uses shared AI fallback
+const { response, usedFallback } = await callAIWithFallback({
+  model: "google/gemini-3-pro-preview",
+  messages: [
+    { role: "system", content: LEAN_SIX_SIGMA_PROMPT },
+    { role: "user", content: `Analyze: ${JSON.stringify(metricsData)}` }
+  ],
+  response_format: { type: "json_object" }
+});
+```
 
-### 5.4 Assign Ticket Feature
-- Searchable dropdown of CRM names
-- Assignment notification to assignee
-- Tracking of assigned_by and assigned_at
-
----
-
-## Part 6: Customer/Leads Database Integration
-
-### 6.1 Leads Import Feature
-- Bulk CSV/Excel import modal (similar to Knowledge Base)
-- Map columns: student_id, name, phone, team, etc.
-
-### 6.2 Customer Search Enhancement
-- Auto-complete from leads database
-- If profile incomplete, show "Edit Profile" button
-- Pre-fill available data from leads database
-
----
-
-## Part 7: AI Troubleshooting Agent
-
-### Location: System Settings Page
-
-**Feature:**
-- "Run Troubleshooting" button
-- AI analyzes recent console errors
-- Identifies root cause
-- Suggests fixes
-- Provides system health status
-
-**Implementation:**
-- New component: `TroubleshootingPanel.tsx`
-- Edge function: `system-troubleshoot`
-- Uses Lovable AI for error analysis
-
----
-
-## Part 8: AI Poster Design Integration
-
-Integrate into 5-on-Talk Assist page:
-- Add "Design Poster" option
-- Use gemini-3-pro-image-preview for image generation
-- Templates for learning plans, motivational content
-
----
-
-## Part 9: Implementation Phases
-
-### Phase 1: Database & Core Metrics (Priority)
-1. Create new database tables for metrics snapshots
-2. Implement SOP calculation formula
-3. Update AgentMetricsView with new layout
-4. Create DPR Report component
-
-### Phase 2: Team Dashboard Updates
-1. Update TeamPerformanceDashboard with DPR table
-2. Rename Occupancy to Conformance
-3. Add task completion integration
-4. Add real-time status section
-
-### Phase 3: Export Features
-1. Create generate-excel-report edge function
-2. Create generate-powerpoint-review edge function
-3. Add export buttons to dashboard
-4. Implement AI analysis prompts
-
-### Phase 4: Tickets Enhancement
-1. Add department_consultation ticket type
-2. Add screenshot upload to ticket form
-3. Implement Assign Ticket dialog
-4. Add CRM name search for assignment
-
-### Phase 5: Customer Database
-1. Create leads import modal
-2. Enhance CustomerSearch with autocomplete
-3. Add incomplete profile detection
-
-### Phase 6: AI Features
-1. Add troubleshooting panel to Settings
-2. Create system-troubleshoot edge function
-3. Integrate poster design in 5-on-Talk Assist
-
----
-
-## Technical Components to Create/Modify
-
-### New Components:
-- `src/components/dashboard/DPRReportTable.tsx`
-- `src/components/dashboard/ConformanceDashboard.tsx`
-- `src/components/dashboard/ExportReportsPanel.tsx`
-- `src/components/dashboard/SOPBreakdownCard.tsx`
-- `src/components/tickets/AssignTicketDialog.tsx`
-- `src/components/tickets/ScreenshotUploader.tsx`
-- `src/components/settings/TroubleshootingPanel.tsx`
-- `src/components/live-call/LeadsImportModal.tsx`
-
-### Modified Components:
-- `src/pages/MetricsDashboard.tsx` - Restructure tabs and views
-- `src/components/dashboard/AgentMetricsView.tsx` - New layout
-- `src/components/dashboard/TeamPerformanceDashboard.tsx` - Add DPR
-- `src/components/dashboard/OccupancyDashboard.tsx` - Rename to Conformance
-- `src/components/dashboard/SmallTeamView.tsx` - Add DPR
-- `src/pages/Tickets.tsx` - New types and assign feature
-- `src/pages/SystemSettings.tsx` - Add troubleshooting
-- `src/components/live-call/CustomerSearch.tsx` - Autocomplete
-
-### New Edge Functions:
-- `supabase/functions/generate-excel-report/index.ts`
-- `supabase/functions/generate-powerpoint-review/index.ts`
-- `supabase/functions/system-troubleshoot/index.ts`
-- `supabase/functions/import-metrics-data/index.ts`
+### Ticket Assignment Flow
+```typescript
+// AssignTicketDialog onAssign handler
+const handleAssign = async (assigneeId: string) => {
+  await supabase.from('tickets').update({
+    assigned_to: assigneeId,
+    assigned_by: user.id,
+    assigned_at: new Date().toISOString(),
+    status: 'in_progress'
+  }).eq('id', ticketId);
+  
+  // Send notification
+  await supabase.functions.invoke('send-coaching-notification', {
+    body: { type: 'ticket_assigned', recipientId: assigneeId, ticketId }
+  });
+};
+```
 
 ---
 
 ## Security Considerations
 
-1. **RLS Policies** for new tables following existing hierarchy pattern
-2. **Role-based access** for export features (TL+ only)
-3. **Input validation** for all imports and forms
-4. **Screenshot storage** using Supabase Storage with proper policies
+1. **Edge Functions**: Use `authenticateRequest` and `authorizeRole` helpers
+2. **Ticket Assignment**: Verify assigner has appropriate role level
+3. **Screenshot Upload**: Validate file type/size, use RLS on storage bucket
+4. **Report Generation**: Scope data access to user's hierarchy
 
 ---
 
-## Connected Services Integration
+## Files to Create/Modify Summary
 
-### Miro Integration:
-- Use for visual DPR board generation
-- Link to existing coaching boards
+### New Files
+- `supabase/functions/generate-excel-report/index.ts`
+- `supabase/functions/generate-powerpoint-review/index.ts`
+- `src/components/tickets/TicketScreenshotUploader.tsx`
+- `src/components/tickets/AssignTicketDialog.tsx`
 
-### n8n Integration:
-- Workflow automation for report generation
-- Scheduled metric snapshots
-
-### Notion Integration:
-- Sync DPR reports to Notion workspace
-- Knowledge base integration for policies
+### Modified Files
+- `src/components/dashboard/SmallTeamView.tsx`
+- `src/pages/Tickets.tsx`
+- `src/components/live-call/SubmitTicketDialog.tsx`
+- `src/components/dashboard/ExportReportsPanel.tsx`
+- `supabase/config.toml`
