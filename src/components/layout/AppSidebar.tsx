@@ -81,8 +81,8 @@ const tabPermissions: Record<string, AppRole[]> = {
   // UPDATED: Add realtime_analyst
   'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team', 'realtime_analyst'],
   // NEW: Microsoft integrations - available to ALL roles
-  'team-email': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'team-chat': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'outlook-integration': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'teams-integration': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
 };
 
 interface NavItem {
@@ -118,8 +118,8 @@ const toolsNavItems: NavItem[] = [
 
 // NEW: Communication nav items
 const communicationNavItems: NavItem[] = [
-  { title: 'Team Email', url: '/team-email', icon: Mail, slug: 'team-email' },
-  { title: 'Team Chat', url: '/team-chat', icon: Video, slug: 'team-chat' },
+  { title: 'Team Email', url: '/outlook-integration', icon: Mail, slug: 'outlook-integration' },
+  { title: 'Team Chat', url: '/teams-integration', icon: Video, slug: 'teams-integration' },
 ];
 
 const managementNavItems: NavItem[] = [
