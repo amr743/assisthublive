@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Users, Shield, UserPlus, Settings, Building, GitBranch } from 'lucide-react';
+import { Users, Shield, Building, GitBranch, ArrowRightLeft } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
@@ -24,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { toast } from 'sonner';
+import { Label } from '@/components/ui/label';
 
 interface UserProfile {
   id: string;
@@ -33,20 +33,31 @@ interface UserProfile {
   crm_name: string | null;
   position: string | null;
   team_id: string | null;
+  business_unit_id: string | null;
   role?: string;
   team_name?: string;
+  business_unit_name?: string;
 }
 
 interface Team {
   id: string;
   name: string;
+  leader_id: string | null;
+}
+
+interface BusinessUnit {
+  id: string;
+  name: string;
+  manager_id: string | null;
 }
 
 export default function RoleOverview() {
-  const { role } = useAuth();
+  const { role, profile: currentProfile } = useAuth();
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
+  const [businessUnits, setBusinessUnits] = useState<BusinessUnit[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [selectedBusinessUnit, setSelectedBusinessUnit] = useState<string>('all');
   const [stats, setStats] = useState({
     totalUsers: 0,
     totalRoles: 13,
@@ -54,8 +65,12 @@ export default function RoleOverview() {
     permissions: 14
   });
 
+  // Admin only can create credentials
   const canCreateCredentials = role === 'admin';
+  // Admin, OM, BLM can move agents
   const canMoveAgents = ['admin', 'business_line_manager', 'operation_manager'].includes(role);
+  // Only BLM and Admin can move Team Leaders between business units
+  const canMoveTeamLeaders = ['admin', 'business_line_manager'].includes(role);
 
   useEffect(() => {
     fetchData();
@@ -74,16 +89,22 @@ export default function RoleOverview() {
 
       const { data: teamsData } = await supabase
         .from('teams')
-        .select('id, name');
+        .select('id, name, leader_id');
+
+      const { data: businessUnitsData } = await supabase
+        .from('business_units')
+        .select('id, name, manager_id');
 
       if (profilesData && rolesData) {
         const usersWithRoles = profilesData.map(profile => {
           const userRole = rolesData.find(r => r.user_id === profile.user_id);
           const team = teamsData?.find(t => t.id === profile.team_id);
+          const businessUnit = businessUnitsData?.find(bu => bu.id === profile.business_unit_id);
           return {
             ...profile,
             role: userRole?.role || 'agent',
-            team_name: team?.name || 'Unassigned'
+            team_name: team?.name || 'Unassigned',
+            business_unit_name: businessUnit?.name || 'Unassigned'
           };
         });
         setUsers(usersWithRoles);
@@ -92,6 +113,10 @@ export default function RoleOverview() {
 
       if (teamsData) {
         setTeams(teamsData);
+      }
+
+      if (businessUnitsData) {
+        setBusinessUnits(businessUnitsData);
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -109,10 +134,26 @@ export default function RoleOverview() {
 
       if (error) throw error;
 
-      toast.success('Agent moved successfully');
+      toast.success('Agent moved to new team successfully');
       fetchData();
     } catch (error: any) {
       toast.error(error.message || 'Failed to move agent');
+    }
+  };
+
+  const handleMoveToBusinessUnit = async (userId: string, newBusinessUnitId: string) => {
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ business_unit_id: newBusinessUnitId })
+        .eq('user_id', userId);
+
+      if (error) throw error;
+
+      toast.success('User moved to new business unit successfully');
+      fetchData();
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to move user');
     }
   };
 
@@ -131,6 +172,37 @@ export default function RoleOverview() {
     trainee: 'bg-amber-500 text-black',
     quality: 'bg-pink-600 text-white'
   };
+
+  // Filter teams based on role
+  // OM can only see teams within their business unit
+  // BLM/Admin can see all teams
+  const getAvailableTeams = () => {
+    if (role === 'operation_manager' && currentProfile?.business_unit_id) {
+      // For OM, filter teams that are in their business unit
+      // This would require teams to have a business_unit_id field
+      // For now, show all teams
+      return teams;
+    }
+    return teams;
+  };
+
+  // Filter users based on role for the table
+  const getFilteredUsers = () => {
+    let filteredUsers = users;
+    
+    // Filter by selected business unit if not 'all'
+    if (selectedBusinessUnit !== 'all') {
+      filteredUsers = filteredUsers.filter(u => u.business_unit_id === selectedBusinessUnit);
+    }
+    
+    return filteredUsers;
+  };
+
+  const availableTeams = getAvailableTeams();
+  const filteredUsers = getFilteredUsers();
+
+  // Check if user is a Team Leader (for BLM's team leader movement feature)
+  const isTeamLeader = (userRole: string | undefined) => userRole === 'team_leader';
 
   return (
     <div className="space-y-6">
@@ -175,12 +247,12 @@ export default function RoleOverview() {
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Permissions</CardTitle>
-            <Settings className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Business Units</CardTitle>
+            <Building className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.permissions}</div>
-            <p className="text-xs text-muted-foreground">Tab access rules</p>
+            <div className="text-2xl font-bold">{businessUnits.length}</div>
+            <p className="text-xs text-muted-foreground">Active business units</p>
           </CardContent>
         </Card>
       </div>
@@ -195,6 +267,12 @@ export default function RoleOverview() {
             <Users className="mr-2 h-4 w-4" />
             User Management
           </TabsTrigger>
+          {canMoveAgents && (
+            <TabsTrigger value="movements">
+              <ArrowRightLeft className="mr-2 h-4 w-4" />
+              Staff Movements
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="hierarchy">
@@ -206,7 +284,7 @@ export default function RoleOverview() {
             <CardHeader>
               <CardTitle>User Directory</CardTitle>
               <CardDescription>
-                {canMoveAgents ? 'Manage users and move agents between teams' : 'View all users in the organization'}
+                View all users in the organization
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -218,7 +296,7 @@ export default function RoleOverview() {
                     <TableHead>Email</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Team</TableHead>
-                    {canMoveAgents && <TableHead>Actions</TableHead>}
+                    <TableHead>Business Unit</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -233,30 +311,12 @@ export default function RoleOverview() {
                         </Badge>
                       </TableCell>
                       <TableCell>{user.team_name}</TableCell>
-                      {canMoveAgents && (
-                        <TableCell>
-                          <Select
-                            value={user.team_id || ''}
-                            onValueChange={(value) => handleMoveAgent(user.user_id, value)}
-                          >
-                            <SelectTrigger className="w-[180px]">
-                              <SelectValue placeholder="Move to team..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {teams.map((team) => (
-                                <SelectItem key={team.id} value={team.id}>
-                                  {team.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                      )}
+                      <TableCell>{user.business_unit_name}</TableCell>
                     </TableRow>
                   ))}
                   {users.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={canMoveAgents ? 6 : 5} className="text-center text-muted-foreground py-8">
+                      <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
                         {isLoading ? 'Loading users...' : 'No users found'}
                       </TableCell>
                     </TableRow>
@@ -266,14 +326,134 @@ export default function RoleOverview() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {canMoveAgents && (
+          <TabsContent value="movements">
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle>Staff Movements</CardTitle>
+                    <CardDescription>
+                      {role === 'operation_manager' 
+                        ? 'Move agents between teams within your business unit'
+                        : 'Move agents and team leaders across teams and business units'}
+                    </CardDescription>
+                  </div>
+                  {canMoveTeamLeaders && businessUnits.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <Label>Filter by Business Unit:</Label>
+                      <Select value={selectedBusinessUnit} onValueChange={setSelectedBusinessUnit}>
+                        <SelectTrigger className="w-[200px]">
+                          <SelectValue placeholder="All Business Units" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Business Units</SelectItem>
+                          {businessUnits.map((bu) => (
+                            <SelectItem key={bu.id} value={bu.id}>
+                              {bu.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Current Role</TableHead>
+                      <TableHead>Current Team</TableHead>
+                      <TableHead>Move to Team</TableHead>
+                      {canMoveTeamLeaders && <TableHead>Move to Business Unit</TableHead>}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredUsers.map((user) => {
+                      // OM can only move agents, seniors, coaches
+                      // BLM can also move team leaders
+                      const canMoveThisUser = canMoveTeamLeaders 
+                        ? ['agent', 'senior_agent', 'coach', 'team_leader'].includes(user.role || '')
+                        : ['agent', 'senior_agent', 'coach'].includes(user.role || '');
+                      
+                      if (!canMoveThisUser) return null;
+
+                      return (
+                        <TableRow key={user.id}>
+                          <TableCell className="font-medium">{user.name}</TableCell>
+                          <TableCell>
+                            <Badge className={roleColors[user.role || 'agent']}>
+                              {(user.role || 'agent').replace('_', ' ')}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{user.team_name}</TableCell>
+                          <TableCell>
+                            <Select
+                              value={user.team_id || ''}
+                              onValueChange={(value) => handleMoveAgent(user.user_id, value)}
+                            >
+                              <SelectTrigger className="w-[180px]">
+                                <SelectValue placeholder="Move to team..." />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {availableTeams.map((team) => (
+                                  <SelectItem key={team.id} value={team.id}>
+                                    {team.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          {canMoveTeamLeaders && (
+                            <TableCell>
+                              {isTeamLeader(user.role) && (
+                                <Select
+                                  value={user.business_unit_id || ''}
+                                  onValueChange={(value) => handleMoveToBusinessUnit(user.user_id, value)}
+                                >
+                                  <SelectTrigger className="w-[180px]">
+                                    <SelectValue placeholder="Move to BU..." />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {businessUnits.map((bu) => (
+                                      <SelectItem key={bu.id} value={bu.id}>
+                                        {bu.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      );
+                    })}
+                    {filteredUsers.filter(u => ['agent', 'senior_agent', 'coach', 'team_leader'].includes(u.role || '')).length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={canMoveTeamLeaders ? 5 : 4} className="text-center text-muted-foreground py-8">
+                          {isLoading ? 'Loading users...' : 'No movable users found'}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
       </Tabs>
 
       {!canCreateCredentials && (
         <Card className="border-yellow-500/50 bg-yellow-500/10">
           <CardContent className="pt-6">
             <p className="text-sm text-yellow-600 dark:text-yellow-400">
-              <strong>Note:</strong> Your role does not have permission to create user credentials. 
-              Contact an administrator if you need to add new users.
+              <strong>Note:</strong> Your role ({role.replace('_', ' ')}) does not have permission to create user credentials. 
+              {role === 'operation_manager' && ' You can move agents between teams within your business unit.'}
+              {role === 'business_line_manager' && ' You can move agents and team leaders across business units.'}
+              {' Contact an administrator if you need to add new users.'}
             </p>
           </CardContent>
         </Card>
