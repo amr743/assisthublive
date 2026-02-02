@@ -8,6 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
+import { VoiceSelector, useVoicePreference } from '@/components/shared/VoiceSelector';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -32,6 +33,7 @@ export default function FiveTalkAssist() {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const { voiceId, setVoiceId } = useVoicePreference();
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -190,13 +192,18 @@ export default function FiveTalkAssist() {
 
       <Card className="flex-1 shadow-md h-full flex flex-col">
         <CardHeader className="pb-3 border-b">
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <Sparkles className="h-5 w-5 text-primary" />
-            AI Assistant
-          </CardTitle>
-          <CardDescription>
-            Trained on Knowledge Base, quality guidelines, and CARE sequence
-          </CardDescription>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Sparkles className="h-5 w-5 text-primary" />
+                AI Assistant
+              </CardTitle>
+              <CardDescription>
+                Trained on Knowledge Base, quality guidelines, and CARE sequence
+              </CardDescription>
+            </div>
+            <VoiceSelector value={voiceId} onChange={setVoiceId} compact />
+          </div>
         </CardHeader>
         <CardContent className="flex-1 flex flex-col p-0">
           {/* Messages Area */}
@@ -233,6 +240,7 @@ export default function FiveTalkAssist() {
                         <TextToSpeechButton 
                           text={message.content} 
                           size="sm"
+                          voiceId={voiceId}
                           className="flex-shrink-0 mt-0.5"
                         />
                       )}
