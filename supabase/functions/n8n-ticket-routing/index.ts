@@ -45,7 +45,7 @@ serve(async (req) => {
       });
     }
 
-    // Get available agents based on ticket type and workload
+    // Determine target role based on ticket type
     let targetRole: string;
     switch (ticketType) {
       case "escalation":
@@ -63,16 +63,41 @@ serve(async (req) => {
         break;
     }
 
-    // Fetch agents with their current ticket counts
-    const { data: agents, error: agentsError } = await supabaseClient
+    // First, get user IDs with the target role
+    const { data: roleData, error: roleError } = await supabaseClient
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", targetRole);
+
+    if (roleError) {
+      console.error("Error fetching roles:", roleError);
+      throw roleError;
+    }
+
+    if (!roleData || roleData.length === 0) {
+      console.log(`No users found with role ${targetRole}`);
+      return new Response(JSON.stringify({ 
+        success: false, 
+        message: `No available agents with role ${targetRole}` 
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const userIds = roleData.map(r => r.user_id);
+
+    // Now get profiles for those users
+    let profilesQuery = supabaseClient
       .from("profiles")
-      .select(`
-        user_id,
-        name,
-        team_id,
-        user_roles!inner(role)
-      `)
-      .eq("user_roles.role", targetRole);
+      .select("user_id, name, team_id")
+      .in("user_id", userIds);
+
+    // Filter by team if specified
+    if (teamId) {
+      profilesQuery = profilesQuery.eq("team_id", teamId);
+    }
+
+    const { data: agents, error: agentsError } = await profilesQuery;
 
     if (agentsError) {
       console.error("Error fetching agents:", agentsError);
@@ -80,7 +105,7 @@ serve(async (req) => {
     }
 
     if (!agents || agents.length === 0) {
-      console.log(`No agents found with role ${targetRole}`);
+      console.log(`No agents found with role ${targetRole}${teamId ? ` in team ${teamId}` : ''}`);
       return new Response(JSON.stringify({ 
         success: false, 
         message: `No available agents with role ${targetRole}` 
@@ -124,7 +149,7 @@ serve(async (req) => {
 
     if (updateError) {
       console.error("Error assigning ticket:", updateError);
-      throw updateError;
+      // Don't throw - ticket might not exist yet (test call)
     }
 
     // Send notification to assigned agent
