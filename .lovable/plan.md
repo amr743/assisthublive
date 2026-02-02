@@ -1,103 +1,100 @@
 
-# Plan: Add Test Agent Data + Enhance MiroBoardViewer
+# Plan: Remove Outlook and Teams Integration
 
 ## Overview
-This plan covers two enhancements:
-1. **Adding test agent data** via database migration so the ticket routing webhook can successfully assign tickets
-2. **Enhancing the MiroBoardViewer** to display the 4 workflow documents discovered on the Miro board
+This plan removes all Microsoft 365 (Outlook and Teams) integration from the project, including pages, components, hooks, context providers, edge functions, and sidebar navigation.
 
 ---
 
-## Part 1: Test Agent Data
+## Files to Delete
 
-Since profiles and user_roles are linked to auth.users (and we can't create auth users via SQL), we'll create a **seed data edge function** that can be called to populate test data. This is the safest approach for creating test users with proper auth integration.
+| File/Directory | Description |
+|----------------|-------------|
+| `src/pages/OutlookIntegration.tsx` | Outlook email page |
+| `src/pages/TeamsIntegration.tsx` | Teams chat page |
+| `src/components/outlook/` (entire directory) | Outlook components |
+| `src/components/outlook/ComposeEmail.tsx` | Email compose dialog |
+| `src/components/outlook/EmailDetail.tsx` | Email detail view |
+| `src/components/outlook/EmailList.tsx` | Email list component |
+| `src/components/teams/` (entire directory) | Teams components |
+| `src/components/teams/ChatList.tsx` | Chat list component |
+| `src/components/teams/ChatThread.tsx` | Chat thread component |
+| `src/components/teams/PresenceIndicator.tsx` | Presence indicator |
+| `src/contexts/MicrosoftAuthContext.tsx` | Microsoft auth provider |
+| `src/hooks/useMicrosoftGraph.ts` | Microsoft Graph API hook |
+| `supabase/functions/microsoft-graph-proxy/` | Edge function for Graph API |
 
-### Database Changes
-Create sample team data that doesn't require auth users:
-
-```sql
--- Create a test team
-INSERT INTO teams (id, name) VALUES 
-  ('11111111-1111-1111-1111-111111111111', 'Alpha Team');
-```
-
-### Edge Function: `seed-test-data`
-Creates test users with the Supabase Admin API:
-- 3 test agents (agent1@test.com, agent2@test.com, agent3@test.com)
-- 1 senior agent (senior1@test.com) 
-- 1 team leader (tl1@test.com)
-
-Each user will have:
-- Auth account created via admin API
-- Profile entry with team assignment
-- Role entry in user_roles table
+**Total: 12 files + 2 directories to delete**
 
 ---
 
-## Part 2: Enhanced MiroBoardViewer
+## Files to Modify
 
-### Current State
-The component has:
-- URL input for board exploration
-- Placeholder UI for board items
-- Static guidance text
+### 1. `src/App.tsx`
+**Changes:**
+- Remove import for `MicrosoftAuthProvider`
+- Remove imports for `OutlookIntegration` and `TeamsIntegration` pages
+- Remove `<MicrosoftAuthProvider>` wrapper from component tree
+- Remove routes for `/outlook-integration` and `/teams-integration`
 
-### Proposed Enhancements
+### 2. `src/components/layout/AppSidebar.tsx`
+**Changes:**
+- Remove `Mail` and `Video` icon imports from lucide-react
+- Remove `outlook-integration` and `teams-integration` from `tabPermissions` object
+- Remove the `communicationNavItems` array entirely
+- Remove the `filteredCommunicationNav` filtering logic
+- Remove the "Communication" sidebar group section from the JSX
 
-**Pre-configured workflow documents** - Show the 4 documents created on the board:
+### 3. `supabase/config.toml`
+**Changes:**
+- Remove the `[functions.microsoft-graph-proxy]` configuration section
+
+---
+
+## Dependency Cleanup
+
+The `@azure/msal-browser` package is only used by the Microsoft integration. After removal:
+- **Can be uninstalled:** `@azure/msal-browser` (version ^5.1.0)
+
+---
+
+## Summary of Changes
 
 ```text
-┌─────────────────────────────────────────────────┐
-│  Process Maps (Miro)                            │
-├─────────────────────────────────────────────────┤
-│  📄 n8n Workflow Documentation - Overview       │
-│  📄 Automated Reports - Detailed Flow           │
-│  📄 Smart Ticket Routing - Detailed Flow        │
-│  📄 Data Synchronization - Detailed Flow        │
-└─────────────────────────────────────────────────┘
+DELETE:
+├── src/pages/OutlookIntegration.tsx
+├── src/pages/TeamsIntegration.tsx
+├── src/components/outlook/
+│   ├── ComposeEmail.tsx
+│   ├── EmailDetail.tsx
+│   └── EmailList.tsx
+├── src/components/teams/
+│   ├── ChatList.tsx
+│   ├── ChatThread.tsx
+│   └── PresenceIndicator.tsx
+├── src/contexts/MicrosoftAuthContext.tsx
+├── src/hooks/useMicrosoftGraph.ts
+└── supabase/functions/microsoft-graph-proxy/index.ts
+
+MODIFY:
+├── src/App.tsx (remove provider + routes)
+├── src/components/layout/AppSidebar.tsx (remove nav items)
+└── supabase/config.toml (remove function config)
 ```
-
-**Code changes to `MiroBoardViewer.tsx`:**
-
-1. Add hardcoded workflow documents data structure with:
-   - Document title, type, and Miro widget ID
-   - Direct links to each document on the board
-
-2. Display workflow documents in a dedicated "Workflow Documentation" section:
-   - Card layout with document icons
-   - "Open in Miro" links that navigate directly to each document
-   - Badge showing document type
-
-3. Keep the explore functionality for discovering additional board content
-
----
-
-## Files to Create/Modify
-
-| File | Action | Description |
-|------|--------|-------------|
-| `supabase/functions/seed-test-data/index.ts` | Create | Edge function to create test users |
-| `src/components/coaching/MiroBoardViewer.tsx` | Modify | Add workflow documents display |
 
 ---
 
 ## Technical Details
 
-### Edge Function Security
-- Uses service role key (admin operations)
-- Protected by authorization check (admin only)
-- Follows existing `_shared/auth.ts` patterns
+### App.tsx Changes
+Remove lines 7, 30-31, 40, 126-135 (MicrosoftAuthProvider and related routes)
 
-### MiroBoardViewer Updates
-- Pre-configured documents with widget IDs from the Miro board
-- Direct deep links: `https://miro.com/app/board/uXjVGHKq4pk=/?moveToWidget={widgetId}`
-- Collapsible sections for Overview vs Detailed workflows
+### AppSidebar.tsx Changes
+- Remove lines 18-19 (Mail, Video icons)
+- Remove lines 83-86 (permission entries)
+- Remove lines 119-123 (communicationNavItems array)
+- Remove line 152 (filteredCommunicationNav)
+- Remove lines 227-236 (Communication sidebar group JSX)
 
----
-
-## Testing Plan
-After implementation:
-1. Call seed-test-data function to create test agents
-2. Re-test n8n-ticket-routing webhook → should return successful assignment
-3. Verify MiroBoardViewer shows all 4 documents
-4. Test "Open in Miro" links navigate to correct documents
+### Edge Function Deletion
+The `microsoft-graph-proxy` edge function will be deleted from both the codebase and the deployed functions.
