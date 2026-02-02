@@ -164,6 +164,48 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_generated_reports: {
+        Row: {
+          analysis_type: string | null
+          content_json: Json | null
+          created_at: string
+          file_url: string | null
+          generated_by: string
+          id: string
+          report_period_end: string | null
+          report_period_start: string | null
+          report_title: string
+          report_type: Database["public"]["Enums"]["report_type"]
+          status: string | null
+        }
+        Insert: {
+          analysis_type?: string | null
+          content_json?: Json | null
+          created_at?: string
+          file_url?: string | null
+          generated_by: string
+          id?: string
+          report_period_end?: string | null
+          report_period_start?: string | null
+          report_title: string
+          report_type: Database["public"]["Enums"]["report_type"]
+          status?: string | null
+        }
+        Update: {
+          analysis_type?: string | null
+          content_json?: Json | null
+          created_at?: string
+          file_url?: string | null
+          generated_by?: string
+          id?: string
+          report_period_end?: string | null
+          report_period_start?: string | null
+          report_title?: string
+          report_type?: Database["public"]["Enums"]["report_type"]
+          status?: string | null
+        }
+        Relationships: []
+      }
       announcements: {
         Row: {
           category: string | null
@@ -732,6 +774,90 @@ export type Database = {
         }
         Relationships: []
       }
+      dpr_reports: {
+        Row: {
+          agent_crm_name: string | null
+          agent_id: string
+          class_1_plus_pct: number | null
+          class_12_plus_pct: number | null
+          class_8_plus_pct: number | null
+          created_at: string
+          id: string
+          quality_score: number | null
+          referral_leads_achieved: number | null
+          referral_leads_target: number | null
+          referral_paid_achieved: number | null
+          referral_paid_target: number | null
+          report_date: string
+          sop_absence_pct: number | null
+          sop_absence_total: number | null
+          sop_average_pct: number | null
+          sop_class_interruption_pct: number | null
+          sop_class_interruption_total: number | null
+          sop_first_call_pct: number | null
+          sop_first_call_total: number | null
+          sop_total_score: number | null
+          team_name: string | null
+          total_audits: number | null
+          total_leads: number | null
+          updated_at: string
+        }
+        Insert: {
+          agent_crm_name?: string | null
+          agent_id: string
+          class_1_plus_pct?: number | null
+          class_12_plus_pct?: number | null
+          class_8_plus_pct?: number | null
+          created_at?: string
+          id?: string
+          quality_score?: number | null
+          referral_leads_achieved?: number | null
+          referral_leads_target?: number | null
+          referral_paid_achieved?: number | null
+          referral_paid_target?: number | null
+          report_date?: string
+          sop_absence_pct?: number | null
+          sop_absence_total?: number | null
+          sop_average_pct?: number | null
+          sop_class_interruption_pct?: number | null
+          sop_class_interruption_total?: number | null
+          sop_first_call_pct?: number | null
+          sop_first_call_total?: number | null
+          sop_total_score?: number | null
+          team_name?: string | null
+          total_audits?: number | null
+          total_leads?: number | null
+          updated_at?: string
+        }
+        Update: {
+          agent_crm_name?: string | null
+          agent_id?: string
+          class_1_plus_pct?: number | null
+          class_12_plus_pct?: number | null
+          class_8_plus_pct?: number | null
+          created_at?: string
+          id?: string
+          quality_score?: number | null
+          referral_leads_achieved?: number | null
+          referral_leads_target?: number | null
+          referral_paid_achieved?: number | null
+          referral_paid_target?: number | null
+          report_date?: string
+          sop_absence_pct?: number | null
+          sop_absence_total?: number | null
+          sop_average_pct?: number | null
+          sop_class_interruption_pct?: number | null
+          sop_class_interruption_total?: number | null
+          sop_first_call_pct?: number | null
+          sop_first_call_total?: number | null
+          sop_total_score?: number | null
+          team_name?: string | null
+          total_audits?: number | null
+          total_leads?: number | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       follow_up_schedules: {
         Row: {
           agent_id: string
@@ -878,6 +1004,39 @@ export type Database = {
           tags?: Json | null
           title?: string
           updated_at?: string | null
+        }
+        Relationships: []
+      }
+      metrics_snapshots: {
+        Row: {
+          agent_crm_name: string
+          created_at: string
+          created_by: string | null
+          data_type: Database["public"]["Enums"]["metrics_data_type"]
+          id: string
+          import_date: string
+          raw_data: Json
+          team_name: string | null
+        }
+        Insert: {
+          agent_crm_name: string
+          created_at?: string
+          created_by?: string | null
+          data_type: Database["public"]["Enums"]["metrics_data_type"]
+          id?: string
+          import_date?: string
+          raw_data?: Json
+          team_name?: string | null
+        }
+        Update: {
+          agent_crm_name?: string
+          created_at?: string
+          created_by?: string | null
+          data_type?: Database["public"]["Enums"]["metrics_data_type"]
+          id?: string
+          import_date?: string
+          raw_data?: Json
+          team_name?: string | null
         }
         Relationships: []
       }
@@ -1388,9 +1547,11 @@ export type Database = {
       follow_up_plan: "weekly" | "bi_weekly"
       follow_up_status: "pending" | "completed" | "missed"
       goal_type: "work" | "learning_field" | "achievement"
+      metrics_data_type: "referral" | "sop" | "class_consumption" | "quality"
+      report_type: "excel" | "powerpoint"
       sla_breach_type: "hard" | "soft"
       sop_rule_type: "common_concern" | "soft_skill" | "sla"
-      ticket_priority: "low" | "medium" | "high" | "urgent"
+      ticket_priority: "low" | "medium" | "high" | "urgent" | "critical"
       ticket_status: "open" | "in_progress" | "resolved" | "closed"
       user_status_type:
         | "unavailable"
@@ -1559,9 +1720,11 @@ export const Constants = {
       follow_up_plan: ["weekly", "bi_weekly"],
       follow_up_status: ["pending", "completed", "missed"],
       goal_type: ["work", "learning_field", "achievement"],
+      metrics_data_type: ["referral", "sop", "class_consumption", "quality"],
+      report_type: ["excel", "powerpoint"],
       sla_breach_type: ["hard", "soft"],
       sop_rule_type: ["common_concern", "soft_skill", "sla"],
-      ticket_priority: ["low", "medium", "high", "urgent"],
+      ticket_priority: ["low", "medium", "high", "urgent", "critical"],
       ticket_status: ["open", "in_progress", "resolved", "closed"],
       user_status_type: [
         "unavailable",
