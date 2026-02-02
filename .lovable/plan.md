@@ -1,217 +1,283 @@
 
-# Comprehensive Platform Enhancement Plan
+# Firecrawl & ElevenLabs Integration Plan
 
 ## Overview
-This plan addresses Role Overview refinements, access control updates, UI/header improvements, Planner renaming, and Settings restrictions based on your detailed specifications.
+Integrate the newly linked connectors to enhance the 51Talk platform with real web scraping capabilities (Firecrawl) and text-to-speech functionality (ElevenLabs).
 
 ---
 
-## Part 1: Access Control Matrix Updates
+## Part 1: Firecrawl Integration - Enhanced Web Rater
 
-### Tab Permission Changes in AppSidebar.tsx
+### Current State
+The Web Rater uses Lovable AI (Gemini) to generate responses about English learning topics, but it doesn't actually scrape real websites.
 
-| Tab | Updated Permissions |
-|-----|---------------------|
-| Monitor | Remove `agent` - basic agents should NOT see Monitor |
-| Web Rater | Add ALL roles - available to everyone |
-| Planner | Rename dynamically: "My Daily Workflow" for agent/trainee |
-| Role Overview | Only `admin`, `operation_manager`, `business_line_manager` |
-| Customer Feedback | Remove `senior_agent`, `coach` - management only |
-| SharePoint Database | Add `realtime_analyst` - they can import Excel files |
+### Enhancement
+Transform Web Rater into a **real web search tool** that:
+1. Uses Firecrawl to search and scrape educational websites
+2. Returns actual content from 51Talk, Cambridge, CEFR resources
+3. Provides real citations with scraped content
 
-### Reporting Team & RTA Specific Access
-- **Reporting Team**: Only see Metrics Dashboard and Planner (view only)
-- **Real-time Analyst**: Same as Reporting + can import Excel files in SharePoint Database
-
----
-
-## Part 2: Role Overview Enhancements
-
-### Admin-Only Credential Creation
-- Keep `canCreateCredentials = role === 'admin'` check (already correct)
-- Ensure "Create Credentials" button only shows for admin
-
-### OM Movement Capabilities
-- Operation Manager can move agents between teams within their business unit
-- Add team selection filter to show only teams in their business unit
-
-### BLM Movement Capabilities
-- Business Line Manager can move agents AND team leaders between business units
-- Add business unit selector for cross-unit transfers
-
-### Organization Hierarchy Updates
-Add Quality Supervisor role under Quality Management:
+### New Edge Function: `firecrawl-search`
 ```text
-Quality Management
-└── Quality Supervisor
-    └── Quality Analyst(s)
+Purpose: Search the web and scrape educational content
+Flow:
+1. Receive query from Web Rater
+2. Call Firecrawl search API with educational domain filters
+3. Scrape top results for content
+4. Use AI to synthesize the scraped content
+5. Return response with real sources and citations
+```
+
+### Domain Filters for Educational Content
+- `51talk.com`
+- `cambridgeenglish.org`
+- `coe.int` (CEFR official)
+- `englishclub.com`
+- `britishcouncil.org`
+
+### Updated `web-rater-search` Edge Function
+- Call Firecrawl's search endpoint with educational filters
+- Scrape top 3-5 results using Firecrawl scrape
+- Combine scraped content with AI synthesis
+- Return real URLs and excerpts as sources
+
+---
+
+## Part 2: ElevenLabs Integration - Text-to-Speech
+
+### Feature: "Read Aloud" Button
+
+Add text-to-speech capabilities to three areas:
+
+#### 2.1 Knowledge Base
+- Add "Read Article" button on article detail view
+- Converts article content to speech
+- Useful for audio learners and accessibility
+
+#### 2.2 51Talk Assist
+- Add "Listen" button on AI responses
+- Helps agents hear suggested phrases with proper pronunciation
+- Great for learning correct customer service language
+
+#### 2.3 Web Rater
+- Add "Read Response" button on search results
+- Educational content read aloud
+- Supports language learning
+
+### New Edge Function: `elevenlabs-tts`
+```text
+Purpose: Convert text to speech
+Input: { text: string, voiceId?: string }
+Output: Audio blob (MP3)
+```
+
+### Voice Selection
+- Default: "Sarah" (EXAVITQu4vr4xnSDxMaL) - Clear, professional female voice
+- Alternative: "Brian" (nPczCjzI2devNBz1zQrb) - Professional male voice
+
+### Component: `TextToSpeechButton`
+```text
+Props:
+- text: string (content to read)
+- size?: 'sm' | 'md' (button size)
+- disabled?: boolean
+
+Features:
+- Loading state while generating audio
+- Play/Stop toggle
+- Audio progress indicator
 ```
 
 ---
 
-## Part 3: Admin Login System
+## Part 3: Implementation Files
 
-### AdminLogin.tsx Updates
-- Already created with admin key input
-- Admin key: `admin4` (stored as hash in database)
-- Secure edge function validates key
+### New Files to Create
 
-### Auth Flow Integration
-- Add route `/admin-login` in App.tsx
-- Toggle between regular login and admin login
-- After admin login, redirect to dashboard
+| File | Purpose |
+|------|---------|
+| `supabase/functions/firecrawl-search/index.ts` | Real web search with Firecrawl |
+| `supabase/functions/elevenlabs-tts/index.ts` | Text-to-speech conversion |
+| `src/components/shared/TextToSpeechButton.tsx` | Reusable TTS button component |
+| `src/lib/api/firecrawl.ts` | Firecrawl API client |
 
----
-
-## Part 4: Planner Tab Renaming
-
-### Dynamic Tab Name in AppSidebar.tsx
-```typescript
-{
-  title: 'Planner',
-  url: '/planner',
-  icon: Calendar,
-  slug: 'planner',
-  dynamicTitle: (role) => ['agent', 'trainee'].includes(role) ? 'My Daily Workflow' : 'Planner'
-}
-```
-
-### Planner.tsx Page Title
-Already implemented - uses `isBasicAgent` check to show "My Daily Workflow" for agents/trainees.
-
----
-
-## Part 5: System Settings - Data Management Restriction
-
-### Role-Based Section Visibility
-Only show Data Management section to:
-- Admin
-- Business Line Manager
-- Real-time Analyst
-- Reporting Team
-
-Hide from: Operation Manager, Team Leader, Coach, Senior Agent, Agent, Trainee, Trainer, Quality, L&D Management
-
----
-
-## Part 6: UI/Header Improvements
-
-### MainLayout.tsx Changes
-
-**Remove:**
-- Role badge from header
-- Status selector from header (move to sidebar)
-
-**Add:**
-- Universal search bar (CMD+K functionality)
-- User's actual name from profile
-- Language toggle (EN/CN)
-- Keep dev role switcher (for testing only)
-- Keep notification bell
-
-### AppSidebar.tsx Updates
-
-**Sidebar Footer Changes:**
-- Keep user avatar and name
-- Add status selector next to user profile
-- Keep sign out option
-
----
-
-## Part 7: Files to Modify
+### Files to Update
 
 | File | Changes |
 |------|---------|
-| `src/components/layout/AppSidebar.tsx` | Update tabPermissions, add Planner dynamic title, add StatusSelector to footer |
-| `src/components/layout/MainLayout.tsx` | Remove role badge, add UniversalSearch, add LanguageToggle, display user name, remove StatusSelector |
-| `src/pages/SystemSettings.tsx` | Add role-based visibility for Data Management section |
-| `src/pages/RoleOverview.tsx` | Enhance movement features for OM and BLM |
-| `src/components/role-overview/OrganizationHierarchy.tsx` | Add Quality Supervisor under Quality Management |
-| `src/App.tsx` | Add AdminLogin route |
+| `supabase/functions/web-rater-search/index.ts` | Integrate Firecrawl for real searches |
+| `src/pages/WebRater.tsx` | Add TTS button to responses |
+| `src/pages/KnowledgeBase.tsx` | Add TTS button to article view |
+| `src/pages/FiveTalkAssist.tsx` | Add TTS button to AI responses |
+| `supabase/config.toml` | Add new edge function configs |
 
 ---
 
-## Part 8: Updated Tab Permission Matrix
+## Part 4: Edge Function Specifications
 
-```typescript
-const tabPermissions: Record<string, AppRole[]> = {
-  'start-live-call': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  // UPDATED: Remove 'agent' from monitor
-  'monitor': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
-  
-  'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  // UPDATED: Available to ALL roles
-  'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  'coaching-hub': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  'tickets': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
-  
-  // UPDATED: Remove senior_agent and coach
-  'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
-  
-  'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  'role-overview': ['admin', 'business_line_manager', 'operation_manager'],
-  
-  // Available to all (with dynamic naming)
-  'planner': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  'system-settings': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  
-  // UPDATED: Add realtime_analyst
-  'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team', 'realtime_analyst'],
-};
+### `firecrawl-search/index.ts`
+```text
+Endpoint: POST /firecrawl-search
+Body: { query: string, options?: { domains?: string[], limit?: number } }
+Response: { success: boolean, results: Array<{ url, title, content, markdown }> }
+
+Environment Variables Used:
+- FIRECRAWL_API_KEY (from connector)
+```
+
+### `elevenlabs-tts/index.ts`
+```text
+Endpoint: POST /elevenlabs-tts
+Body: { text: string, voiceId?: string }
+Response: Audio binary (audio/mpeg)
+
+Environment Variables Used:
+- ELEVENLABS_API_KEY (from connector)
+
+Model: eleven_turbo_v2_5 (fast, high quality)
+Output Format: mp3_44100_128
 ```
 
 ---
 
-## Part 9: Header Layout Structure
+## Part 5: Updated Web Rater Flow
 
 ```text
-Header (after changes):
-┌─────────────────────────────────────────────────────────────────────────┐
-│ [Sidebar Toggle]  [Universal Search Bar (CMD+K)]     [User Name] [EN/CN] [Bell] [Dev Role Switcher] │
-└─────────────────────────────────────────────────────────────────────────┘
-
-Sidebar Footer (after changes):
-┌─────────────────────────────────────────────────────────────────────────┐
-│ [Avatar] [User Name] [Status Selector ▼] [Sign Out ▼]                   │
-└─────────────────────────────────────────────────────────────────────────┘
+User Query
+    │
+    ▼
+┌─────────────────────────────────┐
+│  web-rater-search edge function │
+└─────────────────────────────────┘
+    │
+    ▼
+┌─────────────────────────────────┐
+│  Firecrawl Search API           │
+│  - Query with domain filters    │
+│  - Get top 5 results            │
+└─────────────────────────────────┘
+    │
+    ▼
+┌─────────────────────────────────┐
+│  Firecrawl Scrape API           │
+│  - Scrape each result URL       │
+│  - Extract markdown content     │
+└─────────────────────────────────┘
+    │
+    ▼
+┌─────────────────────────────────┐
+│  Lovable AI (Gemini)            │
+│  - Synthesize scraped content   │
+│  - Generate coherent response   │
+└─────────────────────────────────┘
+    │
+    ▼
+┌─────────────────────────────────┐
+│  Return Response                │
+│  - AI-synthesized answer        │
+│  - Real source URLs             │
+│  - Scraped excerpts             │
+└─────────────────────────────────┘
 ```
 
 ---
 
-## Part 10: Implementation Order
+## Part 6: TextToSpeechButton Component
 
-1. **App.tsx** - Add AdminLogin route
-2. **AppSidebar.tsx** - Update permissions, add dynamic Planner title, integrate StatusSelector in footer
-3. **MainLayout.tsx** - Redesign header with search, name, language toggle; remove role badge and status selector
-4. **SystemSettings.tsx** - Add role-based Data Management visibility
-5. **OrganizationHierarchy.tsx** - Add Quality Supervisor node
-6. **RoleOverview.tsx** - Enhance OM/BLM movement capabilities
+```text
+Component Structure:
+┌────────────────────────────────────┐
+│ [🔊 Read Aloud] or [⏹ Stop]       │
+│                                    │
+│ States:                            │
+│ - idle: "Read Aloud" button        │
+│ - loading: Spinner + "Loading..."  │
+│ - playing: "Stop" button + progress│
+│ - error: Toast notification        │
+└────────────────────────────────────┘
+```
+
+### Usage Examples
+```text
+Knowledge Base:
+  <TextToSpeechButton text={article.content} />
+
+51Talk Assist:
+  <TextToSpeechButton text={message.content} size="sm" />
+
+Web Rater:
+  <TextToSpeechButton text={message.content} size="sm" />
+```
+
+---
+
+## Part 7: Config Updates
+
+### `supabase/config.toml` additions
+```toml
+[functions.firecrawl-search]
+verify_jwt = false
+
+[functions.elevenlabs-tts]
+verify_jwt = false
+```
+
+---
+
+## Part 8: Implementation Order
+
+1. **Create Edge Functions**
+   - `firecrawl-search/index.ts`
+   - `elevenlabs-tts/index.ts`
+
+2. **Update Config**
+   - Add new functions to `supabase/config.toml`
+
+3. **Create Shared Component**
+   - `TextToSpeechButton.tsx`
+
+4. **Update Web Rater**
+   - Modify `web-rater-search` to use Firecrawl
+   - Add TTS button to `WebRater.tsx`
+
+5. **Update Knowledge Base**
+   - Add TTS button to article detail view
+
+6. **Update 51Talk Assist**
+   - Add TTS button to AI responses
+
+---
+
+## Part 9: User Experience Improvements
+
+### Web Rater with Real Search
+- Real-time results from educational websites
+- Actual source URLs (not hardcoded)
+- Scraped excerpts for verification
+- AI synthesis of multiple sources
+
+### Text-to-Speech Benefits
+- **Accessibility**: Helps visually impaired users
+- **Learning**: Pronunciation assistance
+- **Multitasking**: Listen while working
+- **Language Learning**: Hear proper English pronunciation
 
 ---
 
 ## Technical Notes
 
-### Security
-- Admin key validated server-side via edge function (already implemented)
-- CRM name used as login identifier
-- Temporary password reset flow enforced on first login
+### Firecrawl API Limits
+- Search: Returns up to 10 results
+- Scrape: One URL at a time
+- Rate limits: Check Firecrawl plan
 
-### Performance
-- Universal search uses local filtering + debounced API calls
-- Language toggle stores preference in localStorage
-- Status selector updates immediately with optimistic UI
+### ElevenLabs API Considerations
+- Text limit: 5000 characters per request
+- For longer content: Split into chunks
+- Use `eleven_turbo_v2_5` for speed
 
-### Data Flow for Agent Movement
-- OM: Filter teams by their business_unit_id
-- BLM: Show all teams across all business units
-- Both use existing `handleMoveAgent` function with additional business unit checks
+### Audio Handling
+- Use `fetch()` with `.blob()` for audio response
+- Create `URL.createObjectURL()` for playback
+- Clean up blob URLs after playback
+
