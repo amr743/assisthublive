@@ -1,7 +1,6 @@
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from './AppSidebar';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
-import { Badge } from '@/components/ui/badge';
 import { Bell, FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,7 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { StatusSelector } from '@/components/dashboard/StatusSelector';
+import { UniversalSearch } from './UniversalSearch';
+import { LanguageToggle } from './LanguageToggle';
+
 interface MainLayoutProps {
   children: React.ReactNode;
 }
@@ -65,7 +66,7 @@ const ALL_ROLES: AppRole[] = [
 ];
 
 export function MainLayout({ children }: MainLayoutProps) {
-  const { role, setDevRole } = useAuth();
+  const { role, setDevRole, profile } = useAuth();
 
   return (
     <SidebarProvider>
@@ -75,14 +76,27 @@ export function MainLayout({ children }: MainLayoutProps) {
           <header className="h-14 border-b border-border bg-card flex items-center justify-between px-4">
             <div className="flex items-center gap-4">
               <SidebarTrigger />
-              <Badge className={roleColors[role]}>
-                {roleLabels[role]}
-              </Badge>
+              {/* Universal Search Bar */}
+              <UniversalSearch />
             </div>
             <div className="flex items-center gap-3">
-              {/* User Status Selector */}
-              <StatusSelector />
-              {/* Dev Role Switcher */}
+              {/* User's actual name from profile */}
+              <span className="text-sm font-medium text-foreground hidden md:block">
+                {profile?.name || 'User'}
+              </span>
+              
+              {/* Language Toggle (EN/CN) */}
+              <LanguageToggle />
+              
+              {/* Notification Bell */}
+              <Button variant="ghost" size="icon" className="relative">
+                <Bell className="h-5 w-5" />
+                <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
+                  3
+                </span>
+              </Button>
+              
+              {/* Dev Role Switcher - kept for testing */}
               <div className="flex items-center gap-2 px-2 py-1 bg-amber-500/10 border border-amber-500/30 rounded-md">
                 <FlaskConical className="h-4 w-4 text-amber-500" />
                 <Select value={role} onValueChange={(value) => setDevRole(value as AppRole)}>
@@ -101,12 +115,6 @@ export function MainLayout({ children }: MainLayoutProps) {
                   </SelectContent>
                 </Select>
               </div>
-              <Button variant="ghost" size="icon" className="relative">
-                <Bell className="h-5 w-5" />
-                <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
-                  3
-                </span>
-              </Button>
             </div>
           </header>
           <main className="flex-1 p-6 bg-background overflow-auto">

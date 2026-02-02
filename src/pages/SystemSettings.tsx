@@ -3,8 +3,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function SystemSettings() {
+  const { role } = useAuth();
+  
+  // Data Management only visible to: Admin, BLM, Real-time Analyst, Reporting Team
+  const canAccessDataManagement = ['admin', 'business_line_manager', 'realtime_analyst', 'reporting_team'].includes(role);
+
   return (
     <div className="space-y-6">
       <div>
@@ -104,20 +110,23 @@ export default function SystemSettings() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Database className="h-5 w-5" />
-            Data Management
-          </CardTitle>
-          <CardDescription>Manage your data and exports</CardDescription>
-        </CardHeader>
-        <CardContent className="flex gap-4">
-          <Button variant="outline">Export Data</Button>
-          <Button variant="outline">Clear Cache</Button>
-          <Button variant="destructive">Delete Account</Button>
-        </CardContent>
-      </Card>
+      {/* Data Management - Only visible to Admin, BLM, RTA, Reporting Team */}
+      {canAccessDataManagement && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Database className="h-5 w-5" />
+              Data Management
+            </CardTitle>
+            <CardDescription>Manage your data and exports</CardDescription>
+          </CardHeader>
+          <CardContent className="flex gap-4">
+            <Button variant="outline">Export Data</Button>
+            <Button variant="outline">Clear Cache</Button>
+            <Button variant="destructive">Delete Account</Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

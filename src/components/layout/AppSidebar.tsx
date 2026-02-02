@@ -15,7 +15,6 @@ import {
   Settings, 
   Database,
   LogOut,
-  FileText,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -38,7 +37,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { StatusSelector } from '@/components/dashboard/StatusSelector';
 import logo51Talk from '@/assets/51talk-logo.jpg';
 
 const roleLabels: Record<AppRole, string> = {
@@ -57,25 +57,27 @@ const roleLabels: Record<AppRole, string> = {
   quality: 'Quality'
 };
 
-// Define tab access permissions based on role
+// Define tab access permissions based on role - UPDATED per plan
 const tabPermissions: Record<string, AppRole[]> = {
   'start-live-call': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'monitor': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'lnd_management', 'trainer', 'quality'],
-  'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
-  'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'lnd_management', 'trainer', 'quality'],
+  // UPDATED: Remove 'agent' from monitor - basic agents should NOT see Monitor
+  'monitor': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
+  'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  // UPDATED: Available to ALL roles
+  'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'coaching-hub': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  // Tickets: agents see "My Requests", others see "Tickets"
   'tickets': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  // Audit History: Senior+ only
-  'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'senior_agent', 'quality', 'trainer'],
-  // Customer Feedback: Management only (no agents, seniors, coaches, trainees)
+  'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
+  // UPDATED: Remove senior_agent and coach - management only
   'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
-  'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'role-overview': ['admin', 'business_line_manager', 'operation_manager'],
+  // Available to all with dynamic naming
   'planner': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'system-settings': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'coach', 'lnd_management', 'trainer', 'quality'],
-  'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team'],
+  'system-settings': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  // UPDATED: Add realtime_analyst
+  'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team', 'realtime_analyst'],
 };
 
 interface NavItem {
@@ -111,7 +113,14 @@ const toolsNavItems: NavItem[] = [
 
 const managementNavItems: NavItem[] = [
   { title: 'Role Overview', url: '/role-overview', icon: Users, slug: 'role-overview' },
-  { title: 'Planner', url: '/planner', icon: Calendar, slug: 'planner' },
+  { 
+    title: 'Planner', 
+    url: '/planner', 
+    icon: Calendar, 
+    slug: 'planner',
+    // UPDATED: Dynamic title for agents/trainees
+    dynamicTitle: (role) => ['agent', 'trainee'].includes(role) ? 'My Daily Workflow' : 'Planner'
+  },
   { title: 'System Settings', url: '/system-settings', icon: Settings, slug: 'system-settings' },
   { title: 'SharePoint Database', url: '/sharepoint-database', icon: Database, slug: 'sharepoint-database' },
 ];
@@ -216,29 +225,39 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter className="p-3 border-t border-sidebar-border/50">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="flex items-center gap-3 w-full p-2.5 rounded-lg hover:bg-sidebar-accent transition-all duration-200">
-              <Avatar className="h-9 w-9 ring-2 ring-sidebar-primary/20">
-                <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground text-sm font-semibold">
-                  {userInitials}
-                </AvatarFallback>
-              </Avatar>
-              {!collapsed && (
-                <div className="flex-1 text-left min-w-0">
-                  <p className="text-sm font-medium text-sidebar-foreground truncate">{profile?.name || 'User'}</p>
-                  <p className="text-xs text-sidebar-foreground/70 truncate">{roleLabels[role]}</p>
-                </div>
-              )}
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuItem onClick={handleSignOut} className="text-destructive focus:text-destructive">
-              <LogOut className="mr-2 h-4 w-4" />
-              Sign Out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex flex-col gap-2">
+          {/* Status Selector - moved from header */}
+          {!collapsed && (
+            <div className="px-2">
+              <StatusSelector />
+            </div>
+          )}
+          
+          {/* User Profile with Sign Out */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex items-center gap-3 w-full p-2.5 rounded-lg hover:bg-sidebar-accent transition-all duration-200">
+                <Avatar className="h-9 w-9 ring-2 ring-sidebar-primary/20">
+                  <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground text-sm font-semibold">
+                    {userInitials}
+                  </AvatarFallback>
+                </Avatar>
+                {!collapsed && (
+                  <div className="flex-1 text-left min-w-0">
+                    <p className="text-sm font-medium text-sidebar-foreground truncate">{profile?.name || 'User'}</p>
+                    <p className="text-xs text-sidebar-foreground/70 truncate">{roleLabels[role]}</p>
+                  </div>
+                )}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onClick={handleSignOut} className="text-destructive focus:text-destructive">
+                <LogOut className="mr-2 h-4 w-4" />
+                Sign Out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </SidebarFooter>
     </Sidebar>
   );

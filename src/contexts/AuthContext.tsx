@@ -24,6 +24,15 @@ interface Profile {
   email: string;
   avatar_url: string | null;
   team_id: string | null;
+  business_unit_id: string | null;
+  crm_name: string | null;
+  position: string | null;
+  fiftyone_email: string | null;
+  recovery_email: string | null;
+  must_reset_password: boolean | null;
+  quality_supervisor_id: string | null;
+  trainer_id: string | null;
+  small_team_id: string | null;
 }
 
 interface AuthContextType {

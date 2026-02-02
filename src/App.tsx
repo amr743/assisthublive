@@ -10,6 +10,7 @@ import { MainLayout } from "@/components/layout/MainLayout";
 // Pages
 import Dashboard from "./pages/Dashboard";
 import StartLiveCall from "./pages/StartLiveCall";
+import AdminLogin from "./pages/AdminLogin";
 import CustomerProfile from "./pages/CustomerProfile";
 import Monitor from "./pages/Monitor";
 import MetricsDashboard from "./pages/MetricsDashboard";
@@ -116,6 +117,7 @@ const App = () => (
                 <MainLayout><SharePointDatabase /></MainLayout>
               </ProtectedRoute>
             } />
+            <Route path="/admin-login" element={<AdminLogin />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>

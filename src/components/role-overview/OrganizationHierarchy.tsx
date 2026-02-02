@@ -127,7 +127,15 @@ const defaultHierarchy: HierarchyNode[] = [
             role: 'department',
             icon: <Shield className="h-4 w-4" />,
             children: [
-              { id: 'quality', label: 'Quality Analyst(s)', role: 'quality', icon: <User className="h-4 w-4" /> }
+              {
+                id: 'quality-supervisor',
+                label: 'Quality Supervisor',
+                role: 'quality',
+                icon: <User className="h-4 w-4" />,
+                children: [
+                  { id: 'quality', label: 'Quality Analyst(s)', role: 'quality', icon: <User className="h-4 w-4" /> }
+                ]
+              }
             ]
           }
         ]
