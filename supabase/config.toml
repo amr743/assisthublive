@@ -1,5 +1,17 @@
 project_id = "yonkiexrtceuwovdrejy"
 
+[functions.admin-key-login]
+verify_jwt = false
+
+[functions.create-user-credentials]
+verify_jwt = false
+
+[functions.generate-game-plan]
+verify_jwt = false
+
+[functions.web-rater-search]
+verify_jwt = false
+
 [functions.generate-call-remark]
 verify_jwt = false
 
