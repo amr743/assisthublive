@@ -41,7 +41,7 @@ export default function AdminLogin() {
         if (signInError) throw signInError;
 
         toast.success('Admin login successful');
-        navigate('/');
+        navigate('/admin');
       } else {
         toast.error(data?.message || 'Invalid admin key');
       }

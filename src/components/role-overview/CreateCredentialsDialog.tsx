@@ -43,11 +43,28 @@ interface GeneratedCredentials {
   crmName: string;
 }
 
-export function CreateCredentialsDialog() {
-  const [open, setOpen] = useState(false);
+interface CreateCredentialsDialogProps {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onSuccess?: () => void;
+  triggerButton?: boolean;
+}
+
+export function CreateCredentialsDialog({ 
+  open: controlledOpen, 
+  onOpenChange: controlledOnOpenChange,
+  onSuccess,
+  triggerButton = true 
+}: CreateCredentialsDialogProps = {}) {
+  const [internalOpen, setInternalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [credentials, setCredentials] = useState<GeneratedCredentials | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+
+  // Use controlled or internal state
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = isControlled ? (controlledOnOpenChange || (() => {})) : setInternalOpen;
 
   // Form state
   const [employeeName, setEmployeeName] = useState('');
@@ -96,6 +113,7 @@ export function CreateCredentialsDialog() {
           crmName: crmName,
         });
         toast.success('Credentials generated successfully!');
+        onSuccess?.();
       } else {
         toast.error(data?.message || 'Failed to generate credentials');
       }
@@ -119,12 +137,14 @@ export function CreateCredentialsDialog() {
       setOpen(isOpen);
       if (!isOpen) resetForm();
     }}>
-      <DialogTrigger asChild>
-        <Button>
-          <UserPlus className="mr-2 h-4 w-4" />
-          Create Credentials
-        </Button>
-      </DialogTrigger>
+      {triggerButton && (
+        <DialogTrigger asChild>
+          <Button>
+            <UserPlus className="mr-2 h-4 w-4" />
+            Create Credentials
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Create User Credentials</DialogTitle>
