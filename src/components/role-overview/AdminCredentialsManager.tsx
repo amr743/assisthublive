@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Crown, Key, Eye, EyeOff, Copy, RefreshCw, Phone, Mail, User, AlertTriangle, Check } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Crown, Key, Eye, EyeOff, Copy, RefreshCw, Phone, Mail, User, AlertTriangle, Check, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -15,30 +15,12 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 
 interface AdminUser {
+  user_id: string;
   name: string;
   email: string;
   crmName: string;
   phone: string;
-  adminKey: string;
 }
-
-// Known admin users
-const ADMIN_USERS: AdminUser[] = [
-  {
-    name: 'Allam Rafat',
-    email: 'allam@51talk.com',
-    crmName: 'EGSS-allam',
-    phone: '+201210877426',
-    adminKey: 'admin-ce42ce6e'
-  },
-  {
-    name: 'Amr Wael',
-    email: 'amrwael@51talk.com',
-    crmName: 'EG-ADM',
-    phone: '+201211814972',
-    adminKey: 'admin-508ffdc5'
-  }
-];
 
 interface GeneratedPassword {
   email: string;
@@ -47,23 +29,43 @@ interface GeneratedPassword {
 }
 
 export function AdminCredentialsManager() {
-  const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+  const [loading, setLoading] = useState(true);
   const [generatingFor, setGeneratingFor] = useState<string | null>(null);
   const [generatedPassword, setGeneratedPassword] = useState<GeneratedPassword | null>(null);
   const [showPasswordDialog, setShowPasswordDialog] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
 
-  const toggleKeyVisibility = (email: string) => {
-    setRevealedKeys(prev => ({
-      ...prev,
-      [email]: !prev[email]
-    }));
-  };
+  // Fetch admin users dynamically from database
+  useEffect(() => {
+    const fetchAdminUsers = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('user_id, name, email, crm_name, phone_number')
+          .eq('position', 'System Administrator');
 
-  const maskKey = (key: string) => {
-    if (key.length <= 10) return key;
-    return key.slice(0, 10) + '****';
-  };
+        if (error) throw error;
+
+        const admins: AdminUser[] = (data || []).map(profile => ({
+          user_id: profile.user_id,
+          name: profile.name,
+          email: profile.email,
+          crmName: profile.crm_name || 'N/A',
+          phone: profile.phone_number || 'N/A'
+        }));
+
+        setAdminUsers(admins);
+      } catch (error) {
+        console.error('Failed to fetch admin users:', error);
+        toast.error('Failed to load admin users');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAdminUsers();
+  }, []);
 
   const handleGeneratePassword = async (admin: AdminUser) => {
     setGeneratingFor(admin.email);
@@ -120,9 +122,32 @@ export function AdminCredentialsManager() {
       
       if (data?.success) {
         toast.success('Admin accounts initialized successfully');
-        // Show results
+        // Refresh admin users list
+        setLoading(true);
+        const { data: refreshedData } = await supabase
+          .from('profiles')
+          .select('user_id, name, email, crm_name, phone_number')
+          .eq('position', 'System Administrator');
+        
+        if (refreshedData) {
+          setAdminUsers(refreshedData.map(profile => ({
+            user_id: profile.user_id,
+            name: profile.name,
+            email: profile.email,
+            crmName: profile.crm_name || 'N/A',
+            phone: profile.phone_number || 'N/A'
+          })));
+        }
+        setLoading(false);
+        
+        // Show admin keys from response (only visible once)
         if (data.results && data.results.length > 0) {
-          console.log('Admin seeding results:', data.results);
+          console.log('Admin seeding results (SAVE THESE KEYS!):', data.results);
+          data.results.forEach((result: any) => {
+            if (result.adminKey) {
+              toast.info(`Admin key for ${result.email}: ${result.adminKey}`, { duration: 30000 });
+            }
+          });
         }
       } else {
         throw new Error(data?.message || 'Failed to initialize admin accounts');
@@ -130,6 +155,7 @@ export function AdminCredentialsManager() {
     } catch (error: any) {
       console.error('Seed admins error:', error);
       toast.error(error.message || 'Failed to initialize admin accounts');
+      setLoading(false);
     }
   };
 
@@ -150,105 +176,101 @@ export function AdminCredentialsManager() {
         <AlertTriangle className="h-4 w-4" />
         <AlertTitle>Security Notice</AlertTitle>
         <AlertDescription>
-          Temporary passwords are shown only once. After generation, the admin must log in using their 
-          admin key at /admin-login, then verify via OTP sent to their @51talk.com email before setting 
-          a permanent password.
+          Admin keys are generated only once during initialization and cannot be retrieved afterward. 
+          If you need new admin keys, use "Re-initialize Admin Accounts" and save the keys immediately 
+          when displayed. Admins log in at /admin-login using their unique key.
         </AlertDescription>
       </Alert>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {ADMIN_USERS.map((admin) => (
-          <Card key={admin.email} className="border-2 border-primary/20">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2">
-                  <User className="h-5 w-5" />
-                  {admin.name}
-                </CardTitle>
-                <Badge variant="destructive">Admin</Badge>
-              </div>
-              <CardDescription>System Administrator</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-sm">
-                  <Mail className="h-4 w-4 text-muted-foreground" />
-                  <span className="font-medium">Email:</span>
-                  <span>{admin.email}</span>
+      {loading ? (
+        <div className="flex items-center justify-center py-12">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <span className="ml-2 text-muted-foreground">Loading admin users...</span>
+        </div>
+      ) : adminUsers.length === 0 ? (
+        <Alert>
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>No Admin Users Found</AlertTitle>
+          <AlertDescription>
+            Click "Re-initialize Admin Accounts" to create the default admin accounts. 
+            Make sure to save the admin keys that will be displayed.
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {adminUsers.map((admin) => (
+            <Card key={admin.user_id} className="border-2 border-primary/20">
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="flex items-center gap-2">
+                    <User className="h-5 w-5" />
+                    {admin.name}
+                  </CardTitle>
+                  <Badge variant="destructive">Admin</Badge>
+                </div>
+                <CardDescription>System Administrator</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-sm">
+                    <Mail className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium">Email:</span>
+                    <span>{admin.email}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      onClick={() => handleCopy(admin.email, `Email-${admin.user_id}`)}
+                    >
+                      {copied === `Email-${admin.user_id}` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    </Button>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-sm">
+                    <User className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium">CRM:</span>
+                    <span>{admin.crmName}</span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-sm">
+                    <Phone className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium">Phone:</span>
+                    <span>{admin.phone}</span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-sm">
+                    <Key className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium">Admin Key:</span>
+                    <code className="bg-muted px-2 py-1 rounded text-xs text-muted-foreground">
+                      (stored securely - not retrievable)
+                    </code>
+                  </div>
+                </div>
+
+                <div className="flex gap-2 pt-2">
                   <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6"
-                    onClick={() => handleCopy(admin.email, 'Email')}
+                    onClick={() => handleGeneratePassword(admin)}
+                    disabled={generatingFor === admin.email}
+                    className="flex-1"
                   >
-                    {copied === 'Email' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  </Button>
-                </div>
-
-                <div className="flex items-center gap-2 text-sm">
-                  <User className="h-4 w-4 text-muted-foreground" />
-                  <span className="font-medium">CRM:</span>
-                  <span>{admin.crmName}</span>
-                </div>
-
-                <div className="flex items-center gap-2 text-sm">
-                  <Phone className="h-4 w-4 text-muted-foreground" />
-                  <span className="font-medium">Phone:</span>
-                  <span>{admin.phone}</span>
-                </div>
-
-                <div className="flex items-center gap-2 text-sm">
-                  <Key className="h-4 w-4 text-muted-foreground" />
-                  <span className="font-medium">Admin Key:</span>
-                  <code className="bg-muted px-2 py-1 rounded text-xs">
-                    {revealedKeys[admin.email] ? admin.adminKey : maskKey(admin.adminKey)}
-                  </code>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6"
-                    onClick={() => toggleKeyVisibility(admin.email)}
-                  >
-                    {revealedKeys[admin.email] ? (
-                      <EyeOff className="h-3 w-3" />
+                    {generatingFor === admin.email ? (
+                      <>
+                        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                        Generating...
+                      </>
                     ) : (
-                      <Eye className="h-3 w-3" />
+                      <>
+                        <Key className="mr-2 h-4 w-4" />
+                        Generate Temp Password
+                      </>
                     )}
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6"
-                    onClick={() => handleCopy(admin.adminKey, 'Admin Key')}
-                  >
-                    {copied === 'Admin Key' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                  </Button>
                 </div>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <Button
-                  onClick={() => handleGeneratePassword(admin)}
-                  disabled={generatingFor === admin.email}
-                  className="flex-1"
-                >
-                  {generatingFor === admin.email ? (
-                    <>
-                      <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      <Key className="mr-2 h-4 w-4" />
-                      Generate Temp Password
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {/* Password Display Dialog */}
       <Dialog open={showPasswordDialog} onOpenChange={handleClosePasswordDialog}>
@@ -305,8 +327,8 @@ export function AdminCredentialsManager() {
                 <p className="font-medium">Login Instructions:</p>
                 <ol className="list-decimal list-inside space-y-1 text-muted-foreground">
                   <li>Go to /admin-login</li>
-                  <li>Enter the admin key</li>
-                  <li>Enter email + temporary password</li>
+                  <li>Enter your admin key (provided during initialization)</li>
+                  <li>Complete auto-login or enter credentials if prompted</li>
                   <li>Verify via OTP sent to @51talk.com email</li>
                   <li>Set a new permanent password</li>
                 </ol>
