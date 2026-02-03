@@ -1,140 +1,234 @@
 
-# Admin Interface Integration & Credential System Plan
+# OTP-Secured Password Reset & Admin Keys Security Plan
 
-## Current State Analysis
+## Overview
 
-### What Already Exists
-1. **Organization Hierarchy** - Fully defined in `role_hierarchy` table with 13 roles across 6 levels
-2. **Admin Login Interface** - `/admin-login` page with key validation via `admin-key-login` edge function
-3. **Credential Generation** - `CreateCredentialsDialog` component + `create-user-credentials` edge function
-4. **Role-Based Routing** - `AppSidebar.tsx` implements `tabPermissions` for role-based navigation
-5. **Miro Integration** - `MiroBoardViewer` component with workspace secret configured
-6. **n8n Integration** - Webhook secrets and edge functions deployed
-
-### Critical Issue Identified
-**Admin user profiles are missing from the `profiles` table.** The admin users (Allam Rafat and Amr Fawzy) exist in `auth.users` but lack corresponding profile records, preventing proper authentication flow.
+This plan implements a secure One-Time PIN (OTP) verification flow for first-time password resets via @51talk.com email, along with fixing the admin_keys table security and providing guidance for testing profile access.
 
 ---
 
-## Implementation Plan
+## Part 1: Testing Profile Access by Role
 
-### Phase 1: Fix Admin User Data Integrity
+### Manual Testing Approach
+To verify the hierarchy-based RLS policies work correctly, test with these scenarios:
 
-**Database Migration:**
+| Login As | Should See | Should NOT See |
+|----------|------------|----------------|
+| Agent | Own profile only | Other agents, managers |
+| Team Leader | Own team members | Other teams |
+| Operation Manager | Their business unit | Other units |
+| Admin | All profiles | N/A |
+
+### Test Credentials
+Use the admin interface to create test users for each role, then verify access patterns.
+
+---
+
+## Part 2: Fix admin_keys Table Security
+
+### Current Issue
+The RLS policies on `admin_keys` are defined as PERMISSIVE but should be RESTRICTIVE to prevent any bypass.
+
+### Database Migration
 ```sql
--- Insert missing admin profiles
-INSERT INTO profiles (user_id, name, email, crm_name, fiftyone_email, position, must_reset_password)
-VALUES 
-  ('c4dcbf84-b0c6-4a3e-a7b4-882e0b816e6c', 'Allam Rafat', 'allam@51talk.com', 'EGSS-allam', 'allam@51talk.com', 'System Administrator', true),
-  ('e4d681d3-6c9b-4062-8ffc-70fe226fcc05', 'Amr Fawzy', 'amrwael@51talk.com', 'egsm-amr', 'amrwael@51talk.com', 'System Administrator', true);
+-- Drop existing permissive policies
+DROP POLICY IF EXISTS "No direct access to admin_keys" ON public.admin_keys;
+DROP POLICY IF EXISTS "No direct insert to admin_keys" ON public.admin_keys;
+DROP POLICY IF EXISTS "No direct update to admin_keys" ON public.admin_keys;
+DROP POLICY IF EXISTS "No direct delete from admin_keys" ON public.admin_keys;
 
--- Ensure admin roles are set
-INSERT INTO user_roles (user_id, role) VALUES
-  ('c4dcbf84-b0c6-4a3e-a7b4-882e0b816e6c', 'admin'),
-  ('e4d681d3-6c9b-4062-8ffc-70fe226fcc05', 'admin')
-ON CONFLICT (user_id) DO UPDATE SET role = 'admin';
+-- Create RESTRICTIVE policies that block ALL access
+CREATE POLICY "Block all direct SELECT on admin_keys"
+  ON public.admin_keys AS RESTRICTIVE
+  FOR SELECT TO public USING (false);
+
+CREATE POLICY "Block all direct INSERT on admin_keys"
+  ON public.admin_keys AS RESTRICTIVE
+  FOR INSERT TO authenticated WITH CHECK (false);
+
+CREATE POLICY "Block all direct UPDATE on admin_keys"
+  ON public.admin_keys AS RESTRICTIVE
+  FOR UPDATE TO authenticated USING (false);
+
+CREATE POLICY "Block all direct DELETE on admin_keys"
+  ON public.admin_keys AS RESTRICTIVE
+  FOR DELETE TO authenticated USING (false);
 ```
 
-### Phase 2: Generate New Admin Keys
+---
 
-Update the `seed-admin-users` edge function to regenerate admin keys for both users. After execution, the function returns the new keys which will be provided in the chat.
+## Part 3: OTP Email Verification System
 
-### Phase 3: Enhanced Admin Login Flow
-
-Update `AdminLogin.tsx` to handle the `requiresManualLogin` response when service role key is unavailable:
+### Architecture Flow
 
 ```text
-Flow Diagram:
-
-Admin enters key → validate_admin_key RPC → Key valid?
-                                              ├─ No → Show error
-                                              └─ Yes → Service role available?
-                                                        ├─ Yes → Auto-login with temp password
-                                                        └─ No → Show email/password form for linked user
+User logs in with temporary password
+         │
+         ▼
+ProtectedRoute detects must_reset_password = true
+         │
+         ▼
+OTP Request Dialog appears → User clicks "Send OTP"
+         │
+         ▼
+send-password-otp edge function:
+  1. Validates user session
+  2. Generates 6-digit OTP
+  3. Stores hashed OTP in password_reset_otp table
+  4. Sends email via Resend to user's @51talk.com address
+         │
+         ▼
+User enters OTP code received in email
+         │
+         ▼
+verify-password-otp edge function:
+  1. Validates OTP against stored hash
+  2. Checks expiry (15 minutes)
+  3. Returns verification token
+         │
+         ▼
+User can now set new password (existing flow)
 ```
 
-### Phase 4: Role-Based Interface Routing
+### Database Schema
 
-The system already implements role-based routing. After login, users are automatically shown sidebar items based on their role:
+**New Table: `password_reset_otp`**
 
-| Role | Interface Access |
-|------|------------------|
-| Admin | All sections + Admin Dashboard |
-| Business Line Manager | Management + All operational tabs |
-| Operation Manager | Management + Team-level views |
-| Team Leader | Operational + Team management |
-| Quality/Trainer | Specialized + Training tools |
-| Agent/Trainee | Basic operational views only |
+| Column | Type | Description |
+|--------|------|-------------|
+| id | uuid | Primary key |
+| user_id | uuid | Foreign key to auth.users |
+| otp_hash | text | bcrypt hash of 6-digit OTP |
+| email_sent_to | text | @51talk.com email address |
+| expires_at | timestamptz | Expiry time (15 min from creation) |
+| verified | boolean | Whether OTP was successfully verified |
+| attempts | integer | Failed verification attempts (max 3) |
+| created_at | timestamptz | Creation timestamp |
 
-### Phase 5: Credential Generation Flow
+### Edge Functions
 
-The existing `create-user-credentials` edge function handles:
-1. Admin authentication verification
-2. CRM name uniqueness check
-3. Email validation (@51talk.com domain)
-4. Secure password generation
-5. Profile creation with role assignment
-6. `must_reset_password` flag for first login
+**1. `send-password-otp/index.ts`**
 
----
+Responsibilities:
+- Authenticate user session
+- Generate cryptographically secure 6-digit OTP
+- Store bcrypt-hashed OTP in database
+- Send email via Resend to user's `fiftyone_email`
+- Rate limit: Max 3 OTP requests per hour
 
-## Organization Hierarchy Structure
+**2. `verify-password-otp/index.ts`**
 
-```text
-Business Line Manager (Level 1)
-├── Operations Department
-│   └── Operation Manager (Level 2)
-│       └── Team Leader (Level 3)
-│           ├── Coach (Level 4)
-│           │   └── Agent (Level 5)
-│           └── Senior Agent (Level 4)
-│               └── Agent (Level 5)
-├── Workforce Management Department
-│   ├── Admin (Level 0)
-│   ├── Real-time Analyst (Level 3)
-│   └── Reporting Team (Level 3)
-└── L&D Department
-    ├── L&D Management (Level 3)
-    ├── Trainer (Level 4)
-    │   └── Trainee (Level 5)
-    └── Quality Management
-        └── Quality Analyst (Level 3)
+Responsibilities:
+- Validate user session
+- Compare submitted OTP against stored hash
+- Enforce 3-attempt maximum
+- Check 15-minute expiry window
+- Mark OTP as verified on success
+- Return success token for password update
+
+### Frontend Components
+
+**Updated `PasswordResetDialog.tsx`**
+
+New two-step flow:
+1. **Step 1 - OTP Request**: Shows user's @51talk.com email, "Send Verification Code" button
+2. **Step 2 - OTP Verification**: 6-digit input field, resend option, countdown timer
+3. **Step 3 - Password Entry**: Existing password form (only after OTP verified)
+
+### Email Template
+
+Subject: "Your 51Talk AssistHub Verification Code"
+
+```html
+<h2>Password Reset Verification</h2>
+<p>Your one-time verification code is:</p>
+<h1 style="font-size: 32px; letter-spacing: 8px;">{{OTP_CODE}}</h1>
+<p>This code expires in 15 minutes.</p>
+<p>If you did not request this, please contact your administrator immediately.</p>
 ```
 
 ---
 
-## Files to Modify
+## Part 4: Role-to-Interface Mapping
 
-1. **Database Migration** - Create admin profiles and roles
-2. **`supabase/functions/seed-admin-users/index.ts`** - Trigger to regenerate admin keys
-3. **`src/pages/AdminLogin.tsx`** - Handle manual login fallback
-4. **`src/components/role-overview/OrganizationHierarchy.tsx`** - Enhance visual hierarchy display
+The credential creation system automatically maps positions to interfaces:
+
+| Role | Primary Interface | Tab Access |
+|------|-------------------|------------|
+| agent | Dashboard, Start Call, Planner | Basic operations |
+| senior_agent | Dashboard, Monitor, Planner | + Small team metrics |
+| coach | Dashboard, Coaching Hub | + Coaching tools |
+| team_leader | Dashboard, All operational tabs | + Team management |
+| trainer | Training tools, Knowledge Base | L&D specific |
+| quality | Monitor, Audit History | Quality management |
+| realtime_analyst | Metrics Dashboard, Conformance | WFM access |
+| reporting_team | Metrics Dashboard, Planner | Reporting only |
+| admin | Admin Dashboard, Role Overview | Full system access |
 
 ---
 
-## Technical Details
+## Files to Create/Modify
 
-### Admin Key Format
-- Pattern: `admin-xxxxxxxx` (prefix + 8-character UUID segment)
-- Storage: bcrypt-hashed in `admin_keys` table
-- Validation: `validate_admin_key()` SECURITY DEFINER function
+### New Files
+1. `supabase/functions/send-password-otp/index.ts` - OTP generation and email
+2. `supabase/functions/verify-password-otp/index.ts` - OTP verification
+3. `src/components/auth/OTPVerificationStep.tsx` - OTP input UI component
 
-### Miro Integration Secrets
-- `workspace` - Miro workspace access token
-- `mirolinkpage` - Board deep link configuration
-- Board ID: `uXjVGHKq4pk=`
+### Modified Files
+1. `src/components/auth/PasswordResetDialog.tsx` - Add OTP verification flow
+2. `src/components/ProtectedRoute.tsx` - Integrate OTP step
 
-### n8n Integration Secrets
-- `n8nworkflowsouth` - Webhook URL
-- `N8N_WEBHOOK_SECRET` - HMAC signature validation
+### Database Migration
+1. Create `password_reset_otp` table with RLS
+2. Fix `admin_keys` RLS policies
+
+---
+
+## Security Considerations
+
+1. **OTP Security**
+   - 6-digit numeric code (1,000,000 combinations)
+   - bcrypt hashed storage (no plaintext)
+   - 15-minute expiry window
+   - Maximum 3 verification attempts
+   - Rate limited to 3 requests per hour
+
+2. **Email Security**
+   - OTP only sent to verified @51talk.com addresses
+   - Email stored in profile, not user-provided
+
+3. **Admin Keys**
+   - RESTRICTIVE RLS prevents all direct table access
+   - Validation only via SECURITY DEFINER function
+
+---
+
+## Technical Specifications
+
+### OTP Generation
+```typescript
+function generateOTP(): string {
+  const array = new Uint32Array(1);
+  crypto.getRandomValues(array);
+  return String(array[0] % 1000000).padStart(6, '0');
+}
+```
+
+### Resend Integration
+Using existing `RESEND_API_KEY` secret for email delivery.
+
+### Error Handling
+- Invalid OTP: "Incorrect verification code"
+- Expired OTP: "Code has expired. Request a new one."
+- Too many attempts: "Too many failed attempts. Request a new code."
+- Rate limited: "Please wait before requesting another code."
 
 ---
 
 ## Deliverables
 
-After implementation:
-1. Admin profiles will be properly linked in the database
-2. New admin keys will be generated and provided in the chat
-3. Admin login will work end-to-end
-4. Role-based routing will function correctly
-5. Credential generation will create users with proper role assignment
+1. Fixed admin_keys RLS with RESTRICTIVE policies
+2. New password_reset_otp table with proper security
+3. Two new edge functions for OTP flow
+4. Updated password reset UI with email verification step
+5. Test guidance for profile access verification
