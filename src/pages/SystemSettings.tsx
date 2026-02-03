@@ -7,6 +7,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { TroubleshootingPanel } from '@/components/settings/TroubleshootingPanel';
 import { AIAccessControlPanel } from '@/components/settings/AIAccessControlPanel';
 import { SystemArchitecturePanel } from '@/components/settings/SystemArchitecturePanel';
+import { IntegrationFlowDashboard } from '@/components/settings/IntegrationFlowDashboard';
+import { DeploymentStatusPanel } from '@/components/settings/DeploymentStatusPanel';
 export default function SystemSettings() {
   const { role } = useAuth();
   
@@ -120,6 +122,12 @@ export default function SystemSettings() {
 
       {/* AI Troubleshooting Panel - Available to all users */}
       <TroubleshootingPanel />
+
+      {/* Integration Flow Dashboard - Visible to management roles */}
+      {canAccessArchitecture && <IntegrationFlowDashboard />}
+
+      {/* Deployment Status Panel - Visible to management roles */}
+      {canAccessArchitecture && <DeploymentStatusPanel />}
 
       {/* System Architecture Documentation - Visible to management roles */}
       {canAccessArchitecture && <SystemArchitecturePanel />}

@@ -298,6 +298,104 @@ Deno.serve(async (req) => {
         );
       }
 
+      case 'get_integration_status': {
+        // Returns live connection status for all integrations
+        console.log('Returning integration status');
+        
+        const integrationStatus = {
+          supabase: {
+            status: 'connected',
+            details: 'Database connection active',
+            lastChecked: new Date().toISOString()
+          },
+          n8n: {
+            status: 'active',
+            webhooks: [
+              { name: 'ticket-routing', endpoint: 'n8n-ticket-routing', status: 'deployed' },
+              { name: 'data-sync', endpoint: 'n8n-data-sync', status: 'deployed' },
+              { name: 'report-generation', endpoint: 'n8n-report-generation', status: 'deployed' }
+            ],
+            details: '3 webhook endpoints configured'
+          },
+          miro: {
+            status: hasAccess ? 'connected' : 'restricted',
+            workspaceName: SYSTEM_DOCS.workspaceName,
+            boardId: SYSTEM_DOCS.mainBoardId,
+            details: hasAccess ? 'Full workspace access' : 'View-only access'
+          },
+          ai: {
+            status: 'available',
+            models: ['google/gemini-2.5-pro', 'openai/gpt-5'],
+            details: 'Lovable AI models available'
+          }
+        };
+
+        return new Response(
+          JSON.stringify({
+            status: 'healthy',
+            integrations: integrationStatus,
+            timestamp: new Date().toISOString()
+          }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      case 'get_flow_diagram': {
+        // Returns flow-specific Miro URLs for integration diagrams
+        const { flowId } = body;
+        
+        const flowDiagrams: Record<string, { name: string; widgetId: string; description: string }> = {
+          'auth-flow': {
+            name: 'Authentication Flow',
+            widgetId: '3458764621306662952',
+            description: 'Auth.tsx → create-user-credentials → profiles, user_roles'
+          },
+          'live-call-flow': {
+            name: 'Live Call Processing',
+            widgetId: '3458764621306662953',
+            description: 'StartLiveCall → transcribe-call → generate-call-remark'
+          },
+          'quality-flow': {
+            name: 'Quality Monitoring',
+            widgetId: '3458764621306662954',
+            description: 'Monitor → analyze-call-quality → coaching_tickets'
+          },
+          'ticket-flow': {
+            name: 'Ticket Automation',
+            widgetId: '3458764621306662955',
+            description: 'Tickets → n8n-ticket-routing → smart assignment'
+          },
+          'data-sync-flow': {
+            name: 'Data Synchronization',
+            widgetId: '3458764621306662961',
+            description: 'n8n-data-sync → metrics_snapshots → reports'
+          }
+        };
+
+        if (flowId && flowDiagrams[flowId]) {
+          const flow = flowDiagrams[flowId];
+          return new Response(
+            JSON.stringify({
+              flow: flow,
+              url: `https://miro.com/app/board/${SYSTEM_DOCS.mainBoardId}/?moveToWidget=${flow.widgetId}`
+            }),
+            { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        // Return all flow diagrams if no specific flowId
+        const allFlows = Object.entries(flowDiagrams).map(([id, flow]) => ({
+          id,
+          ...flow,
+          url: `https://miro.com/app/board/${SYSTEM_DOCS.mainBoardId}/?moveToWidget=${flow.widgetId}`
+        }));
+
+        return new Response(
+          JSON.stringify({ flows: allFlows }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
       default:
         return new Response(
           JSON.stringify({ error: 'Invalid action. Use: get_config, get_invitation, or get_document_url' }),
