@@ -37,10 +37,10 @@ serve(async (req) => {
       { auth: { autoRefreshToken: false, persistSession: false } }
     );
 
-    // Fetch active admin keys from database
+    // Fetch active admin keys from database (including linked_user_id)
     const { data: adminKeys, error: fetchError } = await supabaseAdmin
       .from('admin_keys')
-      .select('id, key_hash')
+      .select('id, key_hash, linked_user_id')
       .eq('is_active', true);
 
     if (fetchError) {
@@ -59,13 +59,13 @@ serve(async (req) => {
       );
     }
 
-    // Verify the provided key against stored hashes (using sync to avoid Worker issues)
-    let matchedKeyId: string | null = null;
+    // Verify the provided key against stored hashes
+    let matchedKey: { id: string; linked_user_id: string | null } | null = null;
     for (const key of adminKeys) {
       try {
         const isMatch = compareSync(adminKey, key.key_hash);
         if (isMatch) {
-          matchedKeyId = key.id;
+          matchedKey = { id: key.id, linked_user_id: key.linked_user_id };
           break;
         }
       } catch (hashError) {
@@ -74,7 +74,7 @@ serve(async (req) => {
       }
     }
 
-    if (!matchedKeyId) {
+    if (!matchedKey) {
       console.log('Invalid admin key attempt at:', new Date().toISOString());
       return new Response(
         JSON.stringify({ success: false, message: 'Invalid admin key' }),
@@ -86,43 +86,33 @@ serve(async (req) => {
     await supabaseAdmin
       .from('admin_keys')
       .update({ last_used_at: new Date().toISOString() })
-      .eq('id', matchedKeyId);
+      .eq('id', matchedKey.id);
 
-    // Check if admin user exists, if not create one
-    const adminEmail = 'admin@51talk-quality.system';
-    
     // Generate a secure one-time password for this session
     const oneTimePassword = generateSecurePassword();
+    
+    let adminUser: { id: string; email?: string } | null = null;
+    let adminEmail: string;
 
-    // Try to get existing admin user
-    const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
-    let adminUser = existingUsers?.users?.find(u => u.email === adminEmail);
+    // Check if this key is linked to a specific user
+    if (matchedKey.linked_user_id) {
+      // Get the linked user's details
+      const { data: userData, error: userError } = await supabaseAdmin.auth.admin.getUserById(
+        matchedKey.linked_user_id
+      );
 
-    if (!adminUser) {
-      // Create admin user with secure password
-      const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
-        email: adminEmail,
-        password: oneTimePassword,
-        email_confirm: true,
-        user_metadata: { name: 'System Admin' }
-      });
-
-      if (createError) {
-        console.error('Error creating admin user:', createError);
-        throw createError;
+      if (userError || !userData?.user) {
+        console.error('Error fetching linked user:', userError);
+        return new Response(
+          JSON.stringify({ success: false, message: 'Linked admin user not found' }),
+          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
       }
 
-      adminUser = newUser?.user;
+      adminUser = userData.user;
+      adminEmail = adminUser.email!;
 
-      // Assign admin role
-      if (adminUser) {
-        await supabaseAdmin.from('user_roles').upsert({
-          user_id: adminUser.id,
-          role: 'admin'
-        });
-      }
-    } else {
-      // Update password for existing admin user to the new one-time password
+      // Update the linked user's password
       const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
         adminUser.id,
         { password: oneTimePassword }
@@ -130,15 +120,76 @@ serve(async (req) => {
 
       if (updateError) {
         console.error('Error updating admin password:', updateError);
-        throw updateError;
+        return new Response(
+          JSON.stringify({ success: false, message: 'Failed to prepare admin login' }),
+          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
       }
+
+      // Get admin name from profile for logging
+      const { data: profileData } = await supabaseAdmin
+        .from('profiles')
+        .select('name, crm_name')
+        .eq('user_id', adminUser.id)
+        .single();
+
+      console.log('Admin key login successful for:', profileData?.name || adminEmail, 'at:', new Date().toISOString());
+
+    } else {
+      // Legacy fallback: No linked user, create/use generic admin (should not happen after migration)
+      console.warn('Admin key without linked user used - this is deprecated');
+      
+      adminEmail = 'admin@51talk-quality.system';
+      
+      const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
+      adminUser = existingUsers?.users?.find(u => u.email === adminEmail) || null;
+
+      if (!adminUser) {
+        // Create generic admin user
+        const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
+          email: adminEmail,
+          password: oneTimePassword,
+          email_confirm: true,
+          user_metadata: { name: 'System Admin' }
+        });
+
+        if (createError) {
+          console.error('Error creating admin user:', createError);
+          throw createError;
+        }
+
+        adminUser = newUser?.user || null;
+
+        if (adminUser) {
+          await supabaseAdmin.from('user_roles').upsert({
+            user_id: adminUser.id,
+            role: 'admin'
+          });
+        }
+      } else {
+        // Update password for existing generic admin
+        const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+          adminUser.id,
+          { password: oneTimePassword }
+        );
+
+        if (updateError) {
+          console.error('Error updating admin password:', updateError);
+          throw updateError;
+        }
+      }
+
+      console.log('Legacy admin key login at:', new Date().toISOString());
     }
 
-    // Log admin access
-    console.log('Admin key login successful at:', new Date().toISOString());
+    if (!adminUser) {
+      return new Response(
+        JSON.stringify({ success: false, message: 'Failed to authenticate admin' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
 
     // Return credentials for one-time use
-    // The password is generated fresh each time and not stored in code
     return new Response(
       JSON.stringify({
         success: true,

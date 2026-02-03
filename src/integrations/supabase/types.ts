@@ -21,6 +21,7 @@ export type Database = {
           is_active: boolean | null
           key_hash: string
           last_used_at: string | null
+          linked_user_id: string | null
         }
         Insert: {
           created_at?: string | null
@@ -28,6 +29,7 @@ export type Database = {
           is_active?: boolean | null
           key_hash: string
           last_used_at?: string | null
+          linked_user_id?: string | null
         }
         Update: {
           created_at?: string | null
@@ -35,6 +37,7 @@ export type Database = {
           is_active?: boolean | null
           key_hash?: string
           last_used_at?: string | null
+          linked_user_id?: string | null
         }
         Relationships: []
       }
