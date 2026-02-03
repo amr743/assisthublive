@@ -275,13 +275,13 @@ export function DPRReportTable({
                     {sortField === 'referral_leads_achieved' && (sortDirection === 'desc' ? ' ↓' : ' ↑')}
                   </TableHead>
                   <TableHead>SOP FC</TableHead>
-                  <TableHead>SOP Abs</TableHead>
+                  <TableHead>SOP ABS</TableHead>
                   <TableHead>SOP CI</TableHead>
                   <TableHead 
                     className="cursor-pointer hover:bg-muted/50"
                     onClick={() => handleSort('sop_total_score')}
                   >
-                    SOP Total
+                    SOP Score
                     {sortField === 'sop_total_score' && (sortDirection === 'desc' ? ' ↓' : ' ↑')}
                   </TableHead>
                   <TableHead 
@@ -295,55 +295,48 @@ export function DPRReportTable({
               </TableHeader>
               <TableBody>
                 {sortedData.map((row) => {
-                  const convRate = row.total_leads > 0 
-                    ? ((row.total_leads - (row.total_leads * (1 - row.class_12_plus_pct / 100))) / row.total_leads * 100).toFixed(1)
-                    : '0';
                   const refConv = getRefConversionRate(row.referral_leads_achieved, row.referral_leads_target);
+                  
+                  // Calculate on-time counts from percentage and total
+                  const sopFCOnTime = Math.round(row.sop_first_call_total * (row.sop_first_call_pct / 100));
+                  const sopAbsOnTime = Math.round(row.sop_absence_total * (row.sop_absence_pct / 100));
+                  const sopCIOnTime = Math.round(row.sop_class_interruption_total * (row.sop_class_interruption_pct / 100));
                   
                   return (
                     <TableRow key={row.id}>
                       <TableCell className="sticky left-0 bg-background z-10 font-medium">
-                        <div>
-                          <div>{row.agent_crm_name}</div>
-                          <div className="text-xs text-muted-foreground">{row.team_name}</div>
-                        </div>
+                        <div className="text-amber-500 font-medium">{row.agent_crm_name}</div>
                       </TableCell>
                       <TableCell>
-                        <span className={cn("font-medium", getScoreColor(row.class_12_plus_pct, 50))}>
+                        <span className="text-amber-500 font-medium">
                           {row.class_12_plus_pct.toFixed(1)}%
                         </span>
-                        <div className="text-xs text-muted-foreground">{row.total_leads} leads</div>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={cn(
-                          refConv > 0 ? 'border-emerald-500 text-emerald-500' : 'border-muted text-muted-foreground'
-                        )}>
-                          {refConv > 0 ? `${refConv}%` : '0%'}
-                        </Badge>
+                        <span className={cn("font-medium", refConv >= 50 ? 'text-foreground' : 'text-muted-foreground')}>
+                          {refConv}%
+                        </span>
                       </TableCell>
                       <TableCell>
-                        <span className={cn("font-medium", getScoreColor(refConv, 50))}>
+                        <span className="font-medium">
                           {row.referral_leads_achieved}
                         </span>
-                        <span className="text-muted-foreground">/{row.referral_leads_target}</span>
+                      </TableCell>
+                      {/* SOP shown as fraction: on-time/total */}
+                      <TableCell>
+                        <span className={cn("font-mono text-sm", getScoreColor(row.sop_first_call_pct, 85))}>
+                          {sopFCOnTime}/{row.sop_first_call_total}
+                        </span>
                       </TableCell>
                       <TableCell>
-                        <span className={cn("text-sm", getScoreColor(row.sop_first_call_pct, 85))}>
-                          {row.sop_first_call_pct.toFixed(0)}%
+                        <span className={cn("font-mono text-sm", getScoreColor(row.sop_absence_pct, 85))}>
+                          {sopAbsOnTime}/{row.sop_absence_total}
                         </span>
-                        <div className="text-xs text-muted-foreground">{row.sop_first_call_total}</div>
                       </TableCell>
                       <TableCell>
-                        <span className={cn("text-sm", getScoreColor(row.sop_absence_pct, 85))}>
-                          {row.sop_absence_pct.toFixed(0)}%
+                        <span className={cn("font-mono text-sm", getScoreColor(row.sop_class_interruption_pct, 85))}>
+                          {sopCIOnTime}/{row.sop_class_interruption_total}
                         </span>
-                        <div className="text-xs text-muted-foreground">{row.sop_absence_total}</div>
-                      </TableCell>
-                      <TableCell>
-                        <span className={cn("text-sm", getScoreColor(row.sop_class_interruption_pct, 85))}>
-                          {row.sop_class_interruption_pct.toFixed(0)}%
-                        </span>
-                        <div className="text-xs text-muted-foreground">{row.sop_class_interruption_total}</div>
                       </TableCell>
                       <TableCell>
                         <span className={cn("font-bold", getScoreColor(row.sop_total_score, 85))}>

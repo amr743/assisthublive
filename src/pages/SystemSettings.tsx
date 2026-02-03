@@ -1,4 +1,4 @@
-import { Settings, Bell, Shield, Palette, Globe, Database, Wrench } from 'lucide-react';
+import { Settings, Bell, Shield, Palette, Globe, Database, Wrench, Bot } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -6,12 +6,16 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
 import { WorkflowPanel } from '@/components/settings/WorkflowPanel';
 import { TroubleshootingPanel } from '@/components/settings/TroubleshootingPanel';
+import { AIAccessControlPanel } from '@/components/settings/AIAccessControlPanel';
 
 export default function SystemSettings() {
   const { role } = useAuth();
   
   // Data Management only visible to: Admin, BLM, Real-time Analyst, Reporting Team
   const canAccessDataManagement = ['admin', 'business_line_manager', 'realtime_analyst', 'reporting_team'].includes(role);
+  
+  // AI Access Control only visible to Admin
+  const canAccessAIControl = role === 'admin';
 
   return (
     <div className="space-y-6">
@@ -117,6 +121,9 @@ export default function SystemSettings() {
 
       {/* AI Troubleshooting Panel - Available to all users */}
       <TroubleshootingPanel />
+
+      {/* AI Access Control - Only visible to Admin */}
+      {canAccessAIControl && <AIAccessControlPanel />}
 
       {/* Data Management - Only visible to Admin, BLM, RTA, Reporting Team */}
       {canAccessDataManagement && (
