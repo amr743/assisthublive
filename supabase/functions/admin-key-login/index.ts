@@ -1,6 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { compareSync } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
-import { getAdminClient, logAdminOperation } from "../_shared/admin-service.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -30,57 +29,39 @@ serve(async (req) => {
       );
     }
 
-    // Get admin client using admin service token (ghhhh with fallback)
-    const { client: supabaseAdmin, error: adminError, tokenSource } = getAdminClient();
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
     
-    if (adminError || !supabaseAdmin) {
-      console.error('Failed to initialize admin client:', adminError);
+    if (!supabaseUrl || !supabaseAnonKey) {
+      console.error('Missing SUPABASE_URL or SUPABASE_ANON_KEY');
+      return new Response(
+        JSON.stringify({ success: false, message: 'Server configuration error' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Create client with anon key for calling database functions
+    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+
+    console.log('Validating admin key using database function...');
+
+    // Validate admin key using the SECURITY DEFINER function
+    const { data: validationResult, error: validationError } = await supabase
+      .rpc('validate_admin_key', { input_key: adminKey });
+
+    if (validationError) {
+      console.error('Validation error:', validationError);
       return new Response(
         JSON.stringify({ success: false, message: 'Authentication service error' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
-    
-    logAdminOperation('admin_key_login_attempt', null, { tokenSource });
 
-    // Fetch active admin keys from database (including linked_user_id)
-    const { data: adminKeys, error: fetchError } = await supabaseAdmin
-      .from('admin_keys')
-      .select('id, key_hash, linked_user_id')
-      .eq('is_active', true);
-
-    if (fetchError) {
-      console.error('Error fetching admin keys:', fetchError);
-      return new Response(
-        JSON.stringify({ success: false, message: 'Authentication service error' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    if (!adminKeys || adminKeys.length === 0) {
-      console.log('No active admin keys configured');
-      return new Response(
-        JSON.stringify({ success: false, message: 'Admin access not configured' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Verify the provided key against stored hashes
-    let matchedKey: { id: string; linked_user_id: string | null } | null = null;
-    for (const key of adminKeys) {
-      try {
-        const isMatch = compareSync(adminKey, key.key_hash);
-        if (isMatch) {
-          matchedKey = { id: key.id, linked_user_id: key.linked_user_id };
-          break;
-        }
-      } catch (hashError) {
-        console.error('Hash comparison error:', hashError);
-        continue;
-      }
-    }
-
-    if (!matchedKey) {
+    // Check if validation succeeded
+    const validation = validationResult?.[0];
+    if (!validation?.is_valid) {
       console.log('Invalid admin key attempt at:', new Date().toISOString());
       return new Response(
         JSON.stringify({ success: false, message: 'Invalid admin key' }),
@@ -88,11 +69,40 @@ serve(async (req) => {
       );
     }
 
-    // Update last_used_at for the matched key
-    await supabaseAdmin
-      .from('admin_keys')
-      .update({ last_used_at: new Date().toISOString() })
-      .eq('id', matchedKey.id);
+    console.log('Admin key validated successfully. Key ID:', validation.key_id);
+
+    // Get service role key for admin operations
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    
+    // Check if we have a proper service role key (should be a JWT, 200+ chars)
+    if (!serviceRoleKey || serviceRoleKey.length < 100) {
+      // Fallback: Return success but let the client know they need to sign in normally
+      // The admin key was validated, but we can't create a temp password without service role
+      console.log('Service role key not available, returning validation success only');
+      
+      if (validation.linked_user_id) {
+        // Return the linked user info so client can handle authentication differently
+        return new Response(
+          JSON.stringify({ 
+            success: true, 
+            requiresManualLogin: true,
+            linkedUserId: validation.linked_user_id,
+            message: 'Admin key valid. Please sign in with your credentials.' 
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      
+      return new Response(
+        JSON.stringify({ success: false, message: 'Admin authentication unavailable' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Create admin client for user operations
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
 
     // Generate a secure one-time password for this session
     const oneTimePassword = generateSecurePassword();
@@ -101,10 +111,10 @@ serve(async (req) => {
     let adminEmail: string;
 
     // Check if this key is linked to a specific user
-    if (matchedKey.linked_user_id) {
+    if (validation.linked_user_id) {
       // Get the linked user's details
       const { data: userData, error: userError } = await supabaseAdmin.auth.admin.getUserById(
-        matchedKey.linked_user_id
+        validation.linked_user_id
       );
 
       if (userError || !userData?.user) {
@@ -132,17 +142,10 @@ serve(async (req) => {
         );
       }
 
-      // Get admin name from profile for logging
-      const { data: profileData } = await supabaseAdmin
-        .from('profiles')
-        .select('name, crm_name')
-        .eq('user_id', adminUser.id)
-        .single();
-
-      console.log('Admin key login successful for:', profileData?.name || adminEmail, 'at:', new Date().toISOString());
+      console.log('Admin key login successful for user:', adminEmail, 'at:', new Date().toISOString());
 
     } else {
-      // Legacy fallback: No linked user, create/use generic admin (should not happen after migration)
+      // Legacy fallback: No linked user
       console.warn('Admin key without linked user used - this is deprecated');
       
       adminEmail = 'admin@51talk-quality.system';
@@ -167,7 +170,7 @@ serve(async (req) => {
         adminUser = newUser?.user || null;
 
         if (adminUser) {
-          await supabaseAdmin.from('user_roles').upsert({
+          await supabase.from('user_roles').upsert({
             user_id: adminUser.id,
             role: 'admin'
           });
