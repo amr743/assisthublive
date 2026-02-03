@@ -1559,6 +1559,13 @@ export type Database = {
         Returns: boolean
       }
       get_hierarchy_members: { Args: { _user_id: string }; Returns: string[] }
+      get_login_email_by_crm: {
+        Args: { crm_name_input: string }
+        Returns: {
+          email: string
+          fiftyone_email: string
+        }[]
+      }
       get_small_team_members: { Args: { _user_id: string }; Returns: string[] }
       get_tab_restrictions: {
         Args: { _tab_slug: string; _user_id: string }
