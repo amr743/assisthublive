@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { authenticateRequest, authErrorResponse, authorizeRole, ADMIN_ROLES } from "../_shared/auth.ts";
 import { validators, validationErrorResponse, VALID_USER_ROLES } from "../_shared/validation.ts";
+import { getAdminClient, logAdminOperation } from "../_shared/admin-service.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -71,12 +71,22 @@ serve(async (req) => {
       return validationErrorResponse(errors);
     }
 
-    // Create Supabase admin client (only after authorization)
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    );
+    // Get admin client using admin service token (ghhhh with fallback)
+    const { client: supabaseAdmin, error: adminError, tokenSource } = getAdminClient();
+    
+    if (adminError || !supabaseAdmin) {
+      console.error('Failed to initialize admin client:', adminError);
+      return new Response(
+        JSON.stringify({ success: false, message: 'Admin service unavailable' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+    
+    logAdminOperation('create_user_credentials', auth.user!.id, { 
+      newUserEmail: fiftyOneEmail, 
+      newUserRole,
+      tokenSource 
+    });
 
     // Check if CRM name already exists
     const { data: existingProfile } = await supabaseAdmin
