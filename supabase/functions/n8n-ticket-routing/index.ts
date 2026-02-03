@@ -20,6 +20,56 @@ interface AgentWorkload {
   openTickets: number;
 }
 
+// HMAC signature verification for webhook security
+async function verifyWebhookSignature(
+  payload: string,
+  signature: string | null,
+  secret: string
+): Promise<boolean> {
+  if (!signature || !secret) {
+    return false;
+  }
+
+  try {
+    const encoder = new TextEncoder();
+    const keyData = encoder.encode(secret);
+    const messageData = encoder.encode(payload);
+
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      keyData,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+
+    const signatureBuffer = await crypto.subtle.sign(
+      "HMAC",
+      cryptoKey,
+      messageData
+    );
+
+    const expectedSignature = Array.from(new Uint8Array(signatureBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+
+    // Constant-time comparison to prevent timing attacks
+    if (signature.length !== expectedSignature.length) {
+      return false;
+    }
+
+    let result = 0;
+    for (let i = 0; i < signature.length; i++) {
+      result |= signature.charCodeAt(i) ^ expectedSignature.charCodeAt(i);
+    }
+
+    return result === 0;
+  } catch (error) {
+    console.error("Signature verification error:", error);
+    return false;
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -27,13 +77,47 @@ serve(async (req) => {
 
   try {
     console.log("n8n Ticket Routing webhook received");
+
+    // Get the webhook secret from environment - REQUIRED for security
+    const webhookSecret = Deno.env.get("N8N_WEBHOOK_SECRET");
+    
+    // CRITICAL: Reject requests if webhook secret is not configured
+    if (!webhookSecret) {
+      console.error("N8N_WEBHOOK_SECRET not configured - rejecting request for security");
+      return new Response(
+        JSON.stringify({ error: "Webhook authentication not configured. Please set N8N_WEBHOOK_SECRET." }),
+        { 
+          status: 503, 
+          headers: { ...corsHeaders, "Content-Type": "application/json" } 
+        }
+      );
+    }
+    
+    // Get the raw body for signature verification
+    const rawBody = await req.text();
+    
+    // Verify webhook signature - MANDATORY
+    const signature = req.headers.get("x-n8n-signature");
+    const isValid = await verifyWebhookSignature(rawBody, signature, webhookSecret);
+    
+    if (!isValid) {
+      console.error("Invalid webhook signature - rejecting request");
+      return new Response(
+        JSON.stringify({ error: "Invalid webhook signature" }),
+        { 
+          status: 401, 
+          headers: { ...corsHeaders, "Content-Type": "application/json" } 
+        }
+      );
+    }
+    console.log("Webhook signature verified successfully");
     
     const supabaseClient = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    const payload: TicketRoutingRequest = await req.json();
+    const payload: TicketRoutingRequest = JSON.parse(rawBody);
     console.log("Payload:", JSON.stringify(payload));
 
     const { ticketId, ticketType, priority, teamId } = payload;

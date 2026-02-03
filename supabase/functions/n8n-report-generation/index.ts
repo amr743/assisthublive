@@ -16,6 +16,56 @@ interface ReportRequest {
   format?: "json" | "csv" | "summary";
 }
 
+// HMAC signature verification for webhook security
+async function verifyWebhookSignature(
+  payload: string,
+  signature: string | null,
+  secret: string
+): Promise<boolean> {
+  if (!signature || !secret) {
+    return false;
+  }
+
+  try {
+    const encoder = new TextEncoder();
+    const keyData = encoder.encode(secret);
+    const messageData = encoder.encode(payload);
+
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      keyData,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+
+    const signatureBuffer = await crypto.subtle.sign(
+      "HMAC",
+      cryptoKey,
+      messageData
+    );
+
+    const expectedSignature = Array.from(new Uint8Array(signatureBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+
+    // Constant-time comparison to prevent timing attacks
+    if (signature.length !== expectedSignature.length) {
+      return false;
+    }
+
+    let result = 0;
+    for (let i = 0; i < signature.length; i++) {
+      result |= signature.charCodeAt(i) ^ expectedSignature.charCodeAt(i);
+    }
+
+    return result === 0;
+  } catch (error) {
+    console.error("Signature verification error:", error);
+    return false;
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -24,19 +74,53 @@ serve(async (req) => {
   try {
     console.log("n8n Report Generation webhook received");
 
+    // Get the webhook secret from environment - REQUIRED for security
+    const webhookSecret = Deno.env.get("N8N_WEBHOOK_SECRET");
+    
+    // CRITICAL: Reject requests if webhook secret is not configured
+    if (!webhookSecret) {
+      console.error("N8N_WEBHOOK_SECRET not configured - rejecting request for security");
+      return new Response(
+        JSON.stringify({ error: "Webhook authentication not configured. Please set N8N_WEBHOOK_SECRET." }),
+        { 
+          status: 503, 
+          headers: { ...corsHeaders, "Content-Type": "application/json" } 
+        }
+      );
+    }
+    
+    // Get the raw body for signature verification
+    const rawBody = await req.text();
+    
+    // Verify webhook signature - MANDATORY
+    const signature = req.headers.get("x-n8n-signature");
+    const isValid = await verifyWebhookSignature(rawBody, signature, webhookSecret);
+    
+    if (!isValid) {
+      console.error("Invalid webhook signature - rejecting request");
+      return new Response(
+        JSON.stringify({ error: "Invalid webhook signature" }),
+        { 
+          status: 401, 
+          headers: { ...corsHeaders, "Content-Type": "application/json" } 
+        }
+      );
+    }
+    console.log("Webhook signature verified successfully");
+
     const supabaseClient = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    const payload: ReportRequest = await req.json();
+    const payload: ReportRequest = JSON.parse(rawBody);
     console.log("Report type:", payload.reportType);
 
     const today = new Date().toISOString().split("T")[0];
     const startDate = payload.dateRange?.start || today;
     const endDate = payload.dateRange?.end || today;
 
-    let reportData: any = {};
+    let reportData: Record<string, unknown> = {};
     let summary: string = "";
 
     switch (payload.reportType) {
@@ -59,7 +143,7 @@ serve(async (req) => {
           aggregates: calculateDPRAggregates(dprData || []),
         };
 
-        summary = `Daily Performance Report (${startDate} to ${endDate}): ${reportData.totalAgents} agents, avg class consumption ${reportData.aggregates.avgClass12Plus}%`;
+        summary = `Daily Performance Report (${startDate} to ${endDate}): ${reportData.totalAgents} agents, avg class consumption ${(reportData.aggregates as Record<string, unknown>).avgClass12Plus}%`;
         break;
 
       case "weekly_summary":
@@ -167,9 +251,9 @@ serve(async (req) => {
     }
 
     // Format output based on request
-    let output: any;
+    let output: unknown;
     if (payload.format === "csv") {
-      output = convertToCSV(reportData.records || []);
+      output = convertToCSV((reportData.records as Record<string, unknown>[]) || []);
     } else if (payload.format === "summary") {
       output = { summary, aggregates: reportData.aggregates || reportData.byStatus };
     } else {
@@ -197,13 +281,13 @@ serve(async (req) => {
   }
 });
 
-function calculateDPRAggregates(data: any[]) {
+function calculateDPRAggregates(data: Record<string, unknown>[]) {
   if (data.length === 0) return { avgClass12Plus: 0, avgSOP: 0, avgQuality: 0 };
   
-  const sum = data.reduce((acc, d) => ({
-    class12Plus: acc.class12Plus + (d.class_12_plus_pct || 0),
-    sop: acc.sop + (d.sop_total_score || 0),
-    quality: acc.quality + (d.quality_score || 0),
+  const sum = data.reduce<{ class12Plus: number; sop: number; quality: number }>((acc, d) => ({
+    class12Plus: acc.class12Plus + ((d.class_12_plus_pct as number) || 0),
+    sop: acc.sop + ((d.sop_total_score as number) || 0),
+    quality: acc.quality + ((d.quality_score as number) || 0),
   }), { class12Plus: 0, sop: 0, quality: 0 });
 
   return {
@@ -213,7 +297,7 @@ function calculateDPRAggregates(data: any[]) {
   };
 }
 
-function convertToCSV(records: any[]): string {
+function convertToCSV(records: Record<string, unknown>[]): string {
   if (records.length === 0) return "";
   
   const headers = Object.keys(records[0]).filter(k => typeof records[0][k] !== "object");
