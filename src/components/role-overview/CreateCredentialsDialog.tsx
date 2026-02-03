@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UserPlus, Mail, Building, Key, Copy, Check } from 'lucide-react';
+import { UserPlus, Mail, Phone, Key, Copy, Check } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -73,6 +73,7 @@ export function CreateCredentialsDialog({
   const [role, setRole] = useState('');
   const [fiftyOneEmail, setFiftyOneEmail] = useState('');
   const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
 
   const resetForm = () => {
     setEmployeeName('');
@@ -81,6 +82,7 @@ export function CreateCredentialsDialog({
     setRole('');
     setFiftyOneEmail('');
     setRecoveryEmail('');
+    setPhoneNumber('');
     setCredentials(null);
   };
 
@@ -101,6 +103,7 @@ export function CreateCredentialsDialog({
           role,
           fiftyOneEmail,
           recoveryEmail,
+          phoneNumber,
         },
       });
 
@@ -228,6 +231,21 @@ export function CreateCredentialsDialog({
                   placeholder="name@gmail.com"
                   value={recoveryEmail}
                   onChange={(e) => setRecoveryEmail(e.target.value)}
+                  className="pl-10"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="phoneNumber">Phone Number</Label>
+              <div className="relative">
+                <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  id="phoneNumber"
+                  type="tel"
+                  placeholder="+20..."
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
                   className="pl-10"
                 />
               </div>

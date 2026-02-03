@@ -38,7 +38,7 @@ serve(async (req) => {
       return authErrorResponse('Admin access required to create user credentials', 403);
     }
 
-    const { employeeName, crmName, position, role: newUserRole, fiftyOneEmail, recoveryEmail } = await req.json();
+    const { employeeName, crmName, position, role: newUserRole, fiftyOneEmail, recoveryEmail, phoneNumber } = await req.json();
 
     // INPUT VALIDATION
     const errors: string[] = [];
@@ -155,6 +155,7 @@ serve(async (req) => {
         position: position || null,
         fiftyone_email: fiftyOneEmail,
         recovery_email: recoveryEmail || null,
+        phone_number: phoneNumber || null,
         must_reset_password: true
       })
       .eq('user_id', userId);

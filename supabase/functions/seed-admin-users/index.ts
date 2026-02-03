@@ -13,12 +13,14 @@ const ADMIN_USERS = [
     employeeName: 'Allam Rafat',
     crmName: 'EGSS-allam',
     email: 'allam@51talk.com',
+    phone: '+201210877426',
     position: 'System Administrator'
   },
   {
-    employeeName: 'Amr Fawzy',
-    crmName: 'egsm-amr',
+    employeeName: 'Amr Wael',
+    crmName: 'EG-ADM',
     email: 'amrwael@51talk.com',
+    phone: '+201211814972',
     position: 'System Administrator'
   }
 ];
@@ -133,6 +135,7 @@ serve(async (req) => {
               name: admin.employeeName,
               crm_name: admin.crmName,
               fiftyone_email: admin.email,
+              phone_number: admin.phone,
               position: admin.position,
               must_reset_password: true
             })
@@ -202,6 +205,7 @@ serve(async (req) => {
               name: admin.employeeName,
               crm_name: admin.crmName,
               fiftyone_email: admin.email,
+              phone_number: admin.phone,
               position: admin.position,
               must_reset_password: true
             })
