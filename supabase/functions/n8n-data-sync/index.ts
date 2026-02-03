@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { validators, sanitizeText, sanitizeJsonb, validationErrorResponse, VALID_SYNC_TYPES } from "../_shared/validation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -8,7 +9,7 @@ const corsHeaders = {
 
 interface SyncRequest {
   syncType: "notion_kb" | "metrics_import" | "dpr_update" | "full_sync";
-  data?: any[];
+  data?: unknown[];
   notionPageId?: string;
   sourceSystem?: string;
 }
@@ -63,6 +64,113 @@ async function verifyWebhookSignature(
   }
 }
 
+/**
+ * Validate and sanitize a knowledge article from Notion sync
+ */
+function validateKnowledgeArticle(article: unknown): { valid: boolean; data?: Record<string, unknown>; error?: string } {
+  if (!validators.object(article)) {
+    return { valid: false, error: 'Article must be an object' };
+  }
+  
+  const obj = article as Record<string, unknown>;
+  
+  // Validate required fields
+  if (typeof obj.title !== 'string' || obj.title.length === 0) {
+    return { valid: false, error: 'Missing or invalid title' };
+  }
+  if (typeof obj.content !== 'string' || obj.content.length === 0) {
+    return { valid: false, error: 'Missing or invalid content' };
+  }
+  
+  // Validate tags if present
+  if (obj.tags !== undefined && !validators.stringArray(obj.tags, 20, 100)) {
+    return { valid: false, error: 'Tags must be an array of strings (max 20 items, 100 chars each)' };
+  }
+  
+  return {
+    valid: true,
+    data: {
+      title: sanitizeText(obj.title).substring(0, 500),
+      content: sanitizeText(obj.content).substring(0, 50000),
+      category: sanitizeText(String(obj.category || 'General')).substring(0, 100),
+      article_number: sanitizeText(String(obj.notionPageId || obj.id || '')).substring(0, 100),
+      tags: Array.isArray(obj.tags) ? obj.tags.slice(0, 20).map(t => sanitizeText(String(t)).substring(0, 100)) : [],
+      is_published: true,
+      created_by: obj.createdBy || '00000000-0000-0000-0000-000000000000',
+      updated_at: new Date().toISOString()
+    }
+  };
+}
+
+/**
+ * Validate and sanitize a metrics import record
+ */
+function validateMetricsRecord(metric: unknown): { valid: boolean; data?: Record<string, unknown>; error?: string } {
+  if (!validators.object(metric)) {
+    return { valid: false, error: 'Metric must be an object' };
+  }
+  
+  const obj = metric as Record<string, unknown>;
+  
+  if (typeof obj.agentCrmName !== 'string' || obj.agentCrmName.length === 0) {
+    return { valid: false, error: 'Missing or invalid agentCrmName' };
+  }
+  
+  // Sanitize and limit the raw_data size
+  const sanitizedRawData = sanitizeJsonb(obj, 3, 0); // Max depth 3 for metrics
+  
+  return {
+    valid: true,
+    data: {
+      agent_crm_name: sanitizeText(obj.agentCrmName).substring(0, 200),
+      team_name: obj.teamName ? sanitizeText(String(obj.teamName)).substring(0, 200) : null,
+      data_type: obj.dataType || 'class_consumption',
+      raw_data: sanitizedRawData,
+      import_date: new Date().toISOString().split("T")[0]
+    }
+  };
+}
+
+/**
+ * Validate and sanitize a DPR update record
+ */
+function validateDprRecord(dpr: unknown): { valid: boolean; data?: Record<string, unknown>; error?: string } {
+  if (!validators.object(dpr)) {
+    return { valid: false, error: 'DPR record must be an object' };
+  }
+  
+  const obj = dpr as Record<string, unknown>;
+  
+  if (typeof obj.agentCrmName !== 'string' || obj.agentCrmName.length === 0) {
+    return { valid: false, error: 'Missing or invalid agentCrmName' };
+  }
+  
+  // Helper to safely parse and clamp numbers
+  const parsePercent = (val: unknown): number => Math.min(100, Math.max(0, parseFloat(String(val)) || 0));
+  const parsePositiveInt = (val: unknown): number => Math.max(0, parseInt(String(val)) || 0);
+  
+  return {
+    valid: true,
+    data: {
+      agent_crm_name: sanitizeText(String(obj.agentCrmName)).substring(0, 200),
+      team_name: obj.teamName ? sanitizeText(String(obj.teamName)).substring(0, 200) : null,
+      report_date: obj.reportDate || new Date().toISOString().split("T")[0],
+      total_leads: parsePositiveInt(obj.totalLeads),
+      class_1_plus_pct: parsePercent(obj.class1PlusPct),
+      class_8_plus_pct: parsePercent(obj.class8PlusPct),
+      class_12_plus_pct: parsePercent(obj.class12PlusPct),
+      referral_leads_target: parsePositiveInt(obj.referralLeadsTarget),
+      referral_leads_achieved: parsePositiveInt(obj.referralLeadsAchieved),
+      sop_first_call_pct: parsePercent(obj.sopFirstCallPct),
+      sop_absence_pct: parsePercent(obj.sopAbsencePct),
+      sop_class_interruption_pct: parsePercent(obj.sopClassInterruptionPct),
+      sop_total_score: parsePercent(obj.sopTotalScore),
+      quality_score: parsePercent(obj.qualityScore),
+      updated_at: new Date().toISOString()
+    }
+  };
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -114,62 +222,45 @@ serve(async (req) => {
     console.log("Sync type:", payload.syncType);
 
     // Validate sync type
-    const validSyncTypes = ["notion_kb", "metrics_import", "dpr_update", "full_sync"];
-    if (!validSyncTypes.includes(payload.syncType)) {
-      return new Response(
-        JSON.stringify({ error: "Invalid sync type" }),
-        { 
-          status: 400, 
-          headers: { ...corsHeaders, "Content-Type": "application/json" } 
-        }
-      );
+    if (!validators.enum(payload.syncType, VALID_SYNC_TYPES)) {
+      return validationErrorResponse([`Invalid sync type. Must be one of: ${VALID_SYNC_TYPES.join(', ')}`]);
     }
 
-    const results: any = {
+    // Validate data array if present
+    if (payload.data !== undefined) {
+      if (!validators.array(payload.data, 500)) {
+        return validationErrorResponse(['Data array must have max 500 items']);
+      }
+    }
+
+    const results: Record<string, unknown> = {
       syncType: payload.syncType,
       timestamp: new Date().toISOString(),
       recordsProcessed: 0,
-      errors: [],
+      errors: [] as Array<{ item: string; error: string }>,
     };
+
+    const errors = results.errors as Array<{ item: string; error: string }>;
 
     switch (payload.syncType) {
       case "notion_kb":
         // Sync knowledge base articles from Notion
         if (payload.data && Array.isArray(payload.data)) {
           for (const article of payload.data) {
-            try {
-              // Validate required fields
-              if (!article.title || typeof article.title !== "string") {
-                results.errors.push({ article: "unknown", error: "Missing or invalid title" });
-                continue;
-              }
-              if (!article.content || typeof article.content !== "string") {
-                results.errors.push({ article: article.title, error: "Missing or invalid content" });
-                continue;
-              }
+            const validation = validateKnowledgeArticle(article);
+            if (!validation.valid) {
+              errors.push({ item: 'article', error: validation.error || 'Invalid article' });
+              continue;
+            }
 
-              const { error } = await supabaseClient
-                .from("knowledge_articles")
-                .upsert({
-                  title: article.title.substring(0, 500), // Limit title length
-                  content: article.content.substring(0, 50000), // Limit content length
-                  category: (article.category || "General").substring(0, 100),
-                  article_number: (article.notionPageId || article.id || "").substring(0, 100),
-                  tags: Array.isArray(article.tags) ? article.tags.slice(0, 20) : [],
-                  is_published: true,
-                  created_by: article.createdBy || "00000000-0000-0000-0000-000000000000",
-                  updated_at: new Date().toISOString(),
-                }, {
-                  onConflict: "article_number",
-                });
+            const { error } = await supabaseClient
+              .from("knowledge_articles")
+              .upsert(validation.data!, { onConflict: "article_number" });
 
-              if (error) {
-                results.errors.push({ article: article.title, error: error.message });
-              } else {
-                results.recordsProcessed++;
-              }
-            } catch (e) {
-              results.errors.push({ article: article.title, error: String(e) });
+            if (error) {
+              errors.push({ item: String(validation.data?.title), error: error.message });
+            } else {
+              (results.recordsProcessed as number)++;
             }
           }
         }
@@ -179,30 +270,20 @@ serve(async (req) => {
         // Import metrics from Excel/external source
         if (payload.data && Array.isArray(payload.data)) {
           for (const metric of payload.data) {
-            try {
-              // Validate required fields
-              if (!metric.agentCrmName || typeof metric.agentCrmName !== "string") {
-                results.errors.push({ agent: "unknown", error: "Missing or invalid agentCrmName" });
-                continue;
-              }
+            const validation = validateMetricsRecord(metric);
+            if (!validation.valid) {
+              errors.push({ item: 'metric', error: validation.error || 'Invalid metric' });
+              continue;
+            }
 
-              const { error } = await supabaseClient
-                .from("metrics_snapshots")
-                .insert({
-                  agent_crm_name: metric.agentCrmName.substring(0, 200),
-                  team_name: metric.teamName ? metric.teamName.substring(0, 200) : null,
-                  data_type: metric.dataType || "class_consumption",
-                  raw_data: metric,
-                  import_date: new Date().toISOString().split("T")[0],
-                });
+            const { error } = await supabaseClient
+              .from("metrics_snapshots")
+              .insert(validation.data!);
 
-              if (error) {
-                results.errors.push({ agent: metric.agentCrmName, error: error.message });
-              } else {
-                results.recordsProcessed++;
-              }
-            } catch (e) {
-              results.errors.push({ agent: metric.agentCrmName, error: String(e) });
+            if (error) {
+              errors.push({ item: String(validation.data?.agent_crm_name), error: error.message });
+            } else {
+              (results.recordsProcessed as number)++;
             }
           }
         }
@@ -212,54 +293,34 @@ serve(async (req) => {
         // Update DPR reports
         if (payload.data && Array.isArray(payload.data)) {
           for (const dpr of payload.data) {
-            try {
-              // Validate required fields
-              if (!dpr.agentCrmName || typeof dpr.agentCrmName !== "string") {
-                results.errors.push({ agent: "unknown", error: "Missing or invalid agentCrmName" });
-                continue;
-              }
+            const validation = validateDprRecord(dpr);
+            if (!validation.valid) {
+              errors.push({ item: 'dpr', error: validation.error || 'Invalid DPR record' });
+              continue;
+            }
 
-              // Try to find the agent by CRM name
-              const { data: profile } = await supabaseClient
-                .from("profiles")
-                .select("user_id")
-                .eq("crm_name", dpr.agentCrmName)
-                .single();
+            // Try to find the agent by CRM name
+            const { data: profile } = await supabaseClient
+              .from("profiles")
+              .select("user_id")
+              .eq("crm_name", validation.data?.agent_crm_name)
+              .single();
 
-              if (profile) {
-                const { error } = await supabaseClient
-                  .from("dpr_reports")
-                  .upsert({
-                    agent_id: profile.user_id,
-                    agent_crm_name: dpr.agentCrmName.substring(0, 200),
-                    team_name: dpr.teamName ? dpr.teamName.substring(0, 200) : null,
-                    report_date: dpr.reportDate || new Date().toISOString().split("T")[0],
-                    total_leads: Math.max(0, parseInt(dpr.totalLeads) || 0),
-                    class_1_plus_pct: Math.min(100, Math.max(0, parseFloat(dpr.class1PlusPct) || 0)),
-                    class_8_plus_pct: Math.min(100, Math.max(0, parseFloat(dpr.class8PlusPct) || 0)),
-                    class_12_plus_pct: Math.min(100, Math.max(0, parseFloat(dpr.class12PlusPct) || 0)),
-                    referral_leads_target: Math.max(0, parseInt(dpr.referralLeadsTarget) || 0),
-                    referral_leads_achieved: Math.max(0, parseInt(dpr.referralLeadsAchieved) || 0),
-                    sop_first_call_pct: Math.min(100, Math.max(0, parseFloat(dpr.sopFirstCallPct) || 0)),
-                    sop_absence_pct: Math.min(100, Math.max(0, parseFloat(dpr.sopAbsencePct) || 0)),
-                    sop_class_interruption_pct: Math.min(100, Math.max(0, parseFloat(dpr.sopClassInterruptionPct) || 0)),
-                    sop_total_score: Math.min(100, Math.max(0, parseFloat(dpr.sopTotalScore) || 0)),
-                    quality_score: Math.min(100, Math.max(0, parseFloat(dpr.qualityScore) || 0)),
-                    updated_at: new Date().toISOString(),
-                  }, {
-                    onConflict: "agent_id,report_date",
-                  });
+            if (profile) {
+              const { error } = await supabaseClient
+                .from("dpr_reports")
+                .upsert({
+                  agent_id: profile.user_id,
+                  ...validation.data
+                }, { onConflict: "agent_id,report_date" });
 
-                if (error) {
-                  results.errors.push({ agent: dpr.agentCrmName, error: error.message });
-                } else {
-                  results.recordsProcessed++;
-                }
+              if (error) {
+                errors.push({ item: String(validation.data?.agent_crm_name), error: error.message });
               } else {
-                results.errors.push({ agent: dpr.agentCrmName, error: "Agent not found" });
+                (results.recordsProcessed as number)++;
               }
-            } catch (e) {
-              results.errors.push({ agent: dpr.agentCrmName, error: String(e) });
+            } else {
+              errors.push({ item: String(validation.data?.agent_crm_name), error: "Agent not found" });
             }
           }
         }
@@ -271,7 +332,7 @@ serve(async (req) => {
         break;
     }
 
-    console.log(`Sync complete: ${results.recordsProcessed} records processed, ${results.errors.length} errors`);
+    console.log(`Sync complete: ${results.recordsProcessed} records processed, ${errors.length} errors`);
 
     return new Response(JSON.stringify({
       success: true,

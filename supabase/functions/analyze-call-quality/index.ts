@@ -1,9 +1,15 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { validators, sanitizeForAI, sanitizeJsonb, validateAIAnalysisStructure, validationErrorResponse, VALID_CALL_TYPES } from "../_shared/validation.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
 };
+
+// Maximum transcript length (characters)
+const MAX_TRANSCRIPT_LENGTH = 50000;
+const MAX_REMARK_LENGTH = 5000;
+const MAX_AGENT_NAME_LENGTH = 200;
 
 const QUALITY_ANALYST_PROMPT = `You are an AI Quality Analyst for 51Talk Adult LOB with expertise in customer relations analysis. You evaluate calls using the Calibrated SOP Rules & Scoring Logic v2.2 framework.
 
@@ -401,27 +407,52 @@ serve(async (req) => {
   }
 
   try {
-    const { transcript, call_type, agent_name, remark_text } = await req.json();
+    const body = await req.json();
+    const { transcript, call_type, agent_name, remark_text } = body;
     
-    if (!transcript) {
-      return new Response(
-        JSON.stringify({ error: 'Transcript is required' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    // INPUT VALIDATION
+    const errors: string[] = [];
+    
+    if (!transcript || typeof transcript !== 'string') {
+      errors.push('Transcript is required and must be a string');
+    } else if (transcript.length > MAX_TRANSCRIPT_LENGTH) {
+      errors.push(`Transcript exceeds maximum length of ${MAX_TRANSCRIPT_LENGTH} characters`);
     }
+    
+    if (call_type !== undefined && !validators.enum(call_type, [...VALID_CALL_TYPES, 'customer service'])) {
+      errors.push(`Invalid call_type. Must be one of: ${VALID_CALL_TYPES.join(', ')}`);
+    }
+    
+    if (agent_name !== undefined && (typeof agent_name !== 'string' || agent_name.length > MAX_AGENT_NAME_LENGTH)) {
+      errors.push(`agent_name must be a string under ${MAX_AGENT_NAME_LENGTH} characters`);
+    }
+    
+    if (remark_text !== undefined && (typeof remark_text !== 'string' || remark_text.length > MAX_REMARK_LENGTH)) {
+      errors.push(`remark_text must be a string under ${MAX_REMARK_LENGTH} characters`);
+    }
+    
+    if (errors.length > 0) {
+      return validationErrorResponse(errors);
+    }
+    
+    // SANITIZE INPUTS
+    const sanitizedTranscript = sanitizeForAI(transcript).substring(0, MAX_TRANSCRIPT_LENGTH);
+    const sanitizedAgentName = agent_name ? sanitizeForAI(agent_name).substring(0, MAX_AGENT_NAME_LENGTH) : 'Unknown';
+    const sanitizedCallType = call_type || 'customer service';
+    const sanitizedRemarkText = remark_text ? sanitizeForAI(remark_text).substring(0, MAX_REMARK_LENGTH) : null;
 
-    let userPrompt = `Analyze this 51Talk Adult LOB ${call_type || 'customer service'} call transcript using the v2.2 Calibrated SOP Rules & Scoring Logic framework.
+    let userPrompt = `Analyze this 51Talk Adult LOB ${sanitizedCallType} call transcript using the v2.2 Calibrated SOP Rules & Scoring Logic framework.
 
-AGENT: ${agent_name || 'Unknown'}
+AGENT: ${sanitizedAgentName}
 
 TRANSCRIPT:
-${transcript}`;
+${sanitizedTranscript}`;
 
-    if (remark_text) {
+    if (sanitizedRemarkText) {
       userPrompt += `
 
 REMARK TEXT (validate against 10-field template):
-${remark_text}`;
+${sanitizedRemarkText}`;
     }
 
     userPrompt += `
@@ -456,10 +487,20 @@ Provide your comprehensive analysis in the specified JSON format.`;
       }
     }
 
+    // VALIDATE AND SANITIZE AI RESPONSE
+    const validationResult = validateAIAnalysisStructure(analysis);
+    if (!validationResult.valid) {
+      console.warn("AI response structure validation warnings:", validationResult.errors);
+      // Don't reject, but log warnings - AI responses may vary
+    }
+    
+    // Sanitize the analysis object to prevent XSS if rendered
+    const sanitizedAnalysis = sanitizeJsonb(analysis, 10, 0);
+
     console.log("Call analysis completed successfully with v2.2 framework");
     
     return new Response(
-      JSON.stringify({ analysis, usedFallback }),
+      JSON.stringify({ analysis: sanitizedAnalysis, usedFallback }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
