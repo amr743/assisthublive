@@ -1120,6 +1120,7 @@ export type Database = {
           id: string
           must_reset_password: boolean | null
           name: string
+          phone_number: string | null
           position: string | null
           quality_supervisor_id: string | null
           recovery_email: string | null
@@ -1139,6 +1140,7 @@ export type Database = {
           id?: string
           must_reset_password?: boolean | null
           name: string
+          phone_number?: string | null
           position?: string | null
           quality_supervisor_id?: string | null
           recovery_email?: string | null
@@ -1158,6 +1160,7 @@ export type Database = {
           id?: string
           must_reset_password?: boolean | null
           name?: string
+          phone_number?: string | null
           position?: string | null
           quality_supervisor_id?: string | null
           recovery_email?: string | null
