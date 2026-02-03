@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { compareSync } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
+import { getAdminClient, logAdminOperation } from "../_shared/admin-service.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -30,12 +30,18 @@ serve(async (req) => {
       );
     }
 
-    // Create Supabase admin client
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    );
+    // Get admin client using admin service token (ghhhh with fallback)
+    const { client: supabaseAdmin, error: adminError, tokenSource } = getAdminClient();
+    
+    if (adminError || !supabaseAdmin) {
+      console.error('Failed to initialize admin client:', adminError);
+      return new Response(
+        JSON.stringify({ success: false, message: 'Authentication service error' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+    
+    logAdminOperation('admin_key_login_attempt', null, { tokenSource });
 
     // Fetch active admin keys from database (including linked_user_id)
     const { data: adminKeys, error: fetchError } = await supabaseAdmin
