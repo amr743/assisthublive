@@ -1,234 +1,208 @@
 
-# OTP-Secured Password Reset & Admin Keys Security Plan
+# Admin Data Configuration & Phone Integration Plan
 
 ## Overview
 
-This plan implements a secure One-Time PIN (OTP) verification flow for first-time password resets via @51talk.com email, along with fixing the admin_keys table security and providing guidance for testing profile access.
+This plan updates the admin user records with the correct information provided and adds phone number support to the system.
 
 ---
 
-## Part 1: Testing Profile Access by Role
+## Current Issues Identified
 
-### Manual Testing Approach
-To verify the hierarchy-based RLS policies work correctly, test with these scenarios:
-
-| Login As | Should See | Should NOT See |
-|----------|------------|----------------|
-| Agent | Own profile only | Other agents, managers |
-| Team Leader | Own team members | Other teams |
-| Operation Manager | Their business unit | Other units |
-| Admin | All profiles | N/A |
-
-### Test Credentials
-Use the admin interface to create test users for each role, then verify access patterns.
+| Field | Allam Rafat | Amr Wael (Currently "Amr Fawzy") |
+|-------|-------------|-----------------------------------|
+| **Name** | ✅ Correct | ❌ Wrong - shows "Amr Fawzy" |
+| **CRM Name** | ✅ EGSS-allam | ❌ Wrong - shows "egsm-amr", should be "EG-ADM" |
+| **Email** | ✅ allam@51talk.com | ✅ amrwael@51talk.com |
+| **Phone** | ❌ Missing | ❌ Missing |
 
 ---
 
-## Part 2: Fix admin_keys Table Security
+## Implementation Steps
 
-### Current Issue
-The RLS policies on `admin_keys` are defined as PERMISSIVE but should be RESTRICTIVE to prevent any bypass.
+### Phase 1: Database Schema Update
 
-### Database Migration
+**Add phone_number column to profiles table:**
+
 ```sql
--- Drop existing permissive policies
-DROP POLICY IF EXISTS "No direct access to admin_keys" ON public.admin_keys;
-DROP POLICY IF EXISTS "No direct insert to admin_keys" ON public.admin_keys;
-DROP POLICY IF EXISTS "No direct update to admin_keys" ON public.admin_keys;
-DROP POLICY IF EXISTS "No direct delete from admin_keys" ON public.admin_keys;
+ALTER TABLE public.profiles 
+ADD COLUMN phone_number text;
 
--- Create RESTRICTIVE policies that block ALL access
-CREATE POLICY "Block all direct SELECT on admin_keys"
-  ON public.admin_keys AS RESTRICTIVE
-  FOR SELECT TO public USING (false);
-
-CREATE POLICY "Block all direct INSERT on admin_keys"
-  ON public.admin_keys AS RESTRICTIVE
-  FOR INSERT TO authenticated WITH CHECK (false);
-
-CREATE POLICY "Block all direct UPDATE on admin_keys"
-  ON public.admin_keys AS RESTRICTIVE
-  FOR UPDATE TO authenticated USING (false);
-
-CREATE POLICY "Block all direct DELETE on admin_keys"
-  ON public.admin_keys AS RESTRICTIVE
-  FOR DELETE TO authenticated USING (false);
+-- Add comment for documentation
+COMMENT ON COLUMN public.profiles.phone_number IS 'Employee phone number with country code';
 ```
+
+### Phase 2: Fix Admin User Data
+
+**Update Amr's profile with correct information:**
+
+```sql
+-- Fix Amr Wael's profile (currently incorrectly named "Amr Fawzy")
+UPDATE public.profiles 
+SET 
+  name = 'Amr Wael',
+  crm_name = 'EG-ADM',
+  phone_number = '+201211814972'
+WHERE user_id = 'e4d681d3-6c9b-4062-8ffc-70fe226fcc05';
+
+-- Add Allam's phone number
+UPDATE public.profiles 
+SET phone_number = '+201210877426'
+WHERE user_id = 'c4dcbf84-b0c6-4a3e-a7b4-882e0b816e6c';
+```
+
+**Update auth.users metadata for Amr:**
+
+This requires calling the admin API to update user_metadata with the corrected name and CRM.
+
+### Phase 3: Update Edge Function
+
+**Modify `seed-admin-users/index.ts`:**
+
+Update the ADMIN_USERS constant with correct data:
+
+```typescript
+const ADMIN_USERS = [
+  {
+    employeeName: 'Allam Rafat',
+    crmName: 'EGSS-allam',
+    email: 'allam@51talk.com',
+    phone: '+201210877426',
+    position: 'System Administrator'
+  },
+  {
+    employeeName: 'Amr Wael',  // Fixed from "Amr Fawzy"
+    crmName: 'EG-ADM',         // Fixed from "egsm-amr"
+    email: 'amrwael@51talk.com',
+    phone: '+201211814972',
+    position: 'System Administrator'
+  }
+];
+```
+
+### Phase 4: Update Credential Creation Dialog
+
+**Modify `CreateCredentialsDialog.tsx`:**
+
+Add phone number field to the form:
+
+```typescript
+// Add to form state
+const [phoneNumber, setPhoneNumber] = useState('');
+
+// Add to form UI
+<div className="space-y-2">
+  <Label htmlFor="phoneNumber">Phone Number</Label>
+  <Input
+    id="phoneNumber"
+    type="tel"
+    placeholder="+20..."
+    value={phoneNumber}
+    onChange={(e) => setPhoneNumber(e.target.value)}
+  />
+</div>
+
+// Include in API call
+body: {
+  ...existing fields,
+  phoneNumber,
+}
+```
+
+### Phase 5: Update create-user-credentials Edge Function
+
+**Modify `create-user-credentials/index.ts`:**
+
+Accept and store phone number:
+
+```typescript
+const { employeeName, crmName, position, role, fiftyOneEmail, recoveryEmail, phoneNumber } = await req.json();
+
+// Update profile with phone
+await supabaseAdmin
+  .from('profiles')
+  .update({
+    crm_name: crmName,
+    position: position || null,
+    fiftyone_email: fiftyOneEmail,
+    recovery_email: recoveryEmail || null,
+    phone_number: phoneNumber || null,
+    must_reset_password: true
+  })
+  .eq('user_id', userId);
+```
+
+### Phase 6: Create Edge Function to Update Auth Metadata
+
+**New function to fix Amr's auth.users record:**
+
+The edge function will call `supabaseAdmin.auth.admin.updateUserById()` to fix the user_metadata for Amr's account.
 
 ---
 
-## Part 3: OTP Email Verification System
+## Files to Modify
 
-### Architecture Flow
-
-```text
-User logs in with temporary password
-         │
-         ▼
-ProtectedRoute detects must_reset_password = true
-         │
-         ▼
-OTP Request Dialog appears → User clicks "Send OTP"
-         │
-         ▼
-send-password-otp edge function:
-  1. Validates user session
-  2. Generates 6-digit OTP
-  3. Stores hashed OTP in password_reset_otp table
-  4. Sends email via Resend to user's @51talk.com address
-         │
-         ▼
-User enters OTP code received in email
-         │
-         ▼
-verify-password-otp edge function:
-  1. Validates OTP against stored hash
-  2. Checks expiry (15 minutes)
-  3. Returns verification token
-         │
-         ▼
-User can now set new password (existing flow)
-```
-
-### Database Schema
-
-**New Table: `password_reset_otp`**
-
-| Column | Type | Description |
-|--------|------|-------------|
-| id | uuid | Primary key |
-| user_id | uuid | Foreign key to auth.users |
-| otp_hash | text | bcrypt hash of 6-digit OTP |
-| email_sent_to | text | @51talk.com email address |
-| expires_at | timestamptz | Expiry time (15 min from creation) |
-| verified | boolean | Whether OTP was successfully verified |
-| attempts | integer | Failed verification attempts (max 3) |
-| created_at | timestamptz | Creation timestamp |
-
-### Edge Functions
-
-**1. `send-password-otp/index.ts`**
-
-Responsibilities:
-- Authenticate user session
-- Generate cryptographically secure 6-digit OTP
-- Store bcrypt-hashed OTP in database
-- Send email via Resend to user's `fiftyone_email`
-- Rate limit: Max 3 OTP requests per hour
-
-**2. `verify-password-otp/index.ts`**
-
-Responsibilities:
-- Validate user session
-- Compare submitted OTP against stored hash
-- Enforce 3-attempt maximum
-- Check 15-minute expiry window
-- Mark OTP as verified on success
-- Return success token for password update
-
-### Frontend Components
-
-**Updated `PasswordResetDialog.tsx`**
-
-New two-step flow:
-1. **Step 1 - OTP Request**: Shows user's @51talk.com email, "Send Verification Code" button
-2. **Step 2 - OTP Verification**: 6-digit input field, resend option, countdown timer
-3. **Step 3 - Password Entry**: Existing password form (only after OTP verified)
-
-### Email Template
-
-Subject: "Your 51Talk AssistHub Verification Code"
-
-```html
-<h2>Password Reset Verification</h2>
-<p>Your one-time verification code is:</p>
-<h1 style="font-size: 32px; letter-spacing: 8px;">{{OTP_CODE}}</h1>
-<p>This code expires in 15 minutes.</p>
-<p>If you did not request this, please contact your administrator immediately.</p>
-```
+| File | Change |
+|------|--------|
+| **Database Migration** | Add `phone_number` column, update admin profiles |
+| `supabase/functions/seed-admin-users/index.ts` | Fix ADMIN_USERS data, add phone field |
+| `supabase/functions/create-user-credentials/index.ts` | Accept phoneNumber parameter |
+| `src/components/role-overview/CreateCredentialsDialog.tsx` | Add phone number input field |
 
 ---
 
-## Part 4: Role-to-Interface Mapping
+## Corrected Admin Information
 
-The credential creation system automatically maps positions to interfaces:
+After implementation, the admin data will be:
 
-| Role | Primary Interface | Tab Access |
-|------|-------------------|------------|
-| agent | Dashboard, Start Call, Planner | Basic operations |
-| senior_agent | Dashboard, Monitor, Planner | + Small team metrics |
-| coach | Dashboard, Coaching Hub | + Coaching tools |
-| team_leader | Dashboard, All operational tabs | + Team management |
-| trainer | Training tools, Knowledge Base | L&D specific |
-| quality | Monitor, Audit History | Quality management |
-| realtime_analyst | Metrics Dashboard, Conformance | WFM access |
-| reporting_team | Metrics Dashboard, Planner | Reporting only |
-| admin | Admin Dashboard, Role Overview | Full system access |
+| Admin | Name | CRM Name | Phone | Email |
+|-------|------|----------|-------|-------|
+| **1** | Allam Rafat | EGSS-allam | +201210877426 | allam@51talk.com |
+| **2** | Amr Wael | EG-ADM | +201211814972 | amrwael@51talk.com |
 
 ---
 
-## Files to Create/Modify
+## Admin Keys
 
-### New Files
-1. `supabase/functions/send-password-otp/index.ts` - OTP generation and email
-2. `supabase/functions/verify-password-otp/index.ts` - OTP verification
-3. `src/components/auth/OTPVerificationStep.tsx` - OTP input UI component
+The existing admin keys remain valid:
+- **Allam Rafat**: `admin-ce42ce6e` (key linked to user_id c4dcbf84...)
+- **Amr Wael**: `admin-508ffdc5` (key linked to user_id e4d681d3...)
 
-### Modified Files
-1. `src/components/auth/PasswordResetDialog.tsx` - Add OTP verification flow
-2. `src/components/ProtectedRoute.tsx` - Integrate OTP step
-
-### Database Migration
-1. Create `password_reset_otp` table with RLS
-2. Fix `admin_keys` RLS policies
+If new keys are needed, the `seed-admin-users` function can regenerate them.
 
 ---
 
 ## Security Considerations
 
-1. **OTP Security**
-   - 6-digit numeric code (1,000,000 combinations)
-   - bcrypt hashed storage (no plaintext)
-   - 15-minute expiry window
-   - Maximum 3 verification attempts
-   - Rate limited to 3 requests per hour
-
-2. **Email Security**
-   - OTP only sent to verified @51talk.com addresses
-   - Email stored in profile, not user-provided
-
-3. **Admin Keys**
-   - RESTRICTIVE RLS prevents all direct table access
-   - Validation only via SECURITY DEFINER function
+1. Phone numbers stored in `profiles` table inherit existing RLS policies
+2. Only users in the hierarchy can view phone numbers of their team members
+3. Admin-only access for credential creation remains enforced
 
 ---
 
-## Technical Specifications
+## Role-to-Interface Integration Flow
 
-### OTP Generation
-```typescript
-function generateOTP(): string {
-  const array = new Uint32Array(1);
-  crypto.getRandomValues(array);
-  return String(array[0] % 1000000).padStart(6, '0');
-}
+```text
+Admin Login (/admin-login)
+        │
+        ▼
+Admin Key Validation (validate_admin_key RPC)
+        │
+        ▼
+Authentication (email/password)
+        │
+        ▼
+AuthContext loads profile + role
+        │
+        ▼
+AppSidebar renders based on role
+        │
+        ▼
+Admin sees: Dashboard, Admin Dashboard, Role Overview, All Tabs
 ```
 
-### Resend Integration
-Using existing `RESEND_API_KEY` secret for email delivery.
-
-### Error Handling
-- Invalid OTP: "Incorrect verification code"
-- Expired OTP: "Code has expired. Request a new one."
-- Too many attempts: "Too many failed attempts. Request a new code."
-- Rate limited: "Please wait before requesting another code."
-
----
-
-## Deliverables
-
-1. Fixed admin_keys RLS with RESTRICTIVE policies
-2. New password_reset_otp table with proper security
-3. Two new edge functions for OTP flow
-4. Updated password reset UI with email verification step
-5. Test guidance for profile access verification
+The system correctly routes admins to the full interface with access to:
+- Role Overview (credential creation)
+- Organization Hierarchy visualization
+- All operational tabs
+- System settings and data management
