@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Users, Shield, Building, GitBranch, ArrowRightLeft } from 'lucide-react';
+import { Users, Shield, Building, GitBranch, ArrowRightLeft, Crown } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { CreateCredentialsDialog } from '@/components/role-overview/CreateCredentialsDialog';
 import { OrganizationHierarchy } from '@/components/role-overview/OrganizationHierarchy';
+import { AdminCredentialsManager } from '@/components/role-overview/AdminCredentialsManager';
 import { supabase } from '@/integrations/supabase/client';
 import {
   Table,
@@ -273,6 +274,12 @@ export default function RoleOverview() {
               Staff Movements
             </TabsTrigger>
           )}
+          {role === 'admin' && (
+            <TabsTrigger value="admin-management">
+              <Crown className="mr-2 h-4 w-4" />
+              Admin Management
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="hierarchy">
@@ -442,6 +449,12 @@ export default function RoleOverview() {
                 </Table>
               </CardContent>
             </Card>
+          </TabsContent>
+        )}
+
+        {role === 'admin' && (
+          <TabsContent value="admin-management">
+            <AdminCredentialsManager />
           </TabsContent>
         )}
       </Tabs>

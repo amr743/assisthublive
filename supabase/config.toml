@@ -74,3 +74,6 @@ verify_jwt = false
 
 [functions.miro-workspace-config]
 verify_jwt = false
+
+[functions.generate-admin-password]
+verify_jwt = false
