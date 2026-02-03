@@ -15,6 +15,7 @@ import {
   Settings, 
   Database,
   LogOut,
+  Shield,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -70,6 +71,7 @@ const tabPermissions: Record<string, AppRole[]> = {
   'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'role-overview': ['admin', 'business_line_manager', 'operation_manager'],
+  'admin-dashboard': ['admin'],
   'planner': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'system-settings': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team', 'realtime_analyst'],
@@ -107,6 +109,7 @@ const toolsNavItems: NavItem[] = [
 ];
 
 const managementNavItems: NavItem[] = [
+  { title: 'Admin Dashboard', url: '/admin', icon: Shield, slug: 'admin-dashboard' },
   { title: 'Role Overview', url: '/role-overview', icon: Users, slug: 'role-overview' },
   { 
     title: 'Planner', 

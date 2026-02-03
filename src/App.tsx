@@ -12,6 +12,7 @@ import { LanguageProvider } from "@/components/layout/LanguageToggle";
 import Dashboard from "./pages/Dashboard";
 import StartLiveCall from "./pages/StartLiveCall";
 import AdminLogin from "./pages/AdminLogin";
+import AdminDashboard from "./pages/AdminDashboard";
 import Auth from "./pages/Auth";
 import CustomerProfile from "./pages/CustomerProfile";
 import Monitor from "./pages/Monitor";
@@ -118,6 +119,11 @@ const App = () => (
               <Route path="/sharepoint-database" element={
                 <ProtectedRoute>
                   <MainLayout><SharePointDatabase /></MainLayout>
+                </ProtectedRoute>
+              } />
+              <Route path="/admin" element={
+                <ProtectedRoute>
+                  <MainLayout><AdminDashboard /></MainLayout>
                 </ProtectedRoute>
               } />
               <Route path="/admin-login" element={<AdminLogin />} />
