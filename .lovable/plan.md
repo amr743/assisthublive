@@ -1,121 +1,118 @@
 
-# Admin Interface Implementation Plan
+# Admin Login & Role-Based Access Verification
 
-## Overview
-Redirect admin key login to a dedicated Admin Dashboard that provides quick access to all admin-only functions: user credential creation, user management, AI access control, and system configuration.
+## Testing Steps
 
-## Changes Required
+### 1. Test Admin Key Login
+1. Navigate to `/admin-login`
+2. Enter admin key: `admin4`
+3. Click "Access Admin Panel"
+4. **Expected**: Redirects to main dashboard (`/`) with full admin access
 
-### 1. Create Admin Dashboard Page
-**New file: `src/pages/AdminDashboard.tsx`**
+### 2. Verify Admin Access
+Once logged in as admin:
+- All sidebar tabs should be visible
+- Admin Dashboard accessible at `/admin`
+- Can create new user credentials
+- Can access Role Overview, System Settings, SharePoint Database
 
-A dedicated landing page for admin users with:
-- **Quick Actions Card**: Create new user credentials (prominent button)
-- **System Stats**: Total users, teams, business units, pending items
-- **Quick Links**: Direct access to Role Overview, System Settings, SharePoint Database
-- **Recent Activity**: Recently created users and credential activity
-- **AI Access Control Summary**: Quick view of AI usage limits
+### 3. Test Credential Creation Flow
+1. Go to Admin Dashboard or Role Overview
+2. Click "Create User Credentials"
+3. Fill in: Employee Name, CRM Name, Role, 51Talk Email
+4. Generate credentials
+5. **Verify**: New user appears in profiles with linked role
 
-### 2. Update Admin Login Redirect
-**File: `src/pages/AdminLogin.tsx`**
+---
 
-Change line 44:
-```typescript
-// Before
-navigate('/');
+## Required Fix: Populate Role Hierarchy Table
 
-// After  
-navigate('/admin');
+The `role_hierarchy` table is empty but required for proper RLS policy evaluation. Add the following data:
+
+```sql
+INSERT INTO role_hierarchy (role, level, reports_to) VALUES
+  ('admin', 0, NULL),
+  ('business_line_manager', 1, 'admin'),
+  ('operation_manager', 2, 'business_line_manager'),
+  ('team_leader', 3, 'operation_manager'),
+  ('quality', 3, 'operation_manager'),
+  ('realtime_analyst', 3, 'operation_manager'),
+  ('reporting_team', 3, 'operation_manager'),
+  ('lnd_management', 3, 'operation_manager'),
+  ('trainer', 4, 'lnd_management'),
+  ('coach', 4, 'team_leader'),
+  ('senior_agent', 4, 'team_leader'),
+  ('agent', 5, 'senior_agent'),
+  ('trainee', 5, 'trainer');
 ```
 
-### 3. Add Admin Route
-**File: `src/App.tsx`**
+This enables `has_role_or_higher()` function to work correctly for RLS policies.
 
-Add new protected route:
-```typescript
-<Route path="/admin" element={
-  <ProtectedRoute>
-    <MainLayout><AdminDashboard /></MainLayout>
-  </ProtectedRoute>
-} />
-```
+---
 
-### 4. Add Admin Nav Item (Optional)
-**File: `src/components/layout/AppSidebar.tsx`**
+## Architecture Confirmation
 
-Add "Admin Dashboard" to management nav items (admin-only visibility):
-```typescript
-{ title: 'Admin Dashboard', url: '/admin', icon: Shield, slug: 'admin-dashboard' }
-```
-
-And update tab permissions:
-```typescript
-'admin-dashboard': ['admin']
-```
-
-## Admin Dashboard UI Layout
-
+### Data Flow
 ```text
 ┌─────────────────────────────────────────────────────────────┐
-│  Admin Dashboard                                             │
-│  System administration and user management                  │
+│                    CREATE CREDENTIALS                        │
 ├─────────────────────────────────────────────────────────────┤
-│  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────┐│
-│  │ Total Users │ │   Teams     │ │Business Unit│ │ AI Usage││
-│  │     12      │ │      4      │ │      2      │ │  45/100 ││
-│  └─────────────┘ └─────────────┘ └─────────────┘ └─────────┘│
+│  Admin enters employee details                               │
+│         ↓                                                    │
+│  Edge Function: create-user-credentials                      │
+│         ↓                                                    │
+│  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐      │
+│  │ auth.users  │ → │  profiles   │ → │ user_roles  │      │
+│  │ (Supabase)  │    │ (profile    │    │ (role       │      │
+│  │             │    │  data)      │    │  assignment)│      │
+│  └─────────────┘    └─────────────┘    └─────────────┘      │
 ├─────────────────────────────────────────────────────────────┤
-│  Quick Actions                                               │
-│  ┌─────────────────────┐  ┌─────────────────────┐           │
-│  │ + Create User       │  │ Manage Roles        │           │
-│  │   Credentials       │  │ → Role Overview     │           │
-│  └─────────────────────┘  └─────────────────────┘           │
-│  ┌─────────────────────┐  ┌─────────────────────┐           │
-│  │ AI Access Control   │  │ System Settings     │           │
-│  │ → Configure Limits  │  │ → Configure System  │           │
-│  └─────────────────────┘  └─────────────────────┘           │
+│                       USER LOGIN                             │
 ├─────────────────────────────────────────────────────────────┤
-│  Recent Users Created                                        │
-│  ┌─────────────────────────────────────────────────────────┐│
-│  │ Name          │ CRM Name      │ Role    │ Created       ││
-│  │ John Doe      │ EGLP-johndoe  │ Agent   │ 2 hours ago   ││
-│  │ Jane Smith    │ EGLP-jsmith   │ TL      │ 1 day ago     ││
-│  └─────────────────────────────────────────────────────────┘│
+│  User enters CRM name or email                               │
+│         ↓                                                    │
+│  Look up profile by crm_name (if needed)                     │
+│         ↓                                                    │
+│  Sign in with email/password                                 │
+│         ↓                                                    │
+│  AuthContext fetches profile + role                          │
+│         ↓                                                    │
+│  Sidebar filters tabs by tabPermissions[role]                │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-## Files to Create/Modify
+### Role Access Mapping
+| Role | Level | Key Access |
+|------|-------|------------|
+| admin | 0 | Full system access, Admin Dashboard |
+| business_line_manager | 1 | All dashboards, Role Overview |
+| operation_manager | 2 | All dashboards, Role Overview |
+| team_leader | 3 | Team data, Conformance, Leadership |
+| quality | 3 | Full floor visibility, SharePoint |
+| agent | 5 | Own data only, limited tabs |
+| trainee | 5 | Own data only, learning tools |
 
-| File | Action | Description |
-|------|--------|-------------|
-| `src/pages/AdminDashboard.tsx` | Create | New admin landing page |
-| `src/pages/AdminLogin.tsx` | Modify | Change redirect from `/` to `/admin` |
-| `src/App.tsx` | Modify | Add `/admin` route |
-| `src/components/layout/AppSidebar.tsx` | Modify | Add Admin Dashboard nav item |
+---
 
-## Security Considerations
-- The `/admin` route will be protected by `ProtectedRoute`
-- Access check can be added to restrict to admin role only
-- All database queries will use existing RLS policies
+## Files Involved (No Changes Needed)
 
-## Technical Details
+| File | Status | Purpose |
+|------|--------|---------|
+| `src/pages/AdminLogin.tsx` | ✅ Correct | Redirects to `/` after login |
+| `src/pages/Auth.tsx` | ✅ Correct | CRM name lookup + login |
+| `src/contexts/AuthContext.tsx` | ✅ Correct | Fetches profile + role |
+| `src/components/layout/AppSidebar.tsx` | ✅ Correct | Role-based tab filtering |
+| `supabase/functions/admin-key-login/index.ts` | ✅ Correct | Admin key validation |
+| `supabase/functions/create-user-credentials/index.ts` | ✅ Correct | Creates user + profile + role |
 
-### AdminDashboard Component Structure
-```typescript
-export default function AdminDashboard() {
-  // Fetch stats: users count, teams, business units
-  // Fetch recent users from profiles table
-  // Check AI access settings
-  
-  return (
-    // Stats cards (4 columns)
-    // Quick actions grid (2x2)
-    // Recent users table
-  );
-}
-```
+---
 
-### Dependencies
-- Reuses existing components: Card, Button, Table, Badge
-- Reuses CreateCredentialsDialog from role-overview
-- Imports from existing contexts: useAuth
+## Summary
+
+The admin login flow and credential-role linking are correctly implemented:
+
+1. **Admin Login**: Key `admin4` → validates → creates session → redirects to dashboard
+2. **Credential Creation**: Creates auth user → profile (auto via trigger) → role assignment
+3. **Role Access**: AuthContext loads role → sidebar filters by `tabPermissions`
+
+**One database fix needed**: Populate `role_hierarchy` table for RLS functions to work properly.
