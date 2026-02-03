@@ -11,22 +11,33 @@ export interface AdminServiceResult {
   error: string | null;
   tokenSource: 'ghhhh' | 'service_role' | null;
 }
-
 /**
  * Get the admin service token with fallback logic
+ * Prioritizes SUPABASE_SERVICE_ROLE_KEY as it's the standard Supabase key
  */
 function getAdminToken(): { token: string | null; source: 'ghhhh' | 'service_role' | null } {
-  // Primary: Use ghhhh admin service token
+  // Log available env vars for debugging (without revealing values)
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   const adminToken = Deno.env.get('ghhhh');
-  if (adminToken && adminToken.trim() !== '') {
-    return { token: adminToken, source: 'ghhhh' };
+  
+  console.log('Available admin tokens:', {
+    hasGhhhh: !!adminToken,
+    hasServiceRole: !!serviceRoleKey,
+    serviceRoleLength: serviceRoleKey?.length ?? 0,
+    ghhhhLength: adminToken?.length ?? 0,
+  });
+  
+  // Primary: Use SUPABASE_SERVICE_ROLE_KEY first as it's the standard
+  if (serviceRoleKey && serviceRoleKey.trim().length > 50) {
+    return { token: serviceRoleKey.trim(), source: 'service_role' };
   }
   
-  // Fallback: Use standard service role key
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (serviceRoleKey && serviceRoleKey.trim() !== '') {
-    return { token: serviceRoleKey, source: 'service_role' };
+  // Secondary: Use ghhhh admin service token
+  if (adminToken && adminToken.trim().length > 50) {
+    return { token: adminToken.trim(), source: 'ghhhh' };
   }
+  
+  console.warn('No valid admin token found. Service role length:', serviceRoleKey?.length, 'ghhhh length:', adminToken?.length);
   
   return { token: null, source: null };
 }

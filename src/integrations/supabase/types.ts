@@ -1554,6 +1554,14 @@ export type Database = {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
         Returns: number
       }
+      validate_admin_key: {
+        Args: { input_key: string }
+        Returns: {
+          is_valid: boolean
+          key_id: string
+          linked_user_id: string
+        }[]
+      }
     }
     Enums: {
       app_role:
