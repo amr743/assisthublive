@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import * as bcrypt from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
+import { compareSync } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -59,11 +59,11 @@ serve(async (req) => {
       );
     }
 
-    // Verify the provided key against stored hashes
+    // Verify the provided key against stored hashes (using sync to avoid Worker issues)
     let matchedKeyId: string | null = null;
     for (const key of adminKeys) {
       try {
-        const isMatch = await bcrypt.compare(adminKey, key.key_hash);
+        const isMatch = compareSync(adminKey, key.key_hash);
         if (isMatch) {
           matchedKeyId = key.id;
           break;
