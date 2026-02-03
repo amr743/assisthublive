@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Lock, Shield, User, Info } from 'lucide-react';
+import { Lock, User, Info } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -152,17 +152,6 @@ export default function Auth() {
               Please contact your Team Leader or Admin for access.
             </AlertDescription>
           </Alert>
-
-          <div className="pt-4 border-t">
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => navigate('/admin-login')}
-            >
-              <Shield className="mr-2 h-4 w-4" />
-              Admin Access
-            </Button>
-          </div>
         </CardContent>
       </Card>
     </div>

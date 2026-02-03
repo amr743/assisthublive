@@ -222,7 +222,7 @@ export function CreateCredentialsDialog({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="recoveryEmail">Recovery Email (Gmail)</Label>
+              <Label htmlFor="recoveryEmail">Recovery Email (Gmail recommended)</Label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -234,6 +234,11 @@ export function CreateCredentialsDialog({
                   className="pl-10"
                 />
               </div>
+              {recoveryEmail && !recoveryEmail.toLowerCase().endsWith('@gmail.com') && (
+                <p className="text-xs text-amber-600">
+                  We recommend using a Gmail account for identity verification and recovery.
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">

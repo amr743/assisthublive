@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Crown, Key, Eye, EyeOff, Copy, RefreshCw, Phone, Mail, User, AlertTriangle, Check, Loader2 } from 'lucide-react';
+import { Crown, Key, Copy, RefreshCw, Phone, Mail, User, AlertTriangle, Check, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -140,12 +140,12 @@ export function AdminCredentialsManager() {
         }
         setLoading(false);
         
-        // Show admin keys from response (only visible once)
+        // Show temporary passwords from response
         if (data.results && data.results.length > 0) {
-          console.log('Admin seeding results (SAVE THESE KEYS!):', data.results);
+          console.log('Admin seeding results:', data.results);
           data.results.forEach((result: any) => {
-            if (result.adminKey) {
-              toast.info(`Admin key for ${result.email}: ${result.adminKey}`, { duration: 30000 });
+            if (result.temporaryPassword) {
+              toast.info(`Temp password for ${result.email}: ${result.temporaryPassword}`, { duration: 30000 });
             }
           });
         }
@@ -176,9 +176,9 @@ export function AdminCredentialsManager() {
         <AlertTriangle className="h-4 w-4" />
         <AlertTitle>Security Notice</AlertTitle>
         <AlertDescription>
-          Admin keys are generated only once during initialization and cannot be retrieved afterward. 
-          If you need new admin keys, use "Re-initialize Admin Accounts" and save the keys immediately 
-          when displayed. Admins log in at /admin-login using their unique key.
+          Admins log in using their CRM Name and password at the standard login page (/auth). 
+          Use "Generate Temp Password" to reset an admin's password if needed.
+          First-time login requires OTP verification via their @51talk.com email.
         </AlertDescription>
       </Alert>
 
@@ -193,7 +193,7 @@ export function AdminCredentialsManager() {
           <AlertTitle>No Admin Users Found</AlertTitle>
           <AlertDescription>
             Click "Re-initialize Admin Accounts" to create the default admin accounts. 
-            Make sure to save the admin keys that will be displayed.
+            Temporary passwords will be displayed - share them securely with the admins.
           </AlertDescription>
         </Alert>
       ) : (
@@ -228,22 +228,22 @@ export function AdminCredentialsManager() {
 
                   <div className="flex items-center gap-2 text-sm">
                     <User className="h-4 w-4 text-muted-foreground" />
-                    <span className="font-medium">CRM:</span>
-                    <span>{admin.crmName}</span>
+                    <span className="font-medium">CRM Name (Username):</span>
+                    <span className="font-mono">{admin.crmName}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      onClick={() => handleCopy(admin.crmName, `CRM-${admin.user_id}`)}
+                    >
+                      {copied === `CRM-${admin.user_id}` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    </Button>
                   </div>
 
                   <div className="flex items-center gap-2 text-sm">
                     <Phone className="h-4 w-4 text-muted-foreground" />
                     <span className="font-medium">Phone:</span>
                     <span>{admin.phone}</span>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-sm">
-                    <Key className="h-4 w-4 text-muted-foreground" />
-                    <span className="font-medium">Admin Key:</span>
-                    <code className="bg-muted px-2 py-1 rounded text-xs text-muted-foreground">
-                      (stored securely - not retrievable)
-                    </code>
                   </div>
                 </div>
 
@@ -326,11 +326,11 @@ export function AdminCredentialsManager() {
               <div className="bg-muted/50 p-3 rounded text-sm space-y-1">
                 <p className="font-medium">Login Instructions:</p>
                 <ol className="list-decimal list-inside space-y-1 text-muted-foreground">
-                  <li>Go to /admin-login</li>
-                  <li>Enter your admin key (provided during initialization)</li>
-                  <li>Complete auto-login or enter credentials if prompted</li>
+                  <li>Go to /auth (standard login page)</li>
+                  <li>Enter CRM Name and temporary password</li>
                   <li>Verify via OTP sent to @51talk.com email</li>
                   <li>Set a new permanent password</li>
+                  <li>Admin will be redirected to /admin dashboard</li>
                 </ol>
               </div>
 
