@@ -1,11 +1,22 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Eye } from 'lucide-react';
-import { CallTranscript, mockAgents } from '@/data/mockData';
 import { useNavigate } from 'react-router-dom';
 
+interface CallWithAgent {
+  id: string;
+  agent_id: string;
+  agent_name: string;
+  customer_name: string;
+  duration: number;
+  sentiment: 'positive' | 'neutral' | 'negative';
+  status: 'pending' | 'reviewed' | 'flagged';
+  overall_score: number;
+  timestamp: string;
+}
+
 interface RecentCallsTableProps {
-  calls: CallTranscript[];
+  calls: CallWithAgent[];
   limit?: number;
 }
 
@@ -25,10 +36,6 @@ export function RecentCallsTable({ calls, limit = 5 }: RecentCallsTableProps) {
   const navigate = useNavigate();
   const displayCalls = calls.slice(0, limit);
 
-  const getAgentName = (agentId: string) => {
-    return mockAgents.find(a => a.id === agentId)?.name || 'Unknown';
-  };
-
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -43,6 +50,19 @@ export function RecentCallsTable({ calls, limit = 5 }: RecentCallsTableProps) {
       minute: '2-digit'
     });
   };
+
+  if (displayCalls.length === 0) {
+    return (
+      <div className="stat-card overflow-hidden">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-semibold text-foreground">Recent Calls</h3>
+        </div>
+        <p className="text-muted-foreground text-sm text-center py-8">
+          No recent calls to display
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="stat-card overflow-hidden">
@@ -68,8 +88,8 @@ export function RecentCallsTable({ calls, limit = 5 }: RecentCallsTableProps) {
           <tbody>
             {displayCalls.map((call) => (
               <tr key={call.id} className="border-b border-border/50 last:border-0">
-                <td className="py-3 text-sm font-medium text-foreground">{getAgentName(call.agentId)}</td>
-                <td className="py-3 text-sm text-muted-foreground">{call.customerName}</td>
+                <td className="py-3 text-sm font-medium text-foreground">{call.agent_name}</td>
+                <td className="py-3 text-sm text-muted-foreground">{call.customer_name}</td>
                 <td className="py-3 text-sm text-muted-foreground">{formatDuration(call.duration)}</td>
                 <td className="py-3">
                   <Badge variant="outline" className={sentimentColors[call.sentiment]}>
@@ -81,7 +101,7 @@ export function RecentCallsTable({ calls, limit = 5 }: RecentCallsTableProps) {
                     {call.status}
                   </Badge>
                 </td>
-                <td className="py-3 text-sm font-semibold text-foreground">{call.careAnalysis.overallScore}</td>
+                <td className="py-3 text-sm font-semibold text-foreground">{call.overall_score}</td>
                 <td className="py-3 text-right">
                   <Button variant="ghost" size="icon" onClick={() => navigate(`/calls/${call.id}`)}>
                     <Eye className="h-4 w-4" />
