@@ -1,179 +1,251 @@
 
-# Fix Admin Login Edge Function & Verify Security Fixes
+# Authentication System Overhaul
 
-## Overview
-This plan addresses the edge function error, verifies the customers table RLS fix, and ensures admin credentials are dynamically fetched to avoid stale data.
+## Executive Summary
+This plan removes the special admin key login system and implements a unified authentication flow where all users (including admins) login using CRM name + password. The system will route users to role-appropriate interfaces automatically after login.
 
 ---
 
-## Root Cause Analysis
+## Current State Analysis
 
-### Edge Function Error
-The screenshot shows "Edge Function returned a non-2xx status code" which occurs when:
-- **`admin-key-login`** cannot access `SUPABASE_SERVICE_ROLE_KEY` (returns 500 in some paths)
-- The function falls back to `requiresManualLogin: true` but client error handling may show a generic error
+### What Exists Today
+| Component | Current Behavior |
+|-----------|------------------|
+| `/admin-login` route | Special admin key entry for admin access |
+| `/auth` route | CRM name or email + password login |
+| Admin keys table | Stores hashed admin keys linked to users |
+| Role-based sidebar | Filters navigation based on user role |
+| First-time password reset | Enforced via `must_reset_password` flag |
+| Gmail recovery email | Optional field in profiles |
 
-**Current behavior in `admin-key-login`:**
+### Files to Modify/Remove
+- `src/pages/AdminLogin.tsx` - **DELETE**
+- `src/pages/Auth.tsx` - Remove admin login button
+- `src/App.tsx` - Remove `/admin-login` route
+- `supabase/functions/admin-key-login/` - **DELETE**
+- `supabase/functions/seed-admin-users/` - Update to remove admin key generation
+- `src/components/role-overview/AdminCredentialsManager.tsx` - Remove admin key display
+- Database migration - Deprecate `admin_keys` table
+
+---
+
+## New Authentication Flow
+
 ```text
-1. Validates admin key → SUCCESS
-2. Checks SUPABASE_SERVICE_ROLE_KEY → NOT FOUND (< 100 chars)
-3. Falls back to requiresManualLogin response
+User Flow:
+┌─────────────────────────────────────────────────────────────────┐
+│                                                                 │
+│  1. User visits /auth                                           │
+│     ↓                                                           │
+│  2. Enters CRM Name + Password                                  │
+│     ↓                                                           │
+│  3. System validates credentials                                │
+│     ↓                                                           │
+│  4. If must_reset_password = true → OTP verification flow       │
+│     ↓                                                           │
+│  5. Fetch user role from user_roles table                       │
+│     ↓                                                           │
+│  6. Redirect to role-appropriate dashboard:                     │
+│     • Admin → /admin                                            │
+│     • Agent/Trainee → / (Home)                                  │
+│     • Team Leader+ → / (Home with management views)             │
+│     • Quality/Trainer → / (Home with QA tools)                  │
+│     • Reporting/RTA → /metrics-dashboard                        │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
 ```
-
-**Difference from working functions (`generate-admin-password`, `seed-admin-users`):**
-```text
-These use: const token = serviceRoleKey || Deno.env.get('ghhhh')
-admin-key-login uses: only SUPABASE_SERVICE_ROLE_KEY (no fallback)
-```
-
-### Customers Table RLS - VERIFIED FIXED
-Current policies on `customers` table:
-| Policy | Command | Access |
-|--------|---------|--------|
-| Agents can view customers they created | SELECT | `created_by = auth.uid()` |
-| Management can view all customers | SELECT | `has_role_or_higher(auth.uid(), 2)` |
-| Require authentication | ALL | `auth.uid() IS NOT NULL` |
-
-The "Team leaders can view team customers" policy was successfully dropped.
 
 ---
 
 ## Implementation Plan
 
-### Phase 1: Fix `admin-key-login` Edge Function
+### Phase 1: Database Changes
 
-**File: `supabase/functions/admin-key-login/index.ts`**
+**Migration: Deprecate Admin Keys**
+```sql
+-- Deactivate all admin keys (soft delete for audit trail)
+UPDATE public.admin_keys SET is_active = false;
 
-Update lines 74-100 to use the same fallback mechanism as other functions:
+-- Add index for faster role lookups
+CREATE INDEX IF NOT EXISTS idx_user_roles_user_id_role 
+ON public.user_roles(user_id, role);
 
-```typescript
-// Current (broken):
-const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-if (!serviceRoleKey || serviceRoleKey.length < 100) {
-  // Falls back to manual login
-}
-
-// Fixed (with fallback):
-const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-const adminToken = Deno.env.get('ghhhh');
-const token = serviceRoleKey || adminToken;
-
-if (!token || token.length < 10) {
-  // Return manual login only if NO token available
-}
+-- Make recovery_email (Gmail) recommended but not required
+-- (keeping flexibility for corporate policy changes)
+COMMENT ON COLUMN public.profiles.recovery_email IS 
+  'Gmail account for password recovery and identity verification';
 ```
 
-This ensures auto-login works when `ghhhh` secret is available.
+### Phase 2: Remove Admin Key System
 
-### Phase 2: Dynamic Admin Key Fetching
+**Files to Delete:**
+1. `src/pages/AdminLogin.tsx`
+2. `supabase/functions/admin-key-login/index.ts`
 
-**File: `src/components/role-overview/AdminCredentialsManager.tsx`**
+**Files to Update:**
 
-Problem: Admin keys are hardcoded and become stale when `seed-admin-users` regenerates them.
-
-Solution: Fetch admin users dynamically from database:
-
+**`src/App.tsx`** - Remove admin-login route
 ```typescript
-// Add state for dynamic admin data
-const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+// REMOVE this route:
+// <Route path="/admin-login" element={<AdminLogin />} />
+```
 
-// Fetch admin users on mount
-useEffect(() => {
-  const fetchAdmins = async () => {
-    const { data } = await supabase
-      .from('profiles')
-      .select('user_id, name, email, crm_name, phone_number')
-      .eq('position', 'System Administrator');
-    
-    // Admin keys cannot be fetched directly (RLS blocks)
-    // Display without hardcoded keys
+**`src/pages/Auth.tsx`** - Remove admin access button
+```typescript
+// REMOVE the admin access section:
+// <div className="pt-4 border-t">
+//   <Button variant="outline" onClick={() => navigate('/admin-login')}>
+//     <Shield className="mr-2 h-4 w-4" />
+//     Admin Access
+//   </Button>
+// </div>
+```
+
+### Phase 3: Role-Based Routing After Login
+
+**`src/components/ProtectedRoute.tsx`** - Add role-based redirect logic
+```typescript
+// After authentication, redirect based on role:
+const roleDefaultRoutes: Record<AppRole, string> = {
+  admin: '/admin',
+  business_line_manager: '/',
+  operation_manager: '/',
+  team_leader: '/',
+  quality: '/',
+  coach: '/',
+  senior_agent: '/',
+  agent: '/',
+  trainee: '/',
+  trainer: '/',
+  lnd_management: '/',
+  realtime_analyst: '/metrics-dashboard',
+  reporting_team: '/metrics-dashboard',
+};
+
+// On first login after authentication, redirect to role-appropriate page
+```
+
+**`src/contexts/AuthContext.tsx`** - Add role-based default route
+```typescript
+// Add function to get default route based on role
+const getDefaultRoute = (role: AppRole): string => {
+  const routes: Record<AppRole, string> = {
+    admin: '/admin',
+    realtime_analyst: '/metrics-dashboard',
+    reporting_team: '/metrics-dashboard',
+    // All others default to home
+    ...Object.fromEntries(
+      ['business_line_manager', 'operation_manager', 'team_leader', 
+       'quality', 'coach', 'senior_agent', 'agent', 'trainee', 
+       'trainer', 'lnd_management'].map(r => [r, '/'])
+    )
   };
-  fetchAdmins();
-}, []);
+  return routes[role] || '/';
+};
 ```
 
-Note: Admin keys are stored hashed and cannot be retrieved. The UI should show admin info but not attempt to display keys (they're only known at generation time).
+### Phase 4: Update Admin Credential Management
 
-### Phase 3: Update Security Finding Status
+**`src/components/role-overview/AdminCredentialsManager.tsx`**
+- Remove admin key display section
+- Keep admin user management (name, email, CRM name)
+- Admin accounts are created the same way as other users via CreateCredentialsDialog
 
-Mark `customers_table_sensitive_data` as resolved since RLS now correctly restricts access to:
-- Own customers only (`created_by = auth.uid()`)
-- Management oversight (`has_role_or_higher(auth.uid(), 2)`)
+**`supabase/functions/seed-admin-users/index.ts`**
+- Remove admin key generation
+- Keep user creation with `role: 'admin'`
+- Admins login like everyone else with CRM name + password
+
+### Phase 5: Gmail Account Linking (Enhanced)
+
+**`src/components/role-overview/CreateCredentialsDialog.tsx`**
+- Make recovery email (Gmail) more prominent
+- Add validation that recovery email should be Gmail format
+- Display warning if no Gmail provided
+
+```typescript
+// Add Gmail validation
+const isGmailAccount = (email: string) => 
+  email.toLowerCase().endsWith('@gmail.com');
+
+// Show recommendation if not Gmail
+{recoveryEmail && !isGmailAccount(recoveryEmail) && (
+  <Alert>
+    <AlertDescription>
+      We recommend using a Gmail account for recovery purposes.
+    </AlertDescription>
+  </Alert>
+)}
+```
 
 ---
 
-## Files to Modify
+## Role-to-Interface Mapping
 
-| File | Changes |
-|------|---------|
-| `supabase/functions/admin-key-login/index.ts` | Add `ghhhh` fallback for service role key |
-| `src/components/role-overview/AdminCredentialsManager.tsx` | Fetch admin profiles dynamically, remove hardcoded keys |
+| Position/Role | Default Route | Primary Interface |
+|---------------|---------------|-------------------|
+| Admin | `/admin` | Admin Dashboard with full system control |
+| Business Line Manager | `/` | Home + Leadership dashboards |
+| Operation Manager | `/` | Home + Team performance views |
+| Team Leader | `/` | Home + Team management tools |
+| Quality Analyst | `/` | Home + QA monitoring tools |
+| Coach | `/` | Home + Coaching hub access |
+| Senior Agent | `/` | Home + Small team view |
+| Agent | `/` | Home + Basic agent tools |
+| Trainee | `/` | Home + Training materials |
+| Trainer | `/` | Home + Training management |
+| L&D Management | `/` | Home + L&D oversight |
+| Real-time Analyst | `/metrics-dashboard` | Metrics Dashboard for live monitoring |
+| Reporting Team | `/metrics-dashboard` | Metrics Dashboard for reports |
 
 ---
 
-## Security Verification
+## Files Changed Summary
+
+| Action | File | Description |
+|--------|------|-------------|
+| DELETE | `src/pages/AdminLogin.tsx` | Remove admin key login page |
+| DELETE | `supabase/functions/admin-key-login/` | Remove admin key edge function |
+| MODIFY | `src/App.tsx` | Remove `/admin-login` route |
+| MODIFY | `src/pages/Auth.tsx` | Remove admin access button |
+| MODIFY | `src/contexts/AuthContext.tsx` | Add role-based default route helper |
+| MODIFY | `src/components/ProtectedRoute.tsx` | Add first-login role redirect |
+| MODIFY | `src/components/role-overview/AdminCredentialsManager.tsx` | Remove admin key display |
+| MODIFY | `supabase/functions/seed-admin-users/index.ts` | Remove admin key generation |
+| MODIFY | `src/components/role-overview/CreateCredentialsDialog.tsx` | Enhance Gmail recommendation |
+| CREATE | Migration file | Deprecate admin_keys table |
+
+---
+
+## Security Considerations
+
+1. **No Special Admin Entry Point** - Admins login through the same `/auth` page, reducing attack surface
+2. **Role Stored in Database** - Admin status checked from `user_roles` table (server-side)
+3. **First-Login Password Reset** - All new accounts require OTP verification
+4. **Gmail Recovery** - Recommended for identity verification and password recovery
+5. **Audit Trail** - Admin keys table preserved (deactivated) for historical records
+
+---
+
+## Testing Checklist
 
 After implementation:
-1. Test admin login flow end-to-end
-2. Verify auto-login works with valid admin key
-3. Confirm customers table access is restricted
-4. Run security scan to verify finding is resolved
+- [ ] Admin can login at `/auth` with CRM name + password
+- [ ] Admin is redirected to `/admin` after login
+- [ ] Agent is redirected to `/` after login
+- [ ] RTA is redirected to `/metrics-dashboard` after login
+- [ ] `/admin-login` route returns 404
+- [ ] New user creation works without admin keys
+- [ ] First-time password reset flow works for all roles
+- [ ] Sidebar shows correct navigation based on role
 
 ---
 
-## Login Flow After Fix
+## Rollback Plan
 
-```text
-1. Admin enters key at /admin-login
-2. Edge function validates key via database function
-3. Edge function generates temp password (using ghhhh fallback)
-4. Auto-login with temp credentials
-5. If must_reset_password = true → OTP verification
-6. Set permanent password
-7. Login complete
-```
+If issues occur:
+1. Re-enable admin keys in database: `UPDATE admin_keys SET is_active = true`
+2. Restore `AdminLogin.tsx` and route from git
+3. Restore edge function from git
+4. Admin key login will work as fallback
 
----
-
-## Technical Details
-
-### Updated Admin Key Login Logic
-
-```typescript
-// Create admin client with fallback
-function createAdminClient() {
-  const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  const adminToken = Deno.env.get('ghhhh');
-  
-  const token = serviceRoleKey || adminToken;
-  if (!token || token.length < 10) {
-    return { client: null, error: 'No admin token available' };
-  }
-  
-  return {
-    client: createClient(supabaseUrl, token, {
-      auth: { autoRefreshToken: false, persistSession: false }
-    }),
-    error: null
-  };
-}
-```
-
-### Current Admin Credentials
-
-| Admin | Email | Status |
-|-------|-------|--------|
-| Allam Rafat | allam@51talk.com | Active, linked to key |
-| Amr Wael | amrwael@51talk.com | Active, linked to key |
-
-Note: Admin keys are regenerated each time `seed-admin-users` runs. The actual key values were shown in the function output but should be communicated securely to the admins.
-
----
-
-## Deliverables
-
-1. Fixed `admin-key-login` with fallback token support
-2. Dynamic admin profile loading in UI
-3. Verified customers RLS is working correctly
-4. Security finding marked as resolved
