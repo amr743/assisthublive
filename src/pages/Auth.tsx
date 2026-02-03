@@ -55,11 +55,9 @@ export default function Auth() {
 
       // Check if identifier is a CRM name (no @ symbol)
       if (!identifier.includes('@')) {
-        // Look up the email from profiles using CRM name
+        // Look up the email using secure RPC function (bypasses RLS for login)
         const { data: profile, error: profileError } = await supabase
-          .from('profiles')
-          .select('email, fiftyone_email')
-          .eq('crm_name', identifier)
+          .rpc('get_login_email_by_crm', { crm_name_input: identifier })
           .single();
 
         if (profileError || !profile) {
