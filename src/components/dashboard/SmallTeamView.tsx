@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
-import { BookOpen, Users, Award, ClipboardCheck, Target } from 'lucide-react';
+import { BookOpen, Users, Award, ClipboardCheck, Target, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
@@ -38,6 +40,7 @@ export function SmallTeamView() {
   const { user, role } = useAuth();
   const [teamMembers, setTeamMembers] = useState<TeamMemberMetrics[]>([]);
   const [smallTeamIds, setSmallTeamIds] = useState<string[]>([]);
+  const [isUsingDemoData, setIsUsingDemoData] = useState(false);
   const [summary, setSummary] = useState<SmallTeamSummary>({
     totalMembers: 0,
     avgClassConsumption: 0,
@@ -62,10 +65,13 @@ export function SmallTeamView() {
     const { data: memberIds } = await supabase.rpc('get_small_team_members', { _user_id: user.id });
 
     if (!memberIds || memberIds.length === 0) {
-      // Use mock data for demo
+      // Use mock data for demo and flag it
+      setIsUsingDemoData(true);
       setMockData();
       return;
     }
+    
+    setIsUsingDemoData(false);
 
     setSmallTeamIds(memberIds);
 
@@ -76,6 +82,7 @@ export function SmallTeamView() {
       .in('user_id', memberIds);
 
     if (!teamProfiles || teamProfiles.length === 0) {
+      setIsUsingDemoData(true);
       setMockData();
       return;
     }
@@ -154,13 +161,29 @@ export function SmallTeamView() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-semibold">My Small Team</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl font-semibold">My Small Team</h2>
+            {isUsingDemoData && (
+              <Badge variant="outline" className="bg-warning/10 text-warning border-warning/20">
+                Demo Data
+              </Badge>
+            )}
+          </div>
           <p className="text-muted-foreground text-sm">
             Performance overview of agents under your supervision
           </p>
         </div>
         <ExportReportsPanel />
       </div>
+      
+      {isUsingDemoData && (
+        <Alert className="bg-warning/5 border-warning/20">
+          <AlertCircle className="h-4 w-4 text-warning" />
+          <AlertDescription className="text-warning">
+            Showing sample data. Assign team members to your small team to see real metrics.
+          </AlertDescription>
+        </Alert>
+      )}
 
       <Tabs defaultValue="summary" className="space-y-4">
         <TabsList>
