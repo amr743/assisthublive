@@ -1,5 +1,4 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { hashSync } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -33,14 +32,7 @@ function generateSecurePassword(length: number = 16): string {
   return Array.from(array, (byte) => chars[byte % chars.length]).join('');
 }
 
-// Generate a unique admin key
-function generateAdminKey(): string {
-  const prefix = 'admin';
-  const randomPart = crypto.randomUUID().slice(0, 8);
-  return `${prefix}-${randomPart}`;
-}
-
-// Direct admin client creation (bypassing shared module)
+// Direct admin client creation
 function createAdminClient() {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -97,16 +89,16 @@ serve(async (req) => {
       email: string;
       crmName: string;
       temporaryPassword: string;
-      adminKey: string;
       status: string;
     }> = [];
 
-    // First, clean up the generic system admin if it exists
+    // Get existing users
     const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
+    
+    // Clean up the generic system admin if it exists
     const systemAdmin = existingUsers?.users?.find((u: { email?: string }) => u.email === 'admin@51talk-quality.system');
     
     if (systemAdmin) {
-      // Delete the generic system admin
       await supabaseAdmin.auth.admin.deleteUser(systemAdmin.id);
       console.log('Removed generic system admin account');
     }
@@ -146,39 +138,10 @@ serve(async (req) => {
             .from('user_roles')
             .upsert({ user_id: existingUser.id, role: 'admin' }, { onConflict: 'user_id' });
           
-          // Generate individual admin key
-          const adminKey = generateAdminKey();
-          const keyHash = hashSync(adminKey);
-          
-          // Check if user already has a linked admin key
-          const { data: existingKey } = await supabaseAdmin
-            .from('admin_keys')
-            .select('id')
-            .eq('linked_user_id', existingUser.id)
-            .single();
-          
-          if (existingKey) {
-            // Update existing key
-            await supabaseAdmin
-              .from('admin_keys')
-              .update({ key_hash: keyHash, is_active: true })
-              .eq('id', existingKey.id);
-          } else {
-            // Create new admin key linked to this user
-            await supabaseAdmin
-              .from('admin_keys')
-              .insert({
-                key_hash: keyHash,
-                linked_user_id: existingUser.id,
-                is_active: true
-              });
-          }
-          
           results.push({
             email: admin.email,
             crmName: admin.crmName,
             temporaryPassword,
-            adminKey,
             status: 'updated'
           });
           
@@ -217,24 +180,10 @@ serve(async (req) => {
             .update({ role: 'admin' })
             .eq('user_id', userId);
           
-          // Generate individual admin key for this user
-          const adminKey = generateAdminKey();
-          const keyHash = hashSync(adminKey);
-          
-          // Create admin key linked to this user
-          await supabaseAdmin
-            .from('admin_keys')
-            .insert({
-              key_hash: keyHash,
-              linked_user_id: userId,
-              is_active: true
-            });
-          
           results.push({
             email: admin.email,
             crmName: admin.crmName,
             temporaryPassword,
-            adminKey,
             status: 'created'
           });
         }
@@ -247,26 +196,19 @@ serve(async (req) => {
           email: admin.email,
           crmName: admin.crmName,
           temporaryPassword: '',
-          adminKey: '',
           status: `error: ${userError instanceof Error ? userError.message : 'Unknown error'}`
         });
       }
     }
-
-    // Deactivate the old shared admin key (admin4) if it exists and has no linked user
-    await supabaseAdmin
-      .from('admin_keys')
-      .update({ is_active: false })
-      .is('linked_user_id', null);
 
     console.log('Admin seeding completed at:', new Date().toISOString());
 
     return new Response(
       JSON.stringify({
         success: true,
-        message: 'Admin users seeded successfully',
+        message: 'Admin users seeded successfully. They can now login at /auth using their CRM name and password.',
         results,
-        note: 'Each admin now has their own unique admin key. The shared key has been deactivated.'
+        note: 'Admin keys have been deprecated. Admins now login like regular users via /auth page.'
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

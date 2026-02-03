@@ -45,7 +45,25 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signUp: (email: string, password: string, name: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
+  getDefaultRoute: () => string;
 }
+
+// Role-based default routes mapping
+const roleDefaultRoutes: Record<AppRole, string> = {
+  admin: '/admin',
+  realtime_analyst: '/metrics-dashboard',
+  reporting_team: '/metrics-dashboard',
+  business_line_manager: '/',
+  operation_manager: '/',
+  team_leader: '/',
+  quality: '/',
+  coach: '/',
+  senior_agent: '/',
+  agent: '/',
+  trainee: '/',
+  trainer: '/',
+  lnd_management: '/',
+};
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -145,6 +163,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setRole('agent');
   };
 
+  const getDefaultRoute = (): string => {
+    return roleDefaultRoutes[role] || '/';
+  };
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -156,6 +178,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       signIn,
       signUp,
       signOut,
+      getDefaultRoute,
     }}>
       {children}
     </AuthContext.Provider>

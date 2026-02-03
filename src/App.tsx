@@ -11,7 +11,6 @@ import { LanguageProvider } from "@/components/layout/LanguageToggle";
 // Pages
 import Dashboard from "./pages/Dashboard";
 import StartLiveCall from "./pages/StartLiveCall";
-import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
 import Auth from "./pages/Auth";
 import CustomerProfile from "./pages/CustomerProfile";
@@ -126,7 +125,6 @@ const App = () => (
                   <MainLayout><AdminDashboard /></MainLayout>
                 </ProtectedRoute>
               } />
-              <Route path="/admin-login" element={<AdminLogin />} />
               <Route path="/auth" element={<Auth />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
