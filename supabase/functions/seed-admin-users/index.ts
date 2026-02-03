@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { hashSync } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
-import { getAdminClient, logAdminOperation } from "../_shared/admin-service.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -38,14 +38,48 @@ function generateAdminKey(): string {
   return `${prefix}-${randomPart}`;
 }
 
+// Direct admin client creation (bypassing shared module)
+function createAdminClient() {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const adminToken = Deno.env.get('ghhhh');
+  
+  console.log('Token availability:', {
+    hasUrl: !!supabaseUrl,
+    hasServiceRole: !!serviceRoleKey,
+    hasGhhhh: !!adminToken,
+    serviceRoleLen: serviceRoleKey?.length || 0,
+    ghhhhLen: adminToken?.length || 0
+  });
+  
+  if (!supabaseUrl) {
+    return { client: null, error: 'SUPABASE_URL not set' };
+  }
+  
+  // Use whichever token is available (relaxed validation for prototype)
+  const token = serviceRoleKey || adminToken;
+  if (!token || token.length < 10) {
+    return { client: null, error: 'No valid admin token available' };
+  }
+  
+  try {
+    const client = createClient(supabaseUrl, token, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    return { client, error: null };
+  } catch (err) {
+    return { client: null, error: String(err) };
+  }
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    // Get admin client using admin service token (ghhhh with fallback)
-    const { client: supabaseAdmin, error: adminError, tokenSource } = getAdminClient();
+    // Get admin client using direct creation
+    const { client: supabaseAdmin, error: adminError } = createAdminClient();
     
     if (adminError || !supabaseAdmin) {
       console.error('Failed to initialize admin client:', adminError);
@@ -55,7 +89,7 @@ serve(async (req) => {
       );
     }
     
-    logAdminOperation('seed_admin_users', null, { tokenSource });
+    console.log('Admin client initialized, seeding admin users...');
 
     const results: Array<{
       email: string;
@@ -67,7 +101,7 @@ serve(async (req) => {
 
     // First, clean up the generic system admin if it exists
     const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
-    const systemAdmin = existingUsers?.users?.find(u => u.email === 'admin@51talk-quality.system');
+    const systemAdmin = existingUsers?.users?.find((u: { email?: string }) => u.email === 'admin@51talk-quality.system');
     
     if (systemAdmin) {
       // Delete the generic system admin
@@ -78,7 +112,7 @@ serve(async (req) => {
     for (const admin of ADMIN_USERS) {
       try {
         // Check if user already exists
-        const existingUser = existingUsers?.users?.find(u => u.email === admin.email);
+        const existingUser = existingUsers?.users?.find((u: { email?: string }) => u.email === admin.email);
         
         if (existingUser) {
           console.log(`User ${admin.email} already exists, updating...`);

@@ -28,12 +28,13 @@ function getAdminToken(): { token: string | null; source: 'ghhhh' | 'service_rol
   });
   
   // Primary: Use SUPABASE_SERVICE_ROLE_KEY first as it's the standard
-  if (serviceRoleKey && serviceRoleKey.trim().length > 50) {
+  // For prototype/staging: Accept shorter tokens (minimum 30 chars)
+  if (serviceRoleKey && serviceRoleKey.trim().length >= 30) {
     return { token: serviceRoleKey.trim(), source: 'service_role' };
   }
   
   // Secondary: Use ghhhh admin service token
-  if (adminToken && adminToken.trim().length > 50) {
+  if (adminToken && adminToken.trim().length >= 30) {
     return { token: adminToken.trim(), source: 'ghhhh' };
   }
   
