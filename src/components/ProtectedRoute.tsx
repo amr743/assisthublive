@@ -31,12 +31,13 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
     return <Navigate to="/auth" replace />;
   }
 
-  // Show password reset dialog if needed
+  // Show password reset dialog with OTP verification if needed
   if (showPasswordReset) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <PasswordResetDialog 
-          open={showPasswordReset} 
+          open={showPasswordReset}
+          userEmail={profile?.fiftyone_email || profile?.email || ''}
           onPasswordChanged={() => {
             setShowPasswordReset(false);
             // Force refresh the page to get updated profile

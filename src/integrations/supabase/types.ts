@@ -1076,6 +1076,39 @@ export type Database = {
         }
         Relationships: []
       }
+      password_reset_otp: {
+        Row: {
+          attempts: number
+          created_at: string
+          email_sent_to: string
+          expires_at: string
+          id: string
+          otp_hash: string
+          user_id: string
+          verified: boolean
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          email_sent_to: string
+          expires_at?: string
+          id?: string
+          otp_hash: string
+          user_id: string
+          verified?: boolean
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          email_sent_to?: string
+          expires_at?: string
+          id?: string
+          otp_hash?: string
+          user_id?: string
+          verified?: boolean
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
