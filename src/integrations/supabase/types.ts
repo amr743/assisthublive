@@ -1551,7 +1551,69 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      profiles_public: {
+        Row: {
+          avatar_url: string | null
+          business_unit_id: string | null
+          created_at: string | null
+          crm_name: string | null
+          id: string | null
+          name: string | null
+          position: string | null
+          quality_supervisor_id: string | null
+          small_team_id: string | null
+          team_id: string | null
+          trainer_id: string | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          avatar_url?: string | null
+          business_unit_id?: string | null
+          created_at?: string | null
+          crm_name?: string | null
+          id?: string | null
+          name?: string | null
+          position?: string | null
+          quality_supervisor_id?: string | null
+          small_team_id?: string | null
+          team_id?: string | null
+          trainer_id?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          avatar_url?: string | null
+          business_unit_id?: string | null
+          created_at?: string | null
+          crm_name?: string | null
+          id?: string | null
+          name?: string | null
+          position?: string | null
+          quality_supervisor_id?: string | null
+          small_team_id?: string | null
+          team_id?: string | null
+          trainer_id?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_profiles_team"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_small_team_id_fkey"
+            columns: ["small_team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       can_access_tab: {
@@ -1559,6 +1621,24 @@ export type Database = {
         Returns: boolean
       }
       get_hierarchy_members: { Args: { _user_id: string }; Returns: string[] }
+      get_hierarchy_profiles: {
+        Args: { _user_id: string }
+        Returns: {
+          avatar_url: string
+          business_unit_id: string
+          created_at: string
+          crm_name: string
+          id: string
+          name: string
+          position: string
+          quality_supervisor_id: string
+          small_team_id: string
+          team_id: string
+          trainer_id: string
+          updated_at: string
+          user_id: string
+        }[]
+      }
       get_login_email_by_crm: {
         Args: { crm_name_input: string }
         Returns: {
@@ -1570,6 +1650,10 @@ export type Database = {
       get_tab_restrictions: {
         Args: { _tab_slug: string; _user_id: string }
         Returns: Json
+      }
+      get_team_member_email: {
+        Args: { _target_user_id: string }
+        Returns: string
       }
       get_team_member_ids: { Args: { _team_id: string }; Returns: string[] }
       get_trainer_trainees: { Args: { _trainer_id: string }; Returns: string[] }
