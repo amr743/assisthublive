@@ -71,14 +71,16 @@ serve(async (req) => {
 
     console.log('Admin key validated successfully. Key ID:', validation.key_id);
 
-    // Get service role key for admin operations
+    // Get service role key for admin operations (with fallback to ghhhh token)
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const adminToken = Deno.env.get('ghhhh');
+    const token = serviceRoleKey || adminToken;
     
-    // Check if we have a proper service role key (should be a JWT, 200+ chars)
-    if (!serviceRoleKey || serviceRoleKey.length < 100) {
+    // Check if we have any valid admin token
+    if (!token || token.length < 10) {
       // Fallback: Return success but let the client know they need to sign in normally
-      // The admin key was validated, but we can't create a temp password without service role
-      console.log('Service role key not available, returning validation success only');
+      // The admin key was validated, but we can't create a temp password without a token
+      console.log('No admin token available, returning validation success only');
       
       if (validation.linked_user_id) {
         // Return the linked user info so client can handle authentication differently
@@ -99,8 +101,10 @@ serve(async (req) => {
       );
     }
 
+    console.log('Using admin token for authentication (ghhhh fallback active:', !serviceRoleKey, ')');
+
     // Create admin client for user operations
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    const supabaseAdmin = createClient(supabaseUrl, token, {
       auth: { autoRefreshToken: false, persistSession: false }
     });
 
