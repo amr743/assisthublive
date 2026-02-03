@@ -45,11 +45,33 @@ export function PasswordResetDialog({ open, onPasswordChanged, userEmail }: Pass
 
   const handleSendOTP = async (): Promise<{ success: boolean; error?: string }> => {
     try {
-      const { data, error } = await supabase.functions.invoke('send-password-otp');
+      // Get current session to ensure auth header is sent
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      if (!session?.access_token) {
+        console.error('No active session for OTP send');
+        return { success: false, error: 'Session expired. Please log in again.' };
+      }
+
+      const { data, error } = await supabase.functions.invoke('send-password-otp', {
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+      });
       
       if (error) {
         console.error('Send OTP error:', error);
-        return { success: false, error: error.message || 'Failed to send verification code' };
+        // Try to extract error message from response body
+        let errorMessage = error.message || 'Failed to send verification code';
+        try {
+          if (error.context?.body) {
+            const body = JSON.parse(error.context.body);
+            errorMessage = body.error || errorMessage;
+          }
+        } catch {
+          // Ignore parse errors
+        }
+        return { success: false, error: errorMessage };
       }
       
       if (data?.success) {
@@ -66,13 +88,34 @@ export function PasswordResetDialog({ open, onPasswordChanged, userEmail }: Pass
 
   const handleVerifyOTP = async (otp: string): Promise<{ success: boolean; error?: string; remainingAttempts?: number }> => {
     try {
+      // Get current session to ensure auth header is sent
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      if (!session?.access_token) {
+        console.error('No active session for OTP verify');
+        return { success: false, error: 'Session expired. Please log in again.' };
+      }
+
       const { data, error } = await supabase.functions.invoke('verify-password-otp', {
         body: { otp },
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
       });
       
       if (error) {
         console.error('Verify OTP error:', error);
-        return { success: false, error: error.message || 'Verification failed' };
+        // Try to extract error message from response body
+        let errorMessage = error.message || 'Verification failed';
+        try {
+          if (error.context?.body) {
+            const body = JSON.parse(error.context.body);
+            errorMessage = body.error || errorMessage;
+          }
+        } catch {
+          // Ignore parse errors
+        }
+        return { success: false, error: errorMessage };
       }
       
       if (data?.success) {
