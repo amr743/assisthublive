@@ -1,195 +1,140 @@
 
-
-# Plan: Deploy Full System via Miro Workspace Integrations & Flow Logic
-
-## Overview
-Create a comprehensive Miro-powered visual deployment and documentation system that maps all frontend-backend integrations, data flows, and automation connections across the 51Talk AssistHub platform. This will enhance the existing Miro integration with interactive flow diagrams, live connection status, and deployment documentation.
+# Admin Interface Integration & Credential System Plan
 
 ## Current State Analysis
-- **Existing Edge Functions**: 23 backend functions handling AI, auth, n8n webhooks, and data operations
-- **Miro Integration**: `miro-workspace-config` edge function serves documentation structure
-- **Frontend Components**: 16+ protected routes with role-based access
-- **n8n Webhooks**: 3 automation flows (ticket routing, data sync, report generation)
-- **`workspace` Secret**: Miro invitation link already configured
 
-## Implementation Steps
+### What Already Exists
+1. **Organization Hierarchy** - Fully defined in `role_hierarchy` table with 13 roles across 6 levels
+2. **Admin Login Interface** - `/admin-login` page with key validation via `admin-key-login` edge function
+3. **Credential Generation** - `CreateCredentialsDialog` component + `create-user-credentials` edge function
+4. **Role-Based Routing** - `AppSidebar.tsx` implements `tabPermissions` for role-based navigation
+5. **Miro Integration** - `MiroBoardViewer` component with workspace secret configured
+6. **n8n Integration** - Webhook secrets and edge functions deployed
 
-### Step 1: Create Live Integration Flow Tracker
-Build a new component that displays real-time status of all system integrations:
+### Critical Issue Identified
+**Admin user profiles are missing from the `profiles` table.** The admin users (Allam Rafat and Amr Fawzy) exist in `auth.users` but lack corresponding profile records, preventing proper authentication flow.
 
-```text
-IntegrationFlowDashboard.tsx
-├── Connection Status Panel
-│   ├── Supabase Connection ●
-│   ├── n8n Webhooks Status ●
-│   ├── Miro Workspace Link ●
-│   └── AI Services Status ●
-├── Flow Visualization
-│   └── Interactive diagram linking to Miro documents
-└── Quick Actions
-    ├── Test Connection
-    ├── Open Flow Diagram
-    └── View Logs
+---
+
+## Implementation Plan
+
+### Phase 1: Fix Admin User Data Integrity
+
+**Database Migration:**
+```sql
+-- Insert missing admin profiles
+INSERT INTO profiles (user_id, name, email, crm_name, fiftyone_email, position, must_reset_password)
+VALUES 
+  ('c4dcbf84-b0c6-4a3e-a7b4-882e0b816e6c', 'Allam Rafat', 'allam@51talk.com', 'EGSS-allam', 'allam@51talk.com', 'System Administrator', true),
+  ('e4d681d3-6c9b-4062-8ffc-70fe226fcc05', 'Amr Fawzy', 'amrwael@51talk.com', 'egsm-amr', 'amrwael@51talk.com', 'System Administrator', true);
+
+-- Ensure admin roles are set
+INSERT INTO user_roles (user_id, role) VALUES
+  ('c4dcbf84-b0c6-4a3e-a7b4-882e0b816e6c', 'admin'),
+  ('e4d681d3-6c9b-4062-8ffc-70fe226fcc05', 'admin')
+ON CONFLICT (user_id) DO UPDATE SET role = 'admin';
 ```
 
-### Step 2: Enhance Miro Workspace Configuration
-Update `miro-workspace-config` edge function to include:
-- Live deployment status per integration
-- Flow connection health checks
-- Deep links to specific flow diagrams
-- Deployment history tracking
+### Phase 2: Generate New Admin Keys
 
-### Step 3: Create Flow-Specific Miro Documents
-Define precise widget IDs for each integration flow in the Miro workspace:
+Update the `seed-admin-users` edge function to regenerate admin keys for both users. After execution, the function returns the new keys which will be provided in the chat.
 
-| Flow Category | Documents | Widget Links |
-|---------------|-----------|--------------|
-| **Authentication** | Login Flow, RBAC Matrix, Session Management | Auth.tsx → create-user-credentials |
-| **Live Call Processing** | Call Initiation, Transcription, Remark Generation | StartLiveCall → transcribe-call → generate-call-remark |
-| **Quality Monitoring** | Audit Process, Scoring Logic, Coaching Triggers | Monitor → analyze-call-quality → generate-coaching-points |
-| **Ticket Automation** | Smart Routing, Workload Balancing, Escalation | Tickets → n8n-ticket-routing → notifications |
-| **Data Synchronization** | Metrics Import, KB Sync, Report Generation | MetricsDashboard → n8n-data-sync → Excel/PowerPoint |
+### Phase 3: Enhanced Admin Login Flow
 
-### Step 4: Build Deployment Status Dashboard
-Create `DeploymentStatusPanel.tsx` in System Settings:
+Update `AdminLogin.tsx` to handle the `requiresManualLogin` response when service role key is unavailable:
 
 ```text
-Deployment Status Dashboard
-├── Edge Functions Status
-│   ├── analyze-call-quality: Deployed ✓
-│   ├── transcribe-call: Deployed ✓
-│   ├── n8n-ticket-routing: Deployed ✓
-│   └── ... (20 more functions)
-├── Integration Connections
-│   ├── Miro Workspace: Connected ✓
-│   ├── n8n Webhooks: Active ✓
-│   └── AI Models: Available ✓
-└── Documentation Links
-    └── [Open in Miro Workspace]
+Flow Diagram:
+
+Admin enters key → validate_admin_key RPC → Key valid?
+                                              ├─ No → Show error
+                                              └─ Yes → Service role available?
+                                                        ├─ Yes → Auto-login with temp password
+                                                        └─ No → Show email/password form for linked user
 ```
 
-### Step 5: Update MiroBoardViewer with System Flows
-Enhance `MiroBoardViewer.tsx` to include:
-- System Architecture section (existing)
-- Integration Flow Maps (new)
-- Real-time connection indicators (new)
-- One-click flow navigation (new)
+### Phase 4: Role-Based Interface Routing
 
-### Step 6: Create Flow Connection Tester
-Add utility function to test all integration endpoints:
-- Validate edge function availability
-- Test n8n webhook connectivity
-- Verify Miro workspace access
-- Report connection status
+The system already implements role-based routing. After login, users are automatically shown sidebar items based on their role:
+
+| Role | Interface Access |
+|------|------------------|
+| Admin | All sections + Admin Dashboard |
+| Business Line Manager | Management + All operational tabs |
+| Operation Manager | Management + Team-level views |
+| Team Leader | Operational + Team management |
+| Quality/Trainer | Specialized + Training tools |
+| Agent/Trainee | Basic operational views only |
+
+### Phase 5: Credential Generation Flow
+
+The existing `create-user-credentials` edge function handles:
+1. Admin authentication verification
+2. CRM name uniqueness check
+3. Email validation (@51talk.com domain)
+4. Secure password generation
+5. Profile creation with role assignment
+6. `must_reset_password` flag for first login
+
+---
+
+## Organization Hierarchy Structure
+
+```text
+Business Line Manager (Level 1)
+├── Operations Department
+│   └── Operation Manager (Level 2)
+│       └── Team Leader (Level 3)
+│           ├── Coach (Level 4)
+│           │   └── Agent (Level 5)
+│           └── Senior Agent (Level 4)
+│               └── Agent (Level 5)
+├── Workforce Management Department
+│   ├── Admin (Level 0)
+│   ├── Real-time Analyst (Level 3)
+│   └── Reporting Team (Level 3)
+└── L&D Department
+    ├── L&D Management (Level 3)
+    ├── Trainer (Level 4)
+    │   └── Trainee (Level 5)
+    └── Quality Management
+        └── Quality Analyst (Level 3)
+```
+
+---
+
+## Files to Modify
+
+1. **Database Migration** - Create admin profiles and roles
+2. **`supabase/functions/seed-admin-users/index.ts`** - Trigger to regenerate admin keys
+3. **`src/pages/AdminLogin.tsx`** - Handle manual login fallback
+4. **`src/components/role-overview/OrganizationHierarchy.tsx`** - Enhance visual hierarchy display
+
+---
 
 ## Technical Details
 
-### New Files to Create
-1. `src/components/settings/IntegrationFlowDashboard.tsx` - Live integration status
-2. `src/components/settings/DeploymentStatusPanel.tsx` - Deployment overview
-3. `src/hooks/useIntegrationStatus.ts` - Hook for fetching connection status
+### Admin Key Format
+- Pattern: `admin-xxxxxxxx` (prefix + 8-character UUID segment)
+- Storage: bcrypt-hashed in `admin_keys` table
+- Validation: `validate_admin_key()` SECURITY DEFINER function
 
-### Files to Modify
-1. `supabase/functions/miro-workspace-config/index.ts` - Add flow status endpoints
-2. `src/components/coaching/MiroBoardViewer.tsx` - Add system flows section
-3. `src/pages/SystemSettings.tsx` - Include new dashboard panels
+### Miro Integration Secrets
+- `workspace` - Miro workspace access token
+- `mirolinkpage` - Board deep link configuration
+- Board ID: `uXjVGHKq4pk=`
 
-### Enhanced Edge Function Schema
+### n8n Integration Secrets
+- `n8nworkflowsouth` - Webhook URL
+- `N8N_WEBHOOK_SECRET` - HMAC signature validation
 
-```text
-miro-workspace-config Actions:
-├── get_config (existing) - Returns doc structure
-├── get_invitation (existing) - Returns workspace link
-├── get_document_url (existing) - Returns widget deep links
-├── get_integration_status (NEW) - Returns live connection status
-└── get_flow_diagram (NEW) - Returns flow-specific Miro URLs
-```
+---
 
-### Integration Flow Mapping (Complete)
+## Deliverables
 
-```text
-Frontend Component          Edge Functions                    Data Flow
-─────────────────────────────────────────────────────────────────────────
-Auth.tsx                 → create-user-credentials         → profiles, user_roles
-                         → admin-key-login
-                         → update-user-password
-
-StartLiveCall.tsx        → transcribe-call                 → call_transcripts
-                         → generate-call-remark            → ai_generated_remarks
-
-Monitor.tsx              → analyze-call-quality            → quality_scores
-                         → generate-coaching-points        → coaching_sessions
-                         → audit-remark-screenshot         → audit_uploads
-
-FiveTalkAssist.tsx       → fiftyone-talk-assist            → ai_conversations
-
-KnowledgeBase.tsx        → firecrawl-search                → search_results
-                         → web-rater-search
-
-Tickets.tsx              → n8n-ticket-routing              → tickets
-                         → send-coaching-notification      → notifications
-
-MetricsDashboard.tsx     → n8n-data-sync                   → metrics_snapshots
-                         → n8n-report-generation           → generated_reports
-                         → generate-excel-report
-                         → generate-powerpoint-review
-
-CoachingHub.tsx          → generate-coaching-points        → coaching_sessions
-                         → send-coaching-notification
-
-CustomerProfile.tsx      → analyze-customer-sentiment      → sentiment_analysis
-                         → generate-game-plan              → customer_plans
-```
-
-### Miro Document Structure (Updated)
-
-```text
-51Talk AssistHub System Workspace
-├── Board: System Architecture (uXjVGHKq4pk=)
-│   ├── Frame: High-Level Overview
-│   ├── Frame: Tech Stack Reference
-│   └── Frame: Security Model
-│
-├── Board: Frontend Flows
-│   ├── Document: Authentication Flow Diagram
-│   ├── Document: Live Call Processing Pipeline
-│   ├── Document: Quality Monitoring Workflow
-│   └── Document: Ticket Management System
-│
-├── Board: Backend Integration
-│   ├── Table: Edge Functions Registry
-│   ├── Diagram: n8n Webhook Flows
-│   └── Document: API Contracts
-│
-└── Board: Data Architecture
-    ├── Diagram: Database ERD
-    ├── Table: RLS Policy Matrix
-    └── Document: Data Sync Flows
-```
-
-## Security Considerations
-- All flow status endpoints require JWT authentication
-- Miro invitation link only accessible to management roles
-- Sensitive connection details not exposed in UI
-- Audit logging for workspace access
-
-## User Experience
-- One-click access to any integration flow documentation
-- Visual status indicators for all connections
-- Role-based visibility (management sees full details, agents see relevant flows)
-- Integrated with existing Coaching Hub and System Settings
-
-## Files Changed Summary
-- 3 new frontend components created
-- 1 new custom hook created
-- 2 existing components enhanced
-- 1 edge function updated
-- No database changes required
-
-## Success Criteria
-- All 23 edge functions documented with Miro deep links
-- Live connection status visible in System Settings
-- n8n webhook flows mapped and accessible
-- Integration flow diagrams navigable from UI
-- Role-appropriate access controls enforced
-
+After implementation:
+1. Admin profiles will be properly linked in the database
+2. New admin keys will be generated and provided in the chat
+3. Admin login will work end-to-end
+4. Role-based routing will function correctly
+5. Credential generation will create users with proper role assignment
