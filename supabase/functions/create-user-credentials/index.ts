@@ -25,17 +25,36 @@ serve(async (req) => {
   }
 
   try {
+    // Log incoming request for debugging
+    const authHeader = req.headers.get('Authorization');
+    console.log('Create credentials request received:', {
+      hasAuthHeader: !!authHeader,
+      authHeaderLength: authHeader?.length ?? 0,
+      method: req.method,
+    });
+
     // AUTHENTICATION CHECK
     const auth = await authenticateRequest(req);
     if (auth.error) {
-      return authErrorResponse(auth.error);
+      console.error('Authentication failed:', auth.error);
+      return new Response(
+        JSON.stringify({ success: false, message: auth.error }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
+
+    console.log('User authenticated:', { userId: auth.user?.id, email: auth.user?.email });
 
     // AUTHORIZATION CHECK - Require admin role
     const { authorized, role } = await authorizeRole(auth.supabaseClient, auth.user!.id, ADMIN_ROLES);
+    console.log('Authorization check:', { authorized, role, userId: auth.user?.id });
+    
     if (!authorized) {
       console.error('Unauthorized credential creation attempt by user:', auth.user?.id, 'role:', role);
-      return authErrorResponse('Admin access required to create user credentials', 403);
+      return new Response(
+        JSON.stringify({ success: false, message: `Admin access required. Your current role: ${role || 'none'}` }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
     const { employeeName, crmName, position, role: newUserRole, fiftyOneEmail, recoveryEmail, phoneNumber } = await req.json();
