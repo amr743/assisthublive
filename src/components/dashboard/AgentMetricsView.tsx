@@ -1,53 +1,65 @@
 import { useState, useEffect } from 'react';
-import { BookOpen, Users, Award, ClipboardCheck, TrendingUp, TrendingDown, Target, Ticket } from 'lucide-react';
+import { FileSpreadsheet, FileText, ArrowRight, Target, Ticket, BarChart3 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { SOPBreakdownCard, calculateSOPTotalScore } from './SOPBreakdownCard';
 import { DPRReportTable } from './DPRReportTable';
 import { cn } from '@/lib/utils';
 
 interface MetricCardProps {
   title: string;
   value: string | number;
-  target?: string | number;
-  icon: React.ReactNode;
-  trend?: 'up' | 'down' | 'neutral';
-  progress?: number;
   subtitle?: string;
+  progress?: number;
   className?: string;
 }
 
-function MetricCard({ title, value, target, icon, trend, progress, subtitle, className }: MetricCardProps) {
+function MetricCard({ title, value, subtitle, progress, className }: MetricCardProps) {
   return (
-    <Card className={className}>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
-        <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-          {icon}
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div className="flex items-baseline gap-2">
-          <div className="text-2xl font-bold">{value}</div>
-          {target && <span className="text-sm text-muted-foreground">/ {target}</span>}
-          {trend === 'up' && <TrendingUp className="h-4 w-4 text-emerald-500" />}
-          {trend === 'down' && <TrendingDown className="h-4 w-4 text-destructive" />}
+    <Card className={cn("bg-card border-border", className)}>
+      <CardContent className="pt-6">
+        <p className="text-sm text-muted-foreground uppercase tracking-wide">{title}</p>
+        <div className="mt-2">
+          <span className="text-3xl font-bold text-amber-500">{value}</span>
         </div>
         {progress !== undefined && (
-          <Progress value={progress} className="h-2 mt-2" />
+          <Progress value={progress} className="h-1.5 mt-3 bg-muted" />
         )}
-        {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
+        {subtitle && <p className="text-xs text-muted-foreground mt-2">{subtitle}</p>}
       </CardContent>
     </Card>
   );
 }
 
-interface SOPMetric {
-  name: string;
-  total: number;
-  onTimePct: number;
+interface ActionCardProps {
+  title: string;
+  description: string;
+  icon: React.ReactNode;
+  onClick?: () => void;
+}
+
+function ActionCard({ title, description, icon, onClick }: ActionCardProps) {
+  return (
+    <Card 
+      className="bg-card border-border cursor-pointer hover:bg-muted/50 transition-colors"
+      onClick={onClick}
+    >
+      <CardContent className="pt-6 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-lg bg-amber-500/20 flex items-center justify-center text-amber-500">
+            {icon}
+          </div>
+          <div>
+            <p className="font-medium">{title}</p>
+            <p className="text-sm text-muted-foreground">{description}</p>
+          </div>
+        </div>
+        <ArrowRight className="h-5 w-5 text-muted-foreground" />
+      </CardContent>
+    </Card>
+  );
 }
 
 interface TicketCount {
@@ -56,16 +68,12 @@ interface TicketCount {
 }
 
 export function AgentMetricsView() {
-  const { user } = useAuth();
+  const { user, profile, role } = useAuth();
   const [metrics, setMetrics] = useState<{
-    classConsumption: { totalLeads: number; class8PlusPct: number; class12PlusPct: number };
-    referrals: { leadsTarget: number; leadsAchieved: number; paidTarget: number; paidAchieved: number };
-    qualityScore: number;
-    totalAudits: number;
-    sops: SOPMetric[];
-    totalSOP: number;
-    avgSOPOntime: number;
-    sopTotalScore: number;
+    avgClassConsumption: number;
+    sopCompliance: number;
+    totalLeads: number;
+    targetClassConsumption: number;
   } | null>(null);
   const [ticketCounts, setTicketCounts] = useState<TicketCount>({ openCoaching: 0, myRequests: 0 });
 
@@ -88,63 +96,26 @@ export function AgentMetricsView() {
       .limit(1)
       .single();
 
-    // Fetch quality scores from audits
-    const { data: audits } = await supabase
-      .from('call_audits')
-      .select('overall_score')
-      .eq('agent_id', user.id)
-      .not('overall_score', 'is', null);
-
-    const avgQuality = audits && audits.length > 0
-      ? Math.round(audits.reduce((sum, a) => sum + (a.overall_score || 0), 0) / audits.length)
-      : 0;
-
     if (metricsData) {
       const firstCallPct = Number(metricsData.sop_first_call_ontime_pct) || 0;
       const absencePct = Number(metricsData.sop_absence_ontime_pct) || 0;
       const ciPct = Number(metricsData.sop_class_interruption_ontime_pct) || 0;
       
-      // Calculate SOP Total Score using the formula
-      const sopTotalScore = calculateSOPTotalScore(firstCallPct, absencePct, ciPct);
+      // Average SOP compliance
+      const avgSOP = (firstCallPct + absencePct + ciPct) / 3;
 
       setMetrics({
-        classConsumption: {
-          totalLeads: metricsData.total_leads || 0,
-          class8PlusPct: Number(metricsData.class_8_plus_pct) || 0,
-          class12PlusPct: Number(metricsData.class_12_plus_pct) || 0,
-        },
-        referrals: {
-          leadsTarget: metricsData.referral_leads_target || 0,
-          leadsAchieved: metricsData.referral_leads_achieved || 0,
-          paidTarget: metricsData.referral_paid_target || 0,
-          paidAchieved: metricsData.referral_paid_achieved || 0,
-        },
-        qualityScore: avgQuality,
-        totalAudits: audits?.length || 0,
-        sops: [
-          { name: 'First Call', total: metricsData.sop_first_call_total || 0, onTimePct: firstCallPct },
-          { name: 'Absence Warning', total: metricsData.sop_absence_total || 0, onTimePct: absencePct },
-          { name: 'Class Interruption', total: metricsData.sop_class_interruption_total || 0, onTimePct: ciPct },
-        ],
-        totalSOP: metricsData.sop_total || 0,
-        avgSOPOntime: Number(metricsData.sop_avg_ontime_pct) || 0,
-        sopTotalScore,
+        avgClassConsumption: Number(metricsData.class_12_plus_pct) || 0,
+        sopCompliance: avgSOP,
+        totalLeads: metricsData.total_leads || 0,
+        targetClassConsumption: 5, // Target threshold
       });
     } else {
-      // Default empty metrics
       setMetrics({
-        classConsumption: { totalLeads: 0, class8PlusPct: 0, class12PlusPct: 0 },
-        referrals: { leadsTarget: 0, leadsAchieved: 0, paidTarget: 0, paidAchieved: 0 },
-        qualityScore: avgQuality,
-        totalAudits: audits?.length || 0,
-        sops: [
-          { name: 'First Call', total: 0, onTimePct: 0 },
-          { name: 'Absence Warning', total: 0, onTimePct: 0 },
-          { name: 'Class Interruption', total: 0, onTimePct: 0 },
-        ],
-        totalSOP: 0,
-        avgSOPOntime: 0,
-        sopTotalScore: 0,
+        avgClassConsumption: 0,
+        sopCompliance: 0,
+        totalLeads: 0,
+        targetClassConsumption: 5,
       });
     }
   };
@@ -152,14 +123,12 @@ export function AgentMetricsView() {
   const fetchTicketCounts = async () => {
     if (!user) return;
     
-    // Fetch coaching tickets assigned to user
     const { data: coachingTickets } = await supabase
       .from('coaching_tickets')
       .select('id, status')
       .eq('agent_id', user.id)
       .neq('status', 'completed');
 
-    // Fetch my submitted tickets
     const { data: myTickets } = await supabase
       .from('tickets')
       .select('id, status')
@@ -172,83 +141,70 @@ export function AgentMetricsView() {
     });
   };
 
+  const handleGenerateReview = () => {
+    // Navigate to review generation or trigger function
+    console.log('Generate review');
+  };
+
+  const handleExportExcel = () => {
+    // Trigger Excel export
+    console.log('Export Excel');
+  };
+
   if (!metrics) return <div className="text-muted-foreground">Loading metrics...</div>;
 
-  const referralProgress = metrics.referrals.leadsTarget > 0 
-    ? (metrics.referrals.leadsAchieved / metrics.referrals.leadsTarget) * 100 
-    : 0;
-
-  const getScoreColor = (score: number, target: number = 80) => {
-    if (score >= target) return 'text-emerald-500';
-    if (score >= target * 0.85) return 'text-amber-500';
-    return 'text-destructive';
-  };
+  // Determine display name
+  const displayName = profile?.crm_name || profile?.name || 'Agent';
+  const displayRole = role?.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase()) || 'Agent';
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-semibold mb-4">My Performance</h2>
-        
-        {/* Main KPIs - 4 cards */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <MetricCard
-            title="Class Consumption"
-            value={`${metrics.classConsumption.class12PlusPct}%`}
-            icon={<BookOpen className="h-4 w-4" />}
-            subtitle={`${metrics.classConsumption.totalLeads} total leads • ${metrics.classConsumption.class8PlusPct}% ≥8 classes`}
-            progress={metrics.classConsumption.class12PlusPct}
-          />
-          <MetricCard
-            title="Referral Submissions"
-            value={metrics.referrals.leadsAchieved}
-            target={metrics.referrals.leadsTarget}
-            icon={<Users className="h-4 w-4" />}
-            progress={referralProgress}
-            subtitle={`${metrics.referrals.paidAchieved}/${metrics.referrals.paidTarget} paid conversions`}
-          />
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">SOP Total Score</CardTitle>
-              <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                <ClipboardCheck className="h-4 w-4" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-baseline gap-2">
-                <div className={cn("text-2xl font-bold", getScoreColor(metrics.sopTotalScore, 85))}>
-                  {metrics.sopTotalScore}%
-                </div>
-                {metrics.sopTotalScore >= 85 && <TrendingUp className="h-4 w-4 text-emerald-500" />}
-                {metrics.sopTotalScore < 75 && <TrendingDown className="h-4 w-4 text-destructive" />}
-              </div>
-              <Progress value={metrics.sopTotalScore} className="h-2 mt-2" />
-              <p className="text-xs text-muted-foreground mt-1">{metrics.totalSOP} total SOPs processed</p>
-            </CardContent>
-          </Card>
-          <MetricCard
-            title="Quality Score"
-            value={`${metrics.qualityScore}%`}
-            icon={<Award className="h-4 w-4" />}
-            trend={metrics.qualityScore >= 80 ? 'up' : metrics.qualityScore < 70 ? 'down' : 'neutral'}
-            subtitle={`Based on ${metrics.totalAudits} audited calls`}
-          />
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground uppercase tracking-wide">
+            Learning Partner Performance
+          </h1>
+          <p className="text-muted-foreground">
+            {displayName} • <span className="text-amber-500">{displayRole}</span>
+          </p>
         </div>
       </div>
 
-      {/* SOP Breakdown */}
-      <SOPBreakdownCard 
-        sops={metrics.sops}
-        sopTotalScore={metrics.sopTotalScore}
-        avgOnTimePct={metrics.avgSOPOntime}
-        totalSOPs={metrics.totalSOP}
-      />
+      {/* KPI Cards Row */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <MetricCard
+          title="AVG CLASS CONSUMPTION"
+          value={`${metrics.avgClassConsumption.toFixed(1)}%`}
+          subtitle={`Target: ${metrics.targetClassConsumption}%`}
+          progress={Math.min(metrics.avgClassConsumption * 10, 100)}
+        />
+        <MetricCard
+          title="SOP COMPLIANCE"
+          value={`${metrics.sopCompliance.toFixed(1)}%`}
+          subtitle="Average across all SOPs"
+          progress={metrics.sopCompliance}
+        />
+        <ActionCard
+          title="GENERATE REVIEW"
+          description="Lean Six Sigma Deck"
+          icon={<FileText className="h-5 w-5" />}
+          onClick={handleGenerateReview}
+        />
+        <ActionCard
+          title="EXPORT EXCEL"
+          description="Daily Database Dump"
+          icon={<FileSpreadsheet className="h-5 w-5" />}
+          onClick={handleExportExcel}
+        />
+      </div>
 
       {/* Ticket Counts */}
       <div className="grid gap-4 md:grid-cols-2">
-        <Card>
+        <Card className="bg-card border-border">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Open Coaching Tickets</CardTitle>
-            <div className="h-8 w-8 rounded-lg bg-amber-100 dark:bg-amber-950 flex items-center justify-center text-amber-600">
+            <div className="h-8 w-8 rounded-lg bg-amber-500/20 flex items-center justify-center text-amber-500">
               <Target className="h-4 w-4" />
             </div>
           </CardHeader>
@@ -257,10 +213,10 @@ export function AgentMetricsView() {
             <p className="text-xs text-muted-foreground">Pending coaching sessions</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="bg-card border-border">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">My Request Tickets</CardTitle>
-            <div className="h-8 w-8 rounded-lg bg-blue-100 dark:bg-blue-950 flex items-center justify-center text-blue-600">
+            <div className="h-8 w-8 rounded-lg bg-primary/20 flex items-center justify-center text-primary">
               <Ticket className="h-4 w-4" />
             </div>
           </CardHeader>
@@ -271,10 +227,10 @@ export function AgentMetricsView() {
         </Card>
       </div>
 
-      {/* DPR Report for Agent - their own data */}
+      {/* DPR Report - Agent's own data */}
       {user && (
         <DPRReportTable 
-          title="My Daily Performance Review"
+          title="My DPR Report"
           description="Your personal performance metrics"
           showExport={false}
           agentIds={[user.id]}

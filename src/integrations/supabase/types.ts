@@ -164,6 +164,39 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_access_settings: {
+        Row: {
+          ai_enabled: boolean | null
+          created_at: string | null
+          daily_limit: number | null
+          id: string
+          last_reset_date: string | null
+          requests_today: number | null
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          ai_enabled?: boolean | null
+          created_at?: string | null
+          daily_limit?: number | null
+          id?: string
+          last_reset_date?: string | null
+          requests_today?: number | null
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          ai_enabled?: boolean | null
+          created_at?: string | null
+          daily_limit?: number | null
+          id?: string
+          last_reset_date?: string | null
+          requests_today?: number | null
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       ai_generated_reports: {
         Row: {
           analysis_type: string | null

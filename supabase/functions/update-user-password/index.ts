@@ -1,0 +1,110 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+};
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { headers: corsHeaders });
+  }
+
+  try {
+    // AUTHENTICATION CHECK
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
+    }
+
+    const userId = auth.user!.id;
+
+    const { newPassword } = await req.json();
+
+    // VALIDATION
+    if (!newPassword || typeof newPassword !== 'string') {
+      return new Response(
+        JSON.stringify({ success: false, message: 'New password is required' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Password strength validation
+    if (newPassword.length < 8) {
+      return new Response(
+        JSON.stringify({ success: false, message: 'Password must be at least 8 characters' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (!/[A-Z]/.test(newPassword)) {
+      return new Response(
+        JSON.stringify({ success: false, message: 'Password must contain at least one uppercase letter' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (!/[a-z]/.test(newPassword)) {
+      return new Response(
+        JSON.stringify({ success: false, message: 'Password must contain at least one lowercase letter' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (!/[0-9]/.test(newPassword)) {
+      return new Response(
+        JSON.stringify({ success: false, message: 'Password must contain at least one number' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Create admin client to update password
+    const supabaseAdmin = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+      { auth: { autoRefreshToken: false, persistSession: false } }
+    );
+
+    // Update password
+    const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+      userId,
+      { password: newPassword }
+    );
+
+    if (updateError) {
+      console.error('Password update error:', updateError);
+      throw updateError;
+    }
+
+    // Clear must_reset_password flag
+    const { error: profileError } = await supabaseAdmin
+      .from('profiles')
+      .update({ must_reset_password: false })
+      .eq('user_id', userId);
+
+    if (profileError) {
+      console.error('Profile update error:', profileError);
+      // Don't throw here, password is already updated
+    }
+
+    console.log('Password updated successfully for user:', userId);
+
+    return new Response(
+      JSON.stringify({
+        success: true,
+        message: 'Password updated successfully'
+      }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+
+  } catch (error: unknown) {
+    console.error('Update password error:', error);
+    const message = error instanceof Error ? error.message : 'Failed to update password';
+    return new Response(
+      JSON.stringify({ success: false, message }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+});
