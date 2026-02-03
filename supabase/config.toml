@@ -65,3 +65,6 @@ verify_jwt = false
 
 [functions.seed-admin-users]
 verify_jwt = false
+
+[functions.miro-workspace-config]
+verify_jwt = false

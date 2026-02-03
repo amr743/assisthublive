@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
 import { TroubleshootingPanel } from '@/components/settings/TroubleshootingPanel';
 import { AIAccessControlPanel } from '@/components/settings/AIAccessControlPanel';
-
+import { SystemArchitecturePanel } from '@/components/settings/SystemArchitecturePanel';
 export default function SystemSettings() {
   const { role } = useAuth();
   
@@ -15,6 +15,9 @@ export default function SystemSettings() {
   
   // AI Access Control only visible to Admin
   const canAccessAIControl = role === 'admin';
+  
+  // System Architecture visible to: Admin, BLM, OM, TL, Quality, L&D, Reporting, RTA
+  const canAccessArchitecture = ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'quality', 'lnd_management', 'reporting_team', 'realtime_analyst'].includes(role);
 
   return (
     <div className="space-y-6">
@@ -117,6 +120,9 @@ export default function SystemSettings() {
 
       {/* AI Troubleshooting Panel - Available to all users */}
       <TroubleshootingPanel />
+
+      {/* System Architecture Documentation - Visible to management roles */}
+      {canAccessArchitecture && <SystemArchitecturePanel />}
 
       {/* AI Access Control - Only visible to Admin */}
       {canAccessAIControl && <AIAccessControlPanel />}
