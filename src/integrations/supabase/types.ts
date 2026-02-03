@@ -1546,6 +1546,10 @@ export type Database = {
         Args: { _min_level: number; _user_id: string }
         Returns: boolean
       }
+      is_agent_team_leader: {
+        Args: { _agent_id: string; _user_id: string }
+        Returns: boolean
+      }
       role_level: {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
         Returns: number
