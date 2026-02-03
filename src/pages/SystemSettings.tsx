@@ -1,10 +1,9 @@
-import { Settings, Bell, Shield, Palette, Globe, Database, Wrench, Bot } from 'lucide-react';
+import { Bell, Shield, Palette, Globe, Database } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
-import { WorkflowPanel } from '@/components/settings/WorkflowPanel';
 import { TroubleshootingPanel } from '@/components/settings/TroubleshootingPanel';
 import { AIAccessControlPanel } from '@/components/settings/AIAccessControlPanel';
 
@@ -115,9 +114,6 @@ export default function SystemSettings() {
           </CardContent>
         </Card>
       </div>
-
-      {/* n8n Workflow Automations */}
-      <WorkflowPanel />
 
       {/* AI Troubleshooting Panel - Available to all users */}
       <TroubleshootingPanel />

@@ -185,18 +185,6 @@ export function AgentMetricsView() {
           subtitle="Average across all SOPs"
           progress={metrics.sopCompliance}
         />
-        <ActionCard
-          title="GENERATE REVIEW"
-          description="Lean Six Sigma Deck"
-          icon={<FileText className="h-5 w-5" />}
-          onClick={handleGenerateReview}
-        />
-        <ActionCard
-          title="EXPORT EXCEL"
-          description="Daily Database Dump"
-          icon={<FileSpreadsheet className="h-5 w-5" />}
-          onClick={handleExportExcel}
-        />
       </div>
 
       {/* Ticket Counts */}
