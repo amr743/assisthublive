@@ -1,118 +1,112 @@
 
-# Admin Login & Role-Based Access Verification
 
-## Testing Steps
+## Plan: Create Admin User Profiles for Allam Rafat and Amr Fawzy
 
-### 1. Test Admin Key Login
-1. Navigate to `/admin-login`
-2. Enter admin key: `admin4`
-3. Click "Access Admin Panel"
-4. **Expected**: Redirects to main dashboard (`/`) with full admin access
+### Overview
+Create two specific admin users with full profiles who will be the primary administrators of the 51Talk AssistHub prototype system. These users will be able to:
+- Log in via regular authentication (CRM name or email)
+- Access all admin features including user credential creation
+- Have full system access based on the `admin` role
 
-### 2. Verify Admin Access
-Once logged in as admin:
-- All sidebar tabs should be visible
-- Admin Dashboard accessible at `/admin`
-- Can create new user credentials
-- Can access Role Overview, System Settings, SharePoint Database
+### Admin Users to Create
 
-### 3. Test Credential Creation Flow
-1. Go to Admin Dashboard or Role Overview
-2. Click "Create User Credentials"
-3. Fill in: Employee Name, CRM Name, Role, 51Talk Email
-4. Generate credentials
-5. **Verify**: New user appears in profiles with linked role
+| Field | Admin 1 | Admin 2 |
+|-------|---------|---------|
+| **Employee Name** | Allam Rafat | Amr Fawzy |
+| **CRM Name** | EGSS-allam | egsm-amr |
+| **51Talk Email** | allam@51talk.com | amrwael@51talk.com |
+| **Role** | admin | admin |
 
 ---
 
-## Required Fix: Populate Role Hierarchy Table
+### Implementation Steps
 
-The `role_hierarchy` table is empty but required for proper RLS policy evaluation. Add the following data:
+#### Step 1: Create Edge Function for Admin Seeding
+Create a new edge function `seed-admin-users` that will:
+- Create auth users for both admins with secure temporary passwords
+- Create profile records with CRM name, email, and position
+- Assign admin role in `user_roles` table
+- Return temporary credentials for first-time login
 
-```sql
-INSERT INTO role_hierarchy (role, level, reports_to) VALUES
-  ('admin', 0, NULL),
-  ('business_line_manager', 1, 'admin'),
-  ('operation_manager', 2, 'business_line_manager'),
-  ('team_leader', 3, 'operation_manager'),
-  ('quality', 3, 'operation_manager'),
-  ('realtime_analyst', 3, 'operation_manager'),
-  ('reporting_team', 3, 'operation_manager'),
-  ('lnd_management', 3, 'operation_manager'),
-  ('trainer', 4, 'lnd_management'),
-  ('coach', 4, 'team_leader'),
-  ('senior_agent', 4, 'team_leader'),
-  ('agent', 5, 'senior_agent'),
-  ('trainee', 5, 'trainer');
-```
+#### Step 2: Database Updates
+- Insert profile records for both admins
+- Insert admin role assignments
+- Optionally create individual admin keys for each user
 
-This enables `has_role_or_higher()` function to work correctly for RLS policies.
+#### Step 3: Update Admin Key Login Flow
+Modify `admin-key-login` to support linking admin keys to specific user accounts so that when an admin uses their key, they log in as their own identity (not a generic system admin).
+
+#### Step 4: Cleanup
+- Remove the generic `admin@51talk-quality.system` account
+- Ensure only the two designated admins have admin access
 
 ---
 
-## Architecture Confirmation
+### Technical Details
 
-### Data Flow
+#### New Edge Function: `seed-admin-users/index.ts`
 ```text
-┌─────────────────────────────────────────────────────────────┐
-│                    CREATE CREDENTIALS                        │
-├─────────────────────────────────────────────────────────────┤
-│  Admin enters employee details                               │
-│         ↓                                                    │
-│  Edge Function: create-user-credentials                      │
-│         ↓                                                    │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐      │
-│  │ auth.users  │ → │  profiles   │ → │ user_roles  │      │
-│  │ (Supabase)  │    │ (profile    │    │ (role       │      │
-│  │             │    │  data)      │    │  assignment)│      │
-│  └─────────────┘    └─────────────┘    └─────────────┘      │
-├─────────────────────────────────────────────────────────────┤
-│                       USER LOGIN                             │
-├─────────────────────────────────────────────────────────────┤
-│  User enters CRM name or email                               │
-│         ↓                                                    │
-│  Look up profile by crm_name (if needed)                     │
-│         ↓                                                    │
-│  Sign in with email/password                                 │
-│         ↓                                                    │
-│  AuthContext fetches profile + role                          │
-│         ↓                                                    │
-│  Sidebar filters tabs by tabPermissions[role]                │
-└─────────────────────────────────────────────────────────────┘
+Purpose: One-time seeding of admin accounts
+Security: Protected by service role, no public access
+Actions:
+  1. Create auth.users entries via Supabase Admin API
+  2. Update profiles table with CRM name and email
+  3. Insert admin roles in user_roles table
+  4. Generate secure temporary passwords
 ```
 
-### Role Access Mapping
-| Role | Level | Key Access |
-|------|-------|------------|
-| admin | 0 | Full system access, Admin Dashboard |
-| business_line_manager | 1 | All dashboards, Role Overview |
-| operation_manager | 2 | All dashboards, Role Overview |
-| team_leader | 3 | Team data, Conformance, Leadership |
-| quality | 3 | Full floor visibility, SharePoint |
-| agent | 5 | Own data only, limited tabs |
-| trainee | 5 | Own data only, learning tools |
+#### Modified `admin-key-login/index.ts`
+```text
+Changes:
+  - Link admin_keys to specific user_id (add column)
+  - When key matches, authenticate as that specific user
+  - Fall back to first admin if no specific user linked
+```
+
+#### Database Schema Update
+```text
+ALTER TABLE admin_keys 
+ADD COLUMN linked_user_id UUID REFERENCES auth.users(id);
+```
+
+#### Admin Key Strategy
+Option A: Shared key (`admin4`) for both admins
+Option B: Individual keys per admin for audit trail
 
 ---
 
-## Files Involved (No Changes Needed)
+### Security Considerations
 
-| File | Status | Purpose |
-|------|--------|---------|
-| `src/pages/AdminLogin.tsx` | ✅ Correct | Redirects to `/` after login |
-| `src/pages/Auth.tsx` | ✅ Correct | CRM name lookup + login |
-| `src/contexts/AuthContext.tsx` | ✅ Correct | Fetches profile + role |
-| `src/components/layout/AppSidebar.tsx` | ✅ Correct | Role-based tab filtering |
-| `supabase/functions/admin-key-login/index.ts` | ✅ Correct | Admin key validation |
-| `supabase/functions/create-user-credentials/index.ts` | ✅ Correct | Creates user + profile + role |
+1. **Temporary Passwords**: Admins will receive secure temporary passwords and must reset on first login
+2. **Password Policy**: `must_reset_password = true` flag ensures password change
+3. **Audit Trail**: All admin logins logged with timestamps
+4. **RLS Compliance**: Both admins will have proper profiles that satisfy RLS policies
 
 ---
 
-## Summary
+### Expected Outcome
 
-The admin login flow and credential-role linking are correctly implemented:
+After implementation:
+- **Allam Rafat** can log in with:
+  - CRM Name: `EGSS-allam`
+  - Email: `allam@51talk.com`
+  - Admin key: `admin4` (or individual key)
 
-1. **Admin Login**: Key `admin4` → validates → creates session → redirects to dashboard
-2. **Credential Creation**: Creates auth user → profile (auto via trigger) → role assignment
-3. **Role Access**: AuthContext loads role → sidebar filters by `tabPermissions`
+- **Amr Fawzy** can log in with:
+  - CRM Name: `egsm-amr`
+  - Email: `amrwael@51talk.com`
+  - Admin key: `admin4` (or individual key)
 
-**One database fix needed**: Populate `role_hierarchy` table for RLS functions to work properly.
+Both will have full admin dashboard access, user credential creation capabilities, and system settings management.
+
+---
+
+### Files to Create/Modify
+
+| File | Action |
+|------|--------|
+| `supabase/functions/seed-admin-users/index.ts` | Create |
+| `supabase/functions/admin-key-login/index.ts` | Modify |
+| Database migration for `admin_keys.linked_user_id` | Create |
+| Execute seeding via edge function | Run once |
+
