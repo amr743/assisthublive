@@ -95,6 +95,21 @@ export function CreateCredentialsDialog({
     setIsLoading(true);
 
     try {
+      // Get current session to verify auth state
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      if (!session?.access_token) {
+        toast.error('Session expired. Please log in again.');
+        setIsLoading(false);
+        return;
+      }
+
+      console.log('Invoking create-user-credentials:', { 
+        hasAccessToken: !!session.access_token,
+        userId: session.user?.id,
+        tokenPreview: session.access_token.substring(0, 20) + '...'
+      });
+
       const { data, error } = await supabase.functions.invoke('create-user-credentials', {
         body: {
           employeeName,
@@ -105,9 +120,28 @@ export function CreateCredentialsDialog({
           recoveryEmail,
           phoneNumber,
         },
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
       });
 
-      if (error) throw error;
+      console.log('Edge function response:', { data, error });
+
+      if (error) {
+        // Parse error response if it's JSON
+        let errorMessage = error.message || 'Failed to create credentials';
+        try {
+          if (error.context?.body) {
+            const body = JSON.parse(error.context.body);
+            errorMessage = body.message || errorMessage;
+          }
+        } catch {
+          // Ignore parse errors
+        }
+        console.error('Edge function error:', error);
+        toast.error(errorMessage);
+        return;
+      }
 
       if (data?.success) {
         setCredentials({
