@@ -109,6 +109,14 @@ serve(async (req) => {
         .eq('id', otpRecord.id);
 
       const remainingAttempts = 2 - otpRecord.attempts;
+      
+      // Add delay on failed attempts to further mitigate brute force
+      // Exponential backoff: 1s, 2s, 4s based on attempt number
+      const delayMs = Math.min(1000 * Math.pow(2, otpRecord.attempts), 4000);
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+      
+      console.log(`Failed OTP verification attempt ${otpRecord.attempts + 1}/3 for user ${user.id}`);
+      
       return new Response(
         JSON.stringify({ 
           error: 'Incorrect verification code',
