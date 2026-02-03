@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { authenticateRequest, authErrorResponse, authorizeRole, MANAGEMENT_ROLES } from "../_shared/auth.ts";
-import { validators, validationErrorResponse, VALID_POOL_CATEGORIES } from "../_shared/validation.ts";
+import { validators, validationErrorResponse, sanitizeText, VALID_POOL_CATEGORIES } from "../_shared/validation.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -25,6 +25,50 @@ interface GamePlanRequest {
   planDate: string;
   poolDistributions: PoolDistribution[];
   manualTasks?: ManualTask[];
+}
+
+/**
+ * Validate and sanitize a manual task
+ */
+function validateManualTask(task: unknown, index: number): { valid: boolean; data?: ManualTask; errors: string[] } {
+  const errors: string[] = [];
+  
+  if (!validators.object(task)) {
+    return { valid: false, errors: [`Task ${index} must be an object`] };
+  }
+  
+  const obj = task as Record<string, unknown>;
+  
+  if (!validators.text(obj.title, 1, 200)) {
+    errors.push(`Task ${index}: title must be 1-200 characters`);
+  }
+  
+  if (obj.description !== undefined && !validators.optionalText(obj.description, 1000)) {
+    errors.push(`Task ${index}: description must be under 1000 characters`);
+  }
+  
+  if (obj.scheduledTime !== undefined && typeof obj.scheduledTime === 'string' && !validators.time(obj.scheduledTime)) {
+    errors.push(`Task ${index}: scheduledTime must be valid time format (HH:MM)`);
+  }
+  
+  if (obj.priority !== undefined && !validators.number(obj.priority, 1, 100)) {
+    errors.push(`Task ${index}: priority must be a number between 1 and 100`);
+  }
+  
+  if (errors.length > 0) {
+    return { valid: false, errors };
+  }
+  
+  return {
+    valid: true,
+    errors: [],
+    data: {
+      title: sanitizeText(String(obj.title)).substring(0, 200),
+      description: obj.description ? sanitizeText(String(obj.description)).substring(0, 1000) : undefined,
+      scheduledTime: obj.scheduledTime ? String(obj.scheduledTime) : undefined,
+      priority: obj.priority ? Number(obj.priority) : undefined
+    }
+  };
 }
 
 serve(async (req) => {
@@ -65,15 +109,19 @@ serve(async (req) => {
       }
     }
 
-    if (manualTasks && !validators.array(manualTasks, 20)) {
-      errors.push('Manual tasks limited to 20 items');
-    } else if (manualTasks) {
-      for (const task of manualTasks) {
-        if (!validators.text(task.title, 1, 200)) {
-          errors.push('Task title must be 1-200 characters');
-        }
-        if (task.description && !validators.text(task.description, 1, 1000)) {
-          errors.push('Task description must be 1-1000 characters');
+    // Validate manual tasks with enhanced validation
+    const validatedManualTasks: ManualTask[] = [];
+    if (manualTasks) {
+      if (!validators.array(manualTasks, 20)) {
+        errors.push('Manual tasks limited to 20 items');
+      } else {
+        for (let i = 0; i < manualTasks.length; i++) {
+          const taskValidation = validateManualTask(manualTasks[i], i + 1);
+          if (!taskValidation.valid) {
+            errors.push(...taskValidation.errors);
+          } else if (taskValidation.data) {
+            validatedManualTasks.push(taskValidation.data);
+          }
         }
       }
     }
@@ -181,8 +229,8 @@ serve(async (req) => {
       }
     }
 
-    // Add manual tasks
-    for (const manual of manualTasks) {
+    // Add validated manual tasks (already sanitized)
+    for (const manual of validatedManualTasks) {
       tasks.push({
         task_type: 'manual',
         title: manual.title,
