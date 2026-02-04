@@ -329,7 +329,7 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
                     <SelectItem key={user.user_id} value={user.user_id}>
                       {user.name} ({user.crm_name})
                     </SelectItem>
-                  )))}
+                  ))}
                 </SelectContent>
               </Select>
               <Button size="sm" onClick={handleAssign} disabled={isLoading || !selectedAssignee}>
@@ -366,5 +366,4 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
       </DialogContent>
     </Dialog>
   );
-}
 }

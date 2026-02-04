@@ -55,16 +55,18 @@ export function BackgroundOperationsProvider({ children }: { children: ReactNode
   const hasRunningOperations = operations.some(op => op.status === 'running');
   const runningCount = operations.filter(op => op.status === 'running').length;
 
+  const value = {
+    operations,
+    addOperation,
+    updateOperation,
+    removeOperation,
+    getOperation,
+    hasRunningOperations,
+    runningCount,
+  };
+
   return (
-    <BackgroundOperationsContext.Provider value={{
-      operations,
-      addOperation,
-      updateOperation,
-      removeOperation,
-      getOperation,
-      hasRunningOperations,
-      runningCount,
-    }}>
+    <BackgroundOperationsContext.Provider value={value}>
       {children}
     </BackgroundOperationsContext.Provider>
   );
