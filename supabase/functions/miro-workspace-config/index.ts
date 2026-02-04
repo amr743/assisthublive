@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.0";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -174,17 +174,17 @@ Deno.serve(async (req) => {
 
     // Verify user token
     const token = authHeader.replace('Bearer ', '');
-    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(token);
+    const { data: { user }, error: userError } = await supabase.auth.getUser(token);
     
-    if (claimsError || !claimsData?.claims) {
-      console.error('Token validation failed:', claimsError);
+    if (userError || !user) {
+      console.error('Token validation failed:', userError);
       return new Response(
         JSON.stringify({ error: 'Invalid or expired token' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
-
-    const userId = claimsData.claims.sub;
+    
+    const userId = user.id;
     console.log(`Processing request for user: ${userId}`);
 
     // Check user role
