@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { History, Search, Filter, Download, Calendar, User, Star, FileText, Heart } from 'lucide-react';
+import { History, Search, Filter, Download, Calendar, User, Star, FileText, Heart, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,9 +7,21 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 
 interface AuditRecord {
   id: string;
@@ -73,6 +85,38 @@ export default function AuditHistory() {
       console.error('Error fetching data:', error);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleDeleteAudit = async (auditId: string) => {
+    try {
+      const { error } = await supabase
+        .from('call_audits')
+        .delete()
+        .eq('id', auditId);
+      
+      if (error) throw error;
+      toast.success('Audit record deleted');
+      fetchData();
+    } catch (error) {
+      console.error('Error deleting audit:', error);
+      toast.error('Failed to delete audit');
+    }
+  };
+
+  const handleDeleteCoaching = async (coachingId: string) => {
+    try {
+      const { error } = await supabase
+        .from('coaching_tickets')
+        .delete()
+        .eq('id', coachingId);
+      
+      if (error) throw error;
+      toast.success('Coaching record deleted');
+      fetchData();
+    } catch (error) {
+      console.error('Error deleting coaching:', error);
+      toast.error('Failed to delete coaching');
     }
   };
 
@@ -248,6 +292,29 @@ export default function AuditHistory() {
                             {audit.status}
                           </Badge>
                           <Button variant="outline" size="sm">View Details</Button>
+                          {role === 'admin' && (
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button variant="ghost" size="sm">
+                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Delete Audit</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This will permanently delete this audit record. Are you sure?
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction onClick={() => handleDeleteAudit(audit.id)}>
+                                    Delete
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -293,6 +360,29 @@ export default function AuditHistory() {
                             Completed
                           </Badge>
                           <Button variant="outline" size="sm">View Details</Button>
+                          {role === 'admin' && (
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button variant="ghost" size="sm">
+                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Delete Coaching</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This will permanently delete this coaching record. Are you sure?
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction onClick={() => handleDeleteCoaching(coaching.id)}>
+                                    Delete
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          )}
                         </div>
                       </div>
                     ))}

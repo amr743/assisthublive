@@ -29,6 +29,9 @@ interface ConformanceSummary {
   tasksCompleted: number;
   tasksTotal: number;
   conformanceRate: number;
+  tasksOnTime: number;
+  tasksRescheduled: number;
+  productivityScore: number;
 }
 
 interface StatusSummary {
@@ -47,7 +50,7 @@ export function ConformanceDashboard() {
     available: 0, unavailable: 0, coaching: 0, break: 0, lunch: 0, total: 0
   });
   const [conformance, setConformance] = useState<ConformanceSummary>({
-    tasksCompleted: 0, tasksTotal: 0, conformanceRate: 0
+    tasksCompleted: 0, tasksTotal: 0, conformanceRate: 0, tasksOnTime: 0, tasksRescheduled: 0, productivityScore: 0
   });
 
   useEffect(() => {
@@ -121,10 +124,10 @@ export function ConformanceDashboard() {
     // Get today's date
     const today = new Date().toISOString().split('T')[0];
     
-    // Fetch tasks from daily game plan for today
+    // Fetch tasks from daily game plan for today with additional fields
     const { data: tasks } = await supabase
       .from('game_plan_tasks')
-      .select('id, status, completed_at')
+      .select('id, status, completed_at, is_overdue, rolled_from_date')
       .gte('created_at', `${today}T00:00:00`)
       .lte('created_at', `${today}T23:59:59`);
 
@@ -132,11 +135,17 @@ export function ConformanceDashboard() {
       const completed = tasks.filter(t => t.status === 'completed').length;
       const total = tasks.length;
       const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+      const onTime = tasks.filter(t => t.status === 'completed' && !t.is_overdue).length;
+      const rescheduled = tasks.filter(t => t.rolled_from_date !== null).length;
+      const productivityScore = completed > 0 ? Math.round((onTime / completed) * 100) : 0;
       
       setConformance({
         tasksCompleted: completed,
         tasksTotal: total,
-        conformanceRate: rate
+        conformanceRate: rate,
+        tasksOnTime: onTime,
+        tasksRescheduled: rescheduled,
+        productivityScore
       });
     }
   };
@@ -223,6 +232,39 @@ export function ConformanceDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Productivity Metrics */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-medium flex items-center gap-2">
+            <Target className="h-4 w-4" />
+            Productivity Score
+          </CardTitle>
+          <CardDescription>On-time task completion rate</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-baseline gap-4">
+            <div className={cn(
+              "text-4xl font-bold",
+              conformance.productivityScore >= 80 ? 'text-emerald-500' :
+              conformance.productivityScore >= 60 ? 'text-amber-500' : 'text-destructive'
+            )}>
+              {conformance.productivityScore}%
+            </div>
+            <div className="flex gap-4 text-sm text-muted-foreground">
+              <span className="flex items-center gap-1">
+                <CheckCircle className="h-3 w-3 text-emerald-500" />
+                On-time: {conformance.tasksOnTime}
+              </span>
+              <span className="flex items-center gap-1">
+                <Clock className="h-3 w-3 text-amber-500" />
+                Rescheduled: {conformance.tasksRescheduled}
+              </span>
+            </div>
+          </div>
+          <Progress value={conformance.productivityScore} className="h-2 mt-4" />
+        </CardContent>
+      </Card>
 
       {/* Status Summary Cards */}
       <div className="grid gap-4 md:grid-cols-5">

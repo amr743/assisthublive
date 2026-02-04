@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Users, Shield, Building, GitBranch, ArrowRightLeft, Crown } from 'lucide-react';
+import { Users, Shield, Building, GitBranch, ArrowRightLeft, Crown, UserCog } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { CreateCredentialsDialog } from '@/components/role-overview/CreateCredentialsDialog';
 import { OrganizationHierarchy } from '@/components/role-overview/OrganizationHierarchy';
 import { AdminCredentialsManager } from '@/components/role-overview/AdminCredentialsManager';
+import { TeamProfileManager } from '@/components/role-overview/TeamProfileManager';
 import { supabase } from '@/integrations/supabase/client';
 import {
   Table,
@@ -280,6 +281,12 @@ export default function RoleOverview() {
               Admin Management
             </TabsTrigger>
           )}
+          {(role === 'admin' || role === 'team_leader') && (
+            <TabsTrigger value="team-profile">
+              <UserCog className="mr-2 h-4 w-4" />
+              Team Profile
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="hierarchy">
@@ -455,6 +462,12 @@ export default function RoleOverview() {
         {role === 'admin' && (
           <TabsContent value="admin-management">
             <AdminCredentialsManager />
+          </TabsContent>
+        )}
+
+        {(role === 'admin' || role === 'team_leader') && (
+          <TabsContent value="team-profile">
+            <TeamProfileManager />
           </TabsContent>
         )}
       </Tabs>
