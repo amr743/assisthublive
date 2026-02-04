@@ -217,33 +217,66 @@ export type Database = {
       }
       announcements: {
         Row: {
+          business_unit_id: string | null
           category: string | null
           content: string
           created_at: string | null
           created_by: string
           id: string
           is_active: boolean | null
+          is_system_generated: boolean | null
+          source_id: string | null
+          source_table: string | null
+          team_id: string | null
+          thread_type: string | null
           title: string
         }
         Insert: {
+          business_unit_id?: string | null
           category?: string | null
           content: string
           created_at?: string | null
           created_by: string
           id?: string
           is_active?: boolean | null
+          is_system_generated?: boolean | null
+          source_id?: string | null
+          source_table?: string | null
+          team_id?: string | null
+          thread_type?: string | null
           title: string
         }
         Update: {
+          business_unit_id?: string | null
           category?: string | null
           content?: string
           created_at?: string | null
           created_by?: string
           id?: string
           is_active?: boolean | null
+          is_system_generated?: boolean | null
+          source_id?: string | null
+          source_table?: string | null
+          team_id?: string | null
+          thread_type?: string | null
           title?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "announcements_business_unit_id_fkey"
+            columns: ["business_unit_id"]
+            isOneToOne: false
+            referencedRelation: "business_units"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "announcements_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       approved_oauth_emails: {
         Row: {
@@ -643,6 +676,47 @@ export type Database = {
           },
         ]
       }
+      customer_interactions: {
+        Row: {
+          created_at: string | null
+          customer_id: string | null
+          customer_name: string
+          id: string
+          interaction_type: string
+          source_id: string | null
+          student_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          customer_id?: string | null
+          customer_name: string
+          id?: string
+          interaction_type: string
+          source_id?: string | null
+          student_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          customer_id?: string | null
+          customer_name?: string
+          id?: string
+          interaction_type?: string
+          source_id?: string | null
+          student_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_interactions_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customer_remarks: {
         Row: {
           agent_id: string
@@ -782,6 +856,8 @@ export type Database = {
       }
       daily_game_plans: {
         Row: {
+          ai_generated: boolean | null
+          ai_prompt_used: string | null
           created_at: string | null
           created_by: string
           generated_tasks: Json | null
@@ -789,10 +865,13 @@ export type Database = {
           plan_date: string
           plan_rules: Json | null
           status: string | null
+          target_user_crm_name: string | null
           updated_at: string | null
           user_id: string
         }
         Insert: {
+          ai_generated?: boolean | null
+          ai_prompt_used?: string | null
           created_at?: string | null
           created_by: string
           generated_tasks?: Json | null
@@ -800,10 +879,13 @@ export type Database = {
           plan_date: string
           plan_rules?: Json | null
           status?: string | null
+          target_user_crm_name?: string | null
           updated_at?: string | null
           user_id: string
         }
         Update: {
+          ai_generated?: boolean | null
+          ai_prompt_used?: string | null
           created_at?: string | null
           created_by?: string
           generated_tasks?: Json | null
@@ -811,6 +893,7 @@ export type Database = {
           plan_date?: string
           plan_rules?: Json | null
           status?: string | null
+          target_user_crm_name?: string | null
           updated_at?: string | null
           user_id?: string
         }
@@ -958,16 +1041,22 @@ export type Database = {
       }
       game_plan_tasks: {
         Row: {
+          actual_end_time: string | null
+          actual_start_time: string | null
           alarm_enabled: boolean | null
           completed_at: string | null
           created_at: string | null
           customer_id: string | null
           description: string | null
           due_at: string | null
+          estimated_duration_minutes: number | null
           id: string
+          is_overdue: boolean | null
+          original_plan_id: string | null
           plan_id: string | null
           pool_category: string | null
           priority: number | null
+          rolled_from_date: string | null
           scheduled_time: string | null
           status: string | null
           task_type: string
@@ -975,16 +1064,22 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          actual_end_time?: string | null
+          actual_start_time?: string | null
           alarm_enabled?: boolean | null
           completed_at?: string | null
           created_at?: string | null
           customer_id?: string | null
           description?: string | null
           due_at?: string | null
+          estimated_duration_minutes?: number | null
           id?: string
+          is_overdue?: boolean | null
+          original_plan_id?: string | null
           plan_id?: string | null
           pool_category?: string | null
           priority?: number | null
+          rolled_from_date?: string | null
           scheduled_time?: string | null
           status?: string | null
           task_type: string
@@ -992,16 +1087,22 @@ export type Database = {
           user_id: string
         }
         Update: {
+          actual_end_time?: string | null
+          actual_start_time?: string | null
           alarm_enabled?: boolean | null
           completed_at?: string | null
           created_at?: string | null
           customer_id?: string | null
           description?: string | null
           due_at?: string | null
+          estimated_duration_minutes?: number | null
           id?: string
+          is_overdue?: boolean | null
+          original_plan_id?: string | null
           plan_id?: string | null
           pool_category?: string | null
           priority?: number | null
+          rolled_from_date?: string | null
           scheduled_time?: string | null
           status?: string | null
           task_type?: string
@@ -1014,6 +1115,13 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "game_plan_tasks_original_plan_id_fkey"
+            columns: ["original_plan_id"]
+            isOneToOne: false
+            referencedRelation: "daily_game_plans"
             referencedColumns: ["id"]
           },
           {
@@ -1446,6 +1554,51 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      task_productivity_metrics: {
+        Row: {
+          created_at: string | null
+          id: string
+          metric_date: string
+          productivity_score: number | null
+          tasks_completed: number | null
+          tasks_on_time: number | null
+          tasks_overdue: number | null
+          tasks_planned: number | null
+          tasks_rolled_over: number | null
+          total_actual_minutes: number | null
+          total_estimated_minutes: number | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          metric_date: string
+          productivity_score?: number | null
+          tasks_completed?: number | null
+          tasks_on_time?: number | null
+          tasks_overdue?: number | null
+          tasks_planned?: number | null
+          tasks_rolled_over?: number | null
+          total_actual_minutes?: number | null
+          total_estimated_minutes?: number | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          metric_date?: string
+          productivity_score?: number | null
+          tasks_completed?: number | null
+          tasks_on_time?: number | null
+          tasks_overdue?: number | null
+          tasks_planned?: number | null
+          tasks_rolled_over?: number | null
+          total_actual_minutes?: number | null
+          total_estimated_minutes?: number | null
+          user_id?: string
+        }
+        Relationships: []
       }
       teams: {
         Row: {

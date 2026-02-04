@@ -1,4 +1,4 @@
-import { ClipboardList, Clock, User } from 'lucide-react';
+import { ClipboardList, Clock, User, Play, Timer, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,20 +9,46 @@ interface Task {
   title: string;
   description: string | null;
   due_at: string | null;
+  scheduled_time: string | null;
+  estimated_duration_minutes: number;
   status: string;
+  task_type: string;
   assigned_by_name?: string;
 }
 
 interface ActiveTaskCardProps {
   task: Task | null;
   onMarkComplete?: (taskId: string) => void;
+  onStartTask?: (taskId: string) => void;
 }
 
-export function ActiveTaskCard({ task, onMarkComplete }: ActiveTaskCardProps) {
+export function ActiveTaskCard({ task, onMarkComplete, onStartTask }: ActiveTaskCardProps) {
   const statusColors: Record<string, string> = {
     pending: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
     in_progress: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
     completed: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
+    rolled_over: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
+  };
+
+  const taskTypeColors: Record<string, string> = {
+    lead_work: 'bg-blue-500/10 text-blue-500 border-blue-500/30',
+    follow_up: 'bg-green-500/10 text-green-500 border-green-500/30',
+    ticket: 'bg-orange-500/10 text-orange-500 border-orange-500/30',
+    coaching: 'bg-purple-500/10 text-purple-500 border-purple-500/30',
+    manual: 'bg-gray-500/10 text-gray-500 border-gray-500/30',
+  };
+
+  const formatScheduledTime = (time: string | null) => {
+    if (!time) return null;
+    // Handle both HH:MM and full timestamp formats
+    if (time.includes('T')) {
+      return format(new Date(time), 'h:mm a');
+    }
+    // HH:MM format
+    const [hours, minutes] = time.split(':');
+    const date = new Date();
+    date.setHours(parseInt(hours), parseInt(minutes));
+    return format(date, 'h:mm a');
   };
 
   if (!task) {
@@ -43,47 +69,84 @@ export function ActiveTaskCard({ task, onMarkComplete }: ActiveTaskCardProps) {
     );
   }
 
+  const isOverdue = task.scheduled_time && new Date() > new Date(`${new Date().toISOString().split('T')[0]}T${task.scheduled_time}`);
+
   return (
-    <Card>
+    <Card className={isOverdue ? 'border-destructive/50' : ''}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <ClipboardList className="h-5 w-5 text-primary" />
           Active Task
+          {isOverdue && (
+            <Badge variant="destructive" className="text-xs flex items-center gap-1">
+              <AlertCircle className="h-3 w-3" />
+              Overdue
+            </Badge>
+          )}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="flex items-start justify-between">
-          <h3 className="font-medium text-sm">{task.title}</h3>
-          <Badge className={statusColors[task.status] || statusColors.pending}>
-            {task.status.replace('_', ' ')}
-          </Badge>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="font-medium text-sm flex-1">{task.title}</h3>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <Badge variant="outline" className={taskTypeColors[task.task_type] || taskTypeColors.manual}>
+              {task.task_type.replace('_', ' ')}
+            </Badge>
+            <Badge className={statusColors[task.status] || statusColors.pending}>
+              {task.status.replace('_', ' ')}
+            </Badge>
+          </div>
         </div>
+        
         {task.description && (
           <p className="text-sm text-muted-foreground line-clamp-2">{task.description}</p>
         )}
+        
         <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <div className="flex items-center gap-4">
+            {task.scheduled_time && (
+              <div className="flex items-center gap-1">
+                <Clock className="h-3 w-3" />
+                <span>Scheduled: {formatScheduledTime(task.scheduled_time)}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-1">
+              <Timer className="h-3 w-3" />
+              <span>{task.estimated_duration_minutes} min</span>
+            </div>
+          </div>
           {task.assigned_by_name && (
             <div className="flex items-center gap-1">
               <User className="h-3 w-3" />
               <span>Assigned by {task.assigned_by_name}</span>
             </div>
           )}
-          {task.due_at && (
-            <div className="flex items-center gap-1">
-              <Clock className="h-3 w-3" />
-              <span>Due {formatDistanceToNow(new Date(task.due_at), { addSuffix: true })}</span>
-            </div>
-          )}
         </div>
-        {task.status !== 'completed' && onMarkComplete && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full mt-2"
-            onClick={() => onMarkComplete(task.id)}
-          >
-            Mark as Complete
-          </Button>
+        
+        {task.status !== 'completed' && (
+          <div className="flex gap-2 mt-2">
+            {task.status === 'pending' && onStartTask && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                onClick={() => onStartTask(task.id)}
+              >
+                <Play className="mr-2 h-3 w-3" />
+                Start Task
+              </Button>
+            )}
+            {onMarkComplete && (
+              <Button
+                variant={task.status === 'in_progress' ? 'default' : 'outline'}
+                size="sm"
+                className="flex-1"
+                onClick={() => onMarkComplete(task.id)}
+              >
+                Mark as Complete
+              </Button>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>
