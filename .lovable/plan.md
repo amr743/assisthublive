@@ -1,251 +1,215 @@
 
-# Authentication System Overhaul
+# Authentication System Redesign Plan
 
-## Executive Summary
-This plan removes the special admin key login system and implements a unified authentication flow where all users (including admins) login using CRM name + password. The system will route users to role-appropriate interfaces automatically after login.
-
----
+## Overview
+This plan redesigns the entire authentication and credential management system to use Gmail addresses instead of @51talk.com emails for all email communications. The system will send welcome emails with credentials, OTP verification codes, and password reset codes to the user's Gmail address stored in their profile.
 
 ## Current State Analysis
-
-### What Exists Today
-| Component | Current Behavior |
-|-----------|------------------|
-| `/admin-login` route | Special admin key entry for admin access |
-| `/auth` route | CRM name or email + password login |
-| Admin keys table | Stores hashed admin keys linked to users |
-| Role-based sidebar | Filters navigation based on user role |
-| First-time password reset | Enforced via `must_reset_password` flag |
-| Gmail recovery email | Optional field in profiles |
-
-### Files to Modify/Remove
-- `src/pages/AdminLogin.tsx` - **DELETE**
-- `src/pages/Auth.tsx` - Remove admin login button
-- `src/App.tsx` - Remove `/admin-login` route
-- `supabase/functions/admin-key-login/` - **DELETE**
-- `supabase/functions/seed-admin-users/` - Update to remove admin key generation
-- `src/components/role-overview/AdminCredentialsManager.tsx` - Remove admin key display
-- Database migration - Deprecate `admin_keys` table
+- **Email Field Used**: Currently uses `fiftyone_email` (@51talk.com) for OTP delivery
+- **Missing Feature**: No welcome email sent with temporary credentials
+- **Credential Creation**: Admin manually shares credentials (no email automation)
+- **Password Rules**: Already enforced (8+ chars, uppercase, lowercase, number) but missing special character requirement
 
 ---
 
-## New Authentication Flow
+## Technical Changes
 
-```text
-User Flow:
-┌─────────────────────────────────────────────────────────────────┐
-│                                                                 │
-│  1. User visits /auth                                           │
-│     ↓                                                           │
-│  2. Enters CRM Name + Password                                  │
-│     ↓                                                           │
-│  3. System validates credentials                                │
-│     ↓                                                           │
-│  4. If must_reset_password = true → OTP verification flow       │
-│     ↓                                                           │
-│  5. Fetch user role from user_roles table                       │
-│     ↓                                                           │
-│  6. Redirect to role-appropriate dashboard:                     │
-│     • Admin → /admin                                            │
-│     • Agent/Trainee → / (Home)                                  │
-│     • Team Leader+ → / (Home with management views)             │
-│     • Quality/Trainer → / (Home with QA tools)                  │
-│     • Reporting/RTA → /metrics-dashboard                        │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-```
+### Phase 1: Database Schema Update
+**Migration Required**: Rename field to clarify purpose
 
----
-
-## Implementation Plan
-
-### Phase 1: Database Changes
-
-**Migration: Deprecate Admin Keys**
 ```sql
--- Deactivate all admin keys (soft delete for audit trail)
-UPDATE public.admin_keys SET is_active = false;
+-- Add gmail_email column (primary email for all communications)
+ALTER TABLE profiles ADD COLUMN gmail_email TEXT;
 
--- Add index for faster role lookups
-CREATE INDEX IF NOT EXISTS idx_user_roles_user_id_role 
-ON public.user_roles(user_id, role);
+-- Migrate existing recovery_email data that ends with @gmail.com
+UPDATE profiles 
+SET gmail_email = recovery_email 
+WHERE recovery_email ILIKE '%@gmail.com';
 
--- Make recovery_email (Gmail) recommended but not required
--- (keeping flexibility for corporate policy changes)
-COMMENT ON COLUMN public.profiles.recovery_email IS 
-  'Gmail account for password recovery and identity verification';
+-- Update the profiles table comment for clarity
+COMMENT ON COLUMN profiles.gmail_email IS 'Primary Gmail address for OTP, password reset, and welcome emails';
 ```
 
-### Phase 2: Remove Admin Key System
+### Phase 2: Edge Function Updates
 
-**Files to Delete:**
-1. `src/pages/AdminLogin.tsx`
-2. `supabase/functions/admin-key-login/index.ts`
+#### 2.1 `create-user-credentials/index.ts`
+**Changes:**
+- Rename `fiftyOneEmail` parameter to `gmail` (required field)
+- Make Gmail a required field with @gmail.com validation
+- Store Gmail in new `gmail_email` column
+- Create user with Gmail as primary email in Supabase Auth
+- Send welcome email with credentials automatically after user creation
 
-**Files to Update:**
+**New Welcome Email Content:**
+- Username (CRM Name)
+- Temporary Password
+- Login URL
+- First login instructions
 
-**`src/App.tsx`** - Remove admin-login route
-```typescript
-// REMOVE this route:
-// <Route path="/admin-login" element={<AdminLogin />} />
+#### 2.2 `send-password-otp/index.ts`
+**Changes:**
+- Change from `fiftyone_email` to `gmail_email` for OTP delivery
+- Update validation to require @gmail.com instead of @51talk.com
+- Update email template subject/branding
+
+#### 2.3 `verify-password-otp/index.ts`
+**Minor Updates:**
+- No logic changes needed (uses stored `email_sent_to` from OTP record)
+
+#### 2.4 `update-user-password/index.ts`
+**Changes:**
+- Add special character requirement validation: `/[!@#$%^&*(),.?":{}|<>]/`
+- Update minimum length to 8 (already done)
+
+### Phase 3: Frontend Component Updates
+
+#### 3.1 `CreateCredentialsDialog.tsx`
+**Changes:**
+- Replace "51Talk Email" field with "Gmail Address" (required)
+- Remove "Recovery Email" field (Gmail becomes primary)
+- Update validation to require @gmail.com
+- Show success message indicating email was sent to user's Gmail
+- Remove manual credential display (credentials sent via email)
+
+#### 3.2 `Auth.tsx` (Login Page)
+**Changes:**
+- Update RPC call to use `gmail_email` for email lookup
+- Update placeholder text and labels
+
+#### 3.3 `PasswordResetDialog.tsx`
+**Changes:**
+- Update dialog description to reference Gmail instead of @51talk.com
+- Update email masking display
+
+#### 3.4 `OTPVerificationStep.tsx`
+**Changes:**
+- Update messaging to reference Gmail instead of 51talk email
+- Update masked email fallback from `****@51talk.com` to `****@gmail.com`
+
+### Phase 4: Database Function Update
+
+#### 4.1 `get_login_email_by_crm` Function
+**Changes:**
+- Return `gmail_email` instead of `fiftyone_email`
+
+```sql
+CREATE OR REPLACE FUNCTION public.get_login_email_by_crm(crm_name_input text)
+RETURNS TABLE(email text, gmail_email text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT p.email, p.gmail_email
+  FROM public.profiles p
+  WHERE p.crm_name = crm_name_input
+  LIMIT 1;
+END;
+$$;
 ```
 
-**`src/pages/Auth.tsx`** - Remove admin access button
-```typescript
-// REMOVE the admin access section:
-// <div className="pt-4 border-t">
-//   <Button variant="outline" onClick={() => navigate('/admin-login')}>
-//     <Shield className="mr-2 h-4 w-4" />
-//     Admin Access
-//   </Button>
-// </div>
+### Phase 5: New Edge Function
+
+#### 5.1 `send-welcome-credentials/index.ts`
+**New Function**: Sends welcome email with credentials
+
+**Functionality:**
+- Accept: user_id, crmName, temporaryPassword, gmail
+- Send formatted HTML email with:
+  - Welcome message
+  - CRM Name (username)
+  - Temporary password
+  - Login URL
+  - First login instructions
+  - Password requirements for new password
+
+---
+
+## Complete User Journey Flow
+
+### A. Credential Creation (Admin)
+```text
+1. Admin navigates to Role Overview → Create Credentials
+2. Admin fills form:
+   - Employee Name (required)
+   - CRM Name/Username (required)
+   - Gmail Address (required, must be @gmail.com)
+   - Phone Number (optional)
+   - Position (optional)
+   - Access Level/Role (required)
+3. Admin clicks "Generate Credentials"
+4. System creates user with Gmail as login email
+5. System sends welcome email to Gmail with:
+   - Username (CRM Name)
+   - Temporary Password
+   - Login instructions
+6. Admin sees success message: "Credentials created and sent to [masked Gmail]"
 ```
 
-### Phase 3: Role-Based Routing After Login
-
-**`src/components/ProtectedRoute.tsx`** - Add role-based redirect logic
-```typescript
-// After authentication, redirect based on role:
-const roleDefaultRoutes: Record<AppRole, string> = {
-  admin: '/admin',
-  business_line_manager: '/',
-  operation_manager: '/',
-  team_leader: '/',
-  quality: '/',
-  coach: '/',
-  senior_agent: '/',
-  agent: '/',
-  trainee: '/',
-  trainer: '/',
-  lnd_management: '/',
-  realtime_analyst: '/metrics-dashboard',
-  reporting_team: '/metrics-dashboard',
-};
-
-// On first login after authentication, redirect to role-appropriate page
+### B. First Login (User)
+```text
+1. User receives welcome email in Gmail inbox
+2. User goes to /auth login page
+3. User enters CRM Name and temporary password
+4. System authenticates user
+5. System detects must_reset_password = true
+6. System shows OTP verification dialog
+7. User clicks "Send Verification Code"
+8. System sends 6-digit OTP to user's Gmail
+9. User enters OTP from Gmail
+10. System verifies OTP
+11. System shows "Create New Password" form
+12. User creates password meeting requirements:
+    - 8+ characters
+    - 1 uppercase letter
+    - 1 lowercase letter
+    - 1 number
+    - 1 special character (!@#$%^&*...)
+13. System saves new password
+14. User redirected to appropriate dashboard
 ```
 
-**`src/contexts/AuthContext.tsx`** - Add role-based default route
-```typescript
-// Add function to get default route based on role
-const getDefaultRoute = (role: AppRole): string => {
-  const routes: Record<AppRole, string> = {
-    admin: '/admin',
-    realtime_analyst: '/metrics-dashboard',
-    reporting_team: '/metrics-dashboard',
-    // All others default to home
-    ...Object.fromEntries(
-      ['business_line_manager', 'operation_manager', 'team_leader', 
-       'quality', 'coach', 'senior_agent', 'agent', 'trainee', 
-       'trainer', 'lnd_management'].map(r => [r, '/'])
-    )
-  };
-  return routes[role] || '/';
-};
-```
-
-### Phase 4: Update Admin Credential Management
-
-**`src/components/role-overview/AdminCredentialsManager.tsx`**
-- Remove admin key display section
-- Keep admin user management (name, email, CRM name)
-- Admin accounts are created the same way as other users via CreateCredentialsDialog
-
-**`supabase/functions/seed-admin-users/index.ts`**
-- Remove admin key generation
-- Keep user creation with `role: 'admin'`
-- Admins login like everyone else with CRM name + password
-
-### Phase 5: Gmail Account Linking (Enhanced)
-
-**`src/components/role-overview/CreateCredentialsDialog.tsx`**
-- Make recovery email (Gmail) more prominent
-- Add validation that recovery email should be Gmail format
-- Display warning if no Gmail provided
-
-```typescript
-// Add Gmail validation
-const isGmailAccount = (email: string) => 
-  email.toLowerCase().endsWith('@gmail.com');
-
-// Show recommendation if not Gmail
-{recoveryEmail && !isGmailAccount(recoveryEmail) && (
-  <Alert>
-    <AlertDescription>
-      We recommend using a Gmail account for recovery purposes.
-    </AlertDescription>
-  </Alert>
-)}
+### C. Password Change (Settings)
+```text
+1. User navigates to Settings → Change Password
+2. User initiates password change
+3. System sends OTP to user's Gmail
+4. User enters OTP from Gmail
+5. System verifies OTP
+6. User creates new password (same requirements)
+7. Password updated successfully
 ```
 
 ---
 
-## Role-to-Interface Mapping
+## Files to Modify
 
-| Position/Role | Default Route | Primary Interface |
-|---------------|---------------|-------------------|
-| Admin | `/admin` | Admin Dashboard with full system control |
-| Business Line Manager | `/` | Home + Leadership dashboards |
-| Operation Manager | `/` | Home + Team performance views |
-| Team Leader | `/` | Home + Team management tools |
-| Quality Analyst | `/` | Home + QA monitoring tools |
-| Coach | `/` | Home + Coaching hub access |
-| Senior Agent | `/` | Home + Small team view |
-| Agent | `/` | Home + Basic agent tools |
-| Trainee | `/` | Home + Training materials |
-| Trainer | `/` | Home + Training management |
-| L&D Management | `/` | Home + L&D oversight |
-| Real-time Analyst | `/metrics-dashboard` | Metrics Dashboard for live monitoring |
-| Reporting Team | `/metrics-dashboard` | Metrics Dashboard for reports |
-
----
-
-## Files Changed Summary
-
-| Action | File | Description |
-|--------|------|-------------|
-| DELETE | `src/pages/AdminLogin.tsx` | Remove admin key login page |
-| DELETE | `supabase/functions/admin-key-login/` | Remove admin key edge function |
-| MODIFY | `src/App.tsx` | Remove `/admin-login` route |
-| MODIFY | `src/pages/Auth.tsx` | Remove admin access button |
-| MODIFY | `src/contexts/AuthContext.tsx` | Add role-based default route helper |
-| MODIFY | `src/components/ProtectedRoute.tsx` | Add first-login role redirect |
-| MODIFY | `src/components/role-overview/AdminCredentialsManager.tsx` | Remove admin key display |
-| MODIFY | `supabase/functions/seed-admin-users/index.ts` | Remove admin key generation |
-| MODIFY | `src/components/role-overview/CreateCredentialsDialog.tsx` | Enhance Gmail recommendation |
-| CREATE | Migration file | Deprecate admin_keys table |
+| File | Change Type | Description |
+|------|-------------|-------------|
+| `supabase/migrations/new_migration.sql` | Create | Add gmail_email column, update RPC function |
+| `supabase/functions/create-user-credentials/index.ts` | Modify | Change to Gmail, add welcome email |
+| `supabase/functions/send-password-otp/index.ts` | Modify | Use gmail_email instead of fiftyone_email |
+| `supabase/functions/update-user-password/index.ts` | Modify | Add special character validation |
+| `src/components/role-overview/CreateCredentialsDialog.tsx` | Modify | Gmail field, hide credentials after creation |
+| `src/components/auth/PasswordResetDialog.tsx` | Modify | Update messaging |
+| `src/components/auth/OTPVerificationStep.tsx` | Modify | Update Gmail references |
+| `src/pages/Auth.tsx` | Modify | Update login flow for gmail_email |
+| `src/contexts/AuthContext.tsx` | Modify | Update Profile interface |
 
 ---
 
 ## Security Considerations
 
-1. **No Special Admin Entry Point** - Admins login through the same `/auth` page, reducing attack surface
-2. **Role Stored in Database** - Admin status checked from `user_roles` table (server-side)
-3. **First-Login Password Reset** - All new accounts require OTP verification
-4. **Gmail Recovery** - Recommended for identity verification and password recovery
-5. **Audit Trail** - Admin keys table preserved (deactivated) for historical records
+1. **Email Validation**: Strict @gmail.com domain validation on both frontend and backend
+2. **OTP Security**: Maintained - bcrypt hashing, 15-min expiry, 3 attempts max, exponential backoff
+3. **Password Requirements**: Enhanced with special character requirement
+4. **Rate Limiting**: Existing rate limiting preserved (3 OTP requests per hour)
+5. **RLS Policies**: No changes needed - existing policies remain effective
 
----
-
-## Testing Checklist
-
-After implementation:
-- [ ] Admin can login at `/auth` with CRM name + password
-- [ ] Admin is redirected to `/admin` after login
-- [ ] Agent is redirected to `/` after login
-- [ ] RTA is redirected to `/metrics-dashboard` after login
-- [ ] `/admin-login` route returns 404
-- [ ] New user creation works without admin keys
-- [ ] First-time password reset flow works for all roles
-- [ ] Sidebar shows correct navigation based on role
-
----
-
-## Rollback Plan
-
-If issues occur:
-1. Re-enable admin keys in database: `UPDATE admin_keys SET is_active = true`
-2. Restore `AdminLogin.tsx` and route from git
-3. Restore edge function from git
-4. Admin key login will work as fallback
-
+## Password Rules Summary
+- Minimum 8 characters
+- At least 1 uppercase letter (A-Z)
+- At least 1 lowercase letter (a-z)
+- At least 1 number (0-9)
+- At least 1 special character (!@#$%^&*(),.?":{}|<>)
