@@ -106,18 +106,35 @@ serve(async (req) => {
 
     console.log("Transcribing audio for user:", auth.user?.id, "base64 length:", audio.length);
 
-    // Use Gemini for transcription (it has multimodal audio capabilities)
+    // Use Gemini for transcription with multi-language support
     const messages = [
       {
         role: "system",
-        content: "You are a transcription assistant. Transcribe the audio accurately, preserving all spoken words. Output ONLY the transcription text, nothing else. If you cannot process the audio or it's silent, respond with an empty string.",
+        content: `You are an expert multilingual transcription assistant specializing in:
+- Egyptian Arabic (عامية مصرية) - Common colloquial expressions, slang, and dialects from Egypt
+- Saudi Arabic (لهجة سعودية) - Gulf Arabic dialect including formal and informal registers  
+- English (Standard/Business) - Clear business English as used in customer service
+
+INSTRUCTIONS:
+1. Transcribe the audio accurately, preserving all spoken words exactly as heard
+2. Auto-detect the primary language being spoken
+3. If code-switching occurs (mixing languages), transcribe each language as spoken
+4. Preserve Arabic text in Arabic script (not romanized)
+5. For mixed language calls, mark language transitions with [AR] or [EN] tags
+6. Output ONLY the transcription text, nothing else
+7. If you cannot process the audio or it's silent, respond with an empty string
+
+LANGUAGE DETECTION CUES:
+- Egyptian Arabic: "ايوه", "عايز", "كده", "يعني", "ماشي"
+- Saudi Arabic: "ايش", "وش", "كيف حالك", "طيب", "زين"
+- English: Standard English words and phrases`,
       },
       {
         role: "user",
         content: [
           {
             type: "text",
-            text: "Transcribe this audio recording:",
+            text: "Transcribe this audio recording, detecting whether it's in Egyptian Arabic, Saudi Arabic, or English:",
           },
           {
             type: "input_audio",

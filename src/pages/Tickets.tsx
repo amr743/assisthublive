@@ -205,7 +205,7 @@ export default function Tickets() {
                   onAssigned={fetchTickets}
                 />
               )}
-              <Button variant="outline" size="sm">View</Button>
+              <TicketDetailDialog ticket={ticket} onUpdate={fetchTickets} />
             </div>
           </div>
         ))}
