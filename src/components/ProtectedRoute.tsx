@@ -52,7 +52,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
       <div className="min-h-screen flex items-center justify-center bg-background">
         <PasswordResetDialog 
           open={showPasswordReset}
-          userEmail={profile?.fiftyone_email || profile?.email || ''}
+          userEmail={profile?.gmail_email || ''}
           onPasswordChanged={() => {
             setShowPasswordReset(false);
             // Force refresh the page to get updated profile

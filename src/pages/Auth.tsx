@@ -126,6 +126,26 @@ export default function Auth() {
           toast.error('Your email is not authorized for access. Please contact your administrator.');
           return;
         }
+
+        // Fetch user's role for role-based redirect
+        const { data: roleData } = await supabase
+          .from('user_roles')
+          .select('role')
+          .eq('user_id', user.id)
+          .single();
+
+        // Redirect based on role
+        const role = roleData?.role;
+        let defaultRoute = '/';
+        if (role === 'admin') {
+          defaultRoute = '/admin';
+        } else if (role === 'realtime_analyst' || role === 'reporting_team') {
+          defaultRoute = '/metrics-dashboard';
+        }
+
+        toast.success('Login successful');
+        navigate(defaultRoute, { replace: true });
+        return;
       }
 
       toast.success('Login successful');
