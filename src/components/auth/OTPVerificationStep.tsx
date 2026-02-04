@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Mail, RefreshCw, Loader2 } from 'lucide-react';
+import { Mail, RefreshCw, Loader2, AlertTriangle, ServerCrash } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -10,6 +10,21 @@ interface OTPVerificationStepProps {
   onVerifyOTP: (otp: string) => Promise<{ success: boolean; error?: string; remainingAttempts?: number }>;
   onVerified: () => void;
 }
+
+// Detect email service failures from error messages
+const isEmailServiceError = (error: string): boolean => {
+  const emailServiceErrors = [
+    'API key is invalid',
+    'Failed to send verification email',
+    'Email service not configured',
+    'RESEND_API_KEY',
+    'email service',
+    '401',
+    '403',
+    'Unauthorized',
+  ];
+  return emailServiceErrors.some(e => error.toLowerCase().includes(e.toLowerCase()));
+};
 
 export function OTPVerificationStep({ 
   email, 
@@ -22,6 +37,7 @@ export function OTPVerificationStep({
   const [isLoading, setIsLoading] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isEmailServiceDown, setIsEmailServiceDown] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [remainingAttempts, setRemainingAttempts] = useState(3);
 
@@ -36,6 +52,7 @@ export function OTPVerificationStep({
   const handleSendOTP = async () => {
     setIsSending(true);
     setError(null);
+    setIsEmailServiceDown(false);
     
     try {
       const result = await onSendOTP();
@@ -44,10 +61,23 @@ export function OTPVerificationStep({
         setCountdown(60); // 60 second cooldown
         setRemainingAttempts(3);
       } else {
-        setError(result.error || 'Failed to send verification code');
+        const errorMsg = result.error || 'Failed to send verification code';
+        if (isEmailServiceError(errorMsg)) {
+          setIsEmailServiceDown(true);
+          setError('Email service is temporarily unavailable. Please contact your administrator.');
+          console.error('Email service error detected:', errorMsg);
+        } else {
+          setError(errorMsg);
+        }
       }
-    } catch (err) {
-      setError('Failed to send verification code');
+    } catch (err: any) {
+      const errorMsg = err?.message || 'Failed to send verification code';
+      if (isEmailServiceError(errorMsg)) {
+        setIsEmailServiceDown(true);
+        setError('Email service is temporarily unavailable. Please contact your administrator.');
+      } else {
+        setError(errorMsg);
+      }
     } finally {
       setIsSending(false);
     }
@@ -125,8 +155,20 @@ export function OTPVerificationStep({
         </Button>
 
         {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+          <Alert variant="destructive" className={isEmailServiceDown ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/20' : ''}>
+            {isEmailServiceDown ? (
+              <ServerCrash className="h-4 w-4 text-amber-600" />
+            ) : (
+              <AlertTriangle className="h-4 w-4" />
+            )}
+            <AlertDescription className={isEmailServiceDown ? 'text-amber-800 dark:text-amber-200' : ''}>
+              {error}
+              {isEmailServiceDown && (
+                <p className="mt-2 text-xs opacity-80">
+                  The administrator may need to verify the email service configuration.
+                </p>
+              )}
+            </AlertDescription>
           </Alert>
         )}
       </div>
