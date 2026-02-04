@@ -72,6 +72,12 @@ export function PasswordResetDialog({ open, onPasswordChanged, userEmail }: Pass
         } catch {
           // Ignore parse errors
         }
+        
+        // Check for specific edge function errors indicating service issues
+        if (error.message?.includes('non-2xx') || error.message?.includes('500')) {
+          errorMessage = 'Email service is temporarily unavailable. Please contact your administrator.';
+        }
+        
         return { success: false, error: errorMessage };
       }
       
@@ -83,6 +89,10 @@ export function PasswordResetDialog({ open, onPasswordChanged, userEmail }: Pass
       }
     } catch (error: any) {
       console.error('Send OTP exception:', error);
+      // Detect network or service errors
+      if (error.message?.includes('Failed to fetch') || error.message?.includes('NetworkError')) {
+        return { success: false, error: 'Network error. Please check your connection.' };
+      }
       return { success: false, error: error.message || 'Failed to send verification code' };
     }
   };
