@@ -1,80 +1,109 @@
 
-# Fix Authentication System and Integrate OAuth
+# Fix OTP Email Delivery, Login Integration, and Role-Based Routing
 
-## Current Issues Identified
+## Issues Identified
 
-### Issue 1: Email Mismatch (Root Cause of Login Failure)
-The user **Amr Wael (EG-ADM)** has conflicting email addresses:
-- **Supabase Auth email**: `amrwael@51talk.com`
-- **Profile gmail_email**: `amrwaelcmtl3@gmail.com`
+### Issue 1: Invalid Resend API Key (Primary OTP Failure)
+The edge function logs clearly show:
+```
+ERROR Email send error: {
+  statusCode: 401,
+  name: "validation_error",
+  message: "API key is invalid"
+}
+```
+The `RESEND_API_KEY` secret is invalid or expired. This is why OTP emails are not being sent.
 
-The login flow in `Auth.tsx` looks up the CRM name and tries to authenticate using `gmail_email`, but Supabase Auth has the user registered with a different email (`amrwael@51talk.com`). This causes authentication to fail.
+### Issue 2: Wrong Email Displayed in OTP Dialog
+The screenshot shows `am****@51talk.com` but it should show the Gmail address (`am****@gmail.com`).
 
-### Issue 2: Email Sending Domain
-Resend requires a verified domain. The current sender `noreply@assisthubvo.lovable.app` may not be configured properly in Resend.
+**Root cause in `src/components/ProtectedRoute.tsx` line 55:**
+```typescript
+// CURRENT (wrong):
+userEmail={profile?.fiftyone_email || profile?.email || ''}
 
-### Issue 3: OAuth Integration Request
-User wants Google/Microsoft OAuth so admins can control which accounts can access the system.
+// SHOULD BE:
+userEmail={profile?.gmail_email || ''}
+```
+The OTP is sent to `gmail_email`, but the UI displays `fiftyone_email` or `email`.
+
+### Issue 3: Post-OAuth Routing for Google Sign-In
+After Google OAuth completes, users need to be routed to their role-appropriate dashboard.
 
 ---
 
-## Technical Solution
+## Implementation Plan
 
-### Phase 1: Fix Login Flow Logic
-**Problem**: The `Auth.tsx` login flow uses `gmail_email` to authenticate, but existing users have different emails in Supabase Auth.
+### Step 1: Update Resend API Key (User Action Required)
+The user needs to provide a valid Resend API key:
+1. Go to https://resend.com/api-keys
+2. Create a new API key (or verify existing one is valid)
+3. Update the `RESEND_API_KEY` secret in Lovable
 
-**Solution**: Modify login to use the actual Supabase Auth email (stored in `profiles.email`) for authentication, while keeping `gmail_email` for OTP/notification delivery only.
+### Step 2: Fix Email Display in OTP Dialog
+Update `ProtectedRoute.tsx` to pass the correct Gmail email:
 
 ```typescript
-// Current (broken):
-email = profile.gmail_email || profile.email;
-
-// Fixed:
-// Use profile.email for authentication (matches Supabase Auth)
-// Use gmail_email only for OTP/notification sending
-email = profile.email;
+// src/components/ProtectedRoute.tsx line 55
+<PasswordResetDialog 
+  open={showPasswordReset}
+  userEmail={profile?.gmail_email || ''}  // Use gmail_email for OTP display
+  onPasswordChanged={() => {
+    setShowPasswordReset(false);
+    window.location.reload();
+  }}
+/>
 ```
 
-### Phase 2: Reset Amr Wael's Password
-Create an edge function call or database update to:
-1. Generate a new temporary password for user `EG-ADM`
-2. Update `must_reset_password = true`
-3. Send the new credentials to his Gmail address
+### Step 3: Enhance Post-OAuth Flow in Auth.tsx
+After successful Google OAuth:
+1. Check if the user's email is in `approved_oauth_emails`
+2. Fetch/create their profile
+3. Check their role from `user_roles` table
+4. Redirect to the role-appropriate dashboard
 
-### Phase 3: Add Google OAuth Integration
-Using Lovable Cloud's managed Google OAuth (no API key required):
+**Updated flow:**
+```typescript
+const handleGoogleSignIn = async () => {
+  // ... existing OAuth code ...
+  
+  // After successful OAuth, verify approval
+  const { data: { user } } = await supabase.auth.getUser();
+  
+  if (user?.email) {
+    // Check if email is approved
+    const { data: approved } = await supabase
+      .from('approved_oauth_emails')
+      .select('id')
+      .eq('email', user.email.toLowerCase())
+      .eq('is_active', true)
+      .single();
 
-1. Add Google Sign-In button to Auth page
-2. Configure OAuth to work alongside CRM/password login
-3. Create admin approval system - only admin-approved emails can access the system
+    if (!approved) {
+      await supabase.auth.signOut();
+      toast.error('Your email is not authorized. Contact your administrator.');
+      return;
+    }
 
-**Database Changes:**
-```sql
--- Table to track approved OAuth emails
-CREATE TABLE approved_oauth_emails (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  email TEXT NOT NULL UNIQUE,
-  approved_by UUID NOT NULL REFERENCES auth.users(id),
-  approved_at TIMESTAMPTZ DEFAULT now(),
-  provider TEXT NOT NULL DEFAULT 'google',
-  is_active BOOLEAN DEFAULT true
-);
-
--- RLS: Only admins can manage
-ALTER TABLE approved_oauth_emails ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Admins manage approved emails" ON approved_oauth_emails
-  FOR ALL USING (has_role(auth.uid(), 'admin'));
+    // Fetch user's role for redirect
+    const { data: roleData } = await supabase
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', user.id)
+      .single();
+    
+    // Redirect based on role
+    const defaultRoute = roleData?.role === 'admin' ? '/admin' 
+      : roleData?.role === 'realtime_analyst' || roleData?.role === 'reporting_team' 
+        ? '/metrics-dashboard' : '/';
+    
+    navigate(defaultRoute, { replace: true });
+  }
+};
 ```
 
-### Phase 4: Fix OTP Email Sending
-Update the `send-password-otp` function to:
-1. Use Resend's default sender for unverified domains: `onboarding@resend.dev`
-2. Or verify the `assisthubvo.lovable.app` domain in Resend
-
-### Phase 5: Credential Creation Flow Update
-Ensure new users created via `CreateCredentialsDialog` have:
-- Gmail stored in both `email` (for Auth) AND `gmail_email` (for notifications)
-- Consistent email throughout the system
+### Step 4: Update RPC Function for Login Email Lookup
+The `get_login_email_by_crm` function already returns both `email` and `gmail_email`. The Auth.tsx already uses `profile.email` for authentication correctly.
 
 ---
 
@@ -82,46 +111,64 @@ Ensure new users created via `CreateCredentialsDialog` have:
 
 | File | Change |
 |------|--------|
-| `src/pages/Auth.tsx` | Fix email lookup to use `profile.email` for auth; Add Google OAuth button |
-| `supabase/functions/send-password-otp/index.ts` | Change Resend sender to verified address |
-| `supabase/functions/create-user-credentials/index.ts` | Update sender address; Ensure email consistency |
-| `src/components/role-overview/CreateCredentialsDialog.tsx` | Minor updates for clarity |
-| New: `supabase/migrations/xxx.sql` | Create `approved_oauth_emails` table |
-| New: `src/integrations/lovable/` | Configure Google OAuth via tool |
+| `src/components/ProtectedRoute.tsx` | Pass `gmail_email` to PasswordResetDialog |
+| `src/pages/Auth.tsx` | Enhance post-OAuth routing with role-based redirect |
 
 ---
 
-## Implementation Order
+## Security Considerations
 
-1. **Immediate Fix**: Update Resend sender address to working domain
-2. **Fix Login**: Correct the email lookup in Auth.tsx
-3. **Reset Admin Password**: Generate new credentials for Amr Wael
-4. **Add OAuth Table**: Create admin approval system for OAuth
-5. **Configure Google OAuth**: Use Lovable Cloud managed OAuth
-6. **Test Full Flow**: Verify login, OTP, password reset all work
+1. **OAuth Email Validation**: Only admin-approved emails can access the system via Google OAuth
+2. **OTP Delivery**: OTPs are sent to the verified Gmail address stored in the database
+3. **Role-Based Access**: Users are automatically redirected to their appropriate dashboard based on their assigned role
 
 ---
 
-## Security Architecture
+## Technical Flow Diagram
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    LOGIN OPTIONS                             │
-├──────────────────────┬──────────────────────────────────────┤
-│   CRM + Password     │        Google OAuth                   │
-│   (existing users)   │   (admin-approved emails only)        │
-├──────────────────────┴──────────────────────────────────────┤
-│                 Supabase Auth                                │
-├─────────────────────────────────────────────────────────────┤
-│  profiles table (email, gmail_email for notifications)      │
-│  approved_oauth_emails (admin controls who can OAuth)       │
-│  user_roles (RBAC)                                          │
-└─────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────┐
+│                       LOGIN FLOW                                  │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  CRM/Password Login                  Google OAuth                │
+│  ┌─────────────┐                     ┌─────────────┐             │
+│  │ Enter CRM   │                     │ Click Google│             │
+│  │ + Password  │                     │ Sign In     │             │
+│  └──────┬──────┘                     └──────┬──────┘             │
+│         │                                   │                    │
+│         v                                   v                    │
+│  ┌─────────────┐                     ┌─────────────┐             │
+│  │ RPC: lookup │                     │ Check       │             │
+│  │ email by CRM│                     │ approved_   │             │
+│  └──────┬──────┘                     │ oauth_emails│             │
+│         │                            └──────┬──────┘             │
+│         v                                   │                    │
+│  ┌─────────────┐                            │                    │
+│  │ Auth with   │◄───────────────────────────┘                    │
+│  │ profile.email                                                 │
+│  └──────┬──────┘                                                 │
+│         │                                                        │
+│         v                                                        │
+│  ┌─────────────────────────────────────────┐                     │
+│  │ Check must_reset_password               │                     │
+│  └──────────────────┬──────────────────────┘                     │
+│                     │                                            │
+│        ┌────────────┴────────────┐                               │
+│        │ true                    │ false                         │
+│        v                         v                               │
+│  ┌─────────────┐           ┌─────────────┐                       │
+│  │ Show OTP    │           │ Route based │                       │
+│  │ Dialog with │           │ on role:    │                       │
+│  │ gmail_email │           │ admin→/admin│                       │
+│  └─────────────┘           │ RTA→/metrics│                       │
+│                            │ others→/    │                       │
+│                            └─────────────┘                       │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
-## Password Requirements (Unchanged)
-- Minimum 8 characters
-- At least 1 uppercase letter (A-Z)
-- At least 1 lowercase letter (a-z)  
-- At least 1 number (0-9)
-- At least 1 special character (!@#$%^&*...)
+---
+
+## Pre-Implementation Requirement
+
+**Before proceeding**: The user must update the `RESEND_API_KEY` secret with a valid API key from https://resend.com/api-keys. Without this, OTP emails cannot be sent regardless of code fixes.
