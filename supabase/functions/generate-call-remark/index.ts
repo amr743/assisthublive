@@ -107,35 +107,42 @@ serve(async (req) => {
     console.log("Generating remark for user:", auth.user?.id, "call type:", callType);
     console.log("Transcription length:", sanitizedTranscription.length);
 
-    const systemPrompt = `You are an expert call center quality analyst. Your task is to generate professional CRM remarks from call transcriptions.
+    const systemPrompt = `You are an expert multilingual call center quality analyst for 51Talk Adult LOB. Your task is to generate professional CRM remarks from call transcriptions in Egyptian Arabic (عامية مصرية), Saudi Arabic (لهجة سعودية), and English.
+
+## LANGUAGE CAPABILITIES:
+- Understand Egyptian Arabic colloquialisms and expressions
+- Understand Saudi/Gulf Arabic dialect
+- Understand English business language
+- ALWAYS output the remark in ENGLISH regardless of input language
+
+## MANDATORY 5-LINE SUMMARY FORMAT:
+Every remark MUST follow this exact structure:
+
+**CONCERN:** [One sentence describing the customer's main issue/reason for call]
+**OPTIONS:** [What solutions/options the agent offered to the customer]
+**RESOLUTION:** [How the call was resolved, what action was taken]
+**OUTCOME:** [Customer's response - Satisfied/Neutral/Dissatisfied with brief reason]
+**FOLLOW-UP:** [Next steps if any, or "No follow-up required"]
 
 ## Quality Guidelines:
-1. **Structure**: Start with call purpose, then key discussion points, then action items
-2. **Conciseness**: Keep remarks between 100-200 words
-3. **Professional Tone**: Use third-person, past tense
-4. **Action Items**: Clearly list any follow-up required
-5. **Customer Sentiment**: Note if customer expressed satisfaction/dissatisfaction
+1. Extract the core issue even from informal Arabic speech
+2. Identify all options/solutions mentioned by the agent
+3. Determine if the call achieved First Call Resolution (FCR)
+4. Note any commitments made by agent (callbacks, credits, escalations)
+5. Flag if customer expressed frustration or appreciation
+
+## Arabic Phrase Recognition:
+- "مش راضي" / "مو راضي" = Not satisfied
+- "تمام" / "ماشي" / "زين" = OK/Agreed
+- "عايز اتكلم مع المدير" = Wants to speak with manager
+- "شكراً" / "مشكور" = Thanks/Appreciation
+- "المشكلة" / "مشكلتي" = The problem/My problem
 
 ## Call Type Context:
 - Service Calls: Focus on issue resolution and customer satisfaction
 - SOPs: Follow standard procedure documentation format
 - First Call: Emphasize onboarding details and initial expectations set
-- Follow-up: Reference previous interactions and progress made
-
-## Output Format:
-CALL SUMMARY:
-[Brief 1-2 sentence overview]
-
-KEY POINTS:
-- [Point 1]
-- [Point 2]
-- [Point 3]
-
-ACTION ITEMS:
-- [Action 1 if any]
-- [Action 2 if any]
-
-CUSTOMER STATUS: [Satisfied/Neutral/Needs Attention]`;
+- Follow-up: Reference previous interactions and progress made`;
 
     const messages = [
       { role: "system", content: systemPrompt },

@@ -14,6 +14,42 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_audit_log: {
+        Row: {
+          action_type: string
+          admin_id: string
+          created_at: string
+          id: string
+          ip_address: string | null
+          target_details: Json | null
+          target_id: string | null
+          target_type: string
+          user_agent: string | null
+        }
+        Insert: {
+          action_type: string
+          admin_id: string
+          created_at?: string
+          id?: string
+          ip_address?: string | null
+          target_details?: Json | null
+          target_id?: string | null
+          target_type: string
+          user_agent?: string | null
+        }
+        Update: {
+          action_type?: string
+          admin_id?: string
+          created_at?: string
+          id?: string
+          ip_address?: string | null
+          target_details?: Json | null
+          target_id?: string | null
+          target_type?: string
+          user_agent?: string | null
+        }
+        Relationships: []
+      }
       agent_metrics: {
         Row: {
           calls_monitored: number | null
@@ -807,6 +843,7 @@ export type Database = {
         Row: {
           age: number
           behavior_remark: string | null
+          class_consumption_pct: number | null
           created_at: string
           created_by: string
           follow_up_day: string | null
@@ -817,12 +854,14 @@ export type Database = {
           id: string
           name: string
           phone: string
+          pool_category: string | null
           student_id: string
           updated_at: string
         }
         Insert: {
           age: number
           behavior_remark?: string | null
+          class_consumption_pct?: number | null
           created_at?: string
           created_by: string
           follow_up_day?: string | null
@@ -833,12 +872,14 @@ export type Database = {
           id?: string
           name: string
           phone: string
+          pool_category?: string | null
           student_id: string
           updated_at?: string
         }
         Update: {
           age?: number
           behavior_remark?: string | null
+          class_consumption_pct?: number | null
           created_at?: string
           created_by?: string
           follow_up_day?: string | null
@@ -849,6 +890,7 @@ export type Database = {
           id?: string
           name?: string
           phone?: string
+          pool_category?: string | null
           student_id?: string
           updated_at?: string
         }
@@ -1172,6 +1214,57 @@ export type Database = {
         }
         Relationships: []
       }
+      leads_database: {
+        Row: {
+          class_consumption_this_month: number | null
+          class_consumption_total: number | null
+          cm_name: string | null
+          created_at: string
+          follow_up_status: string | null
+          id: string
+          import_batch_id: string | null
+          import_date: string
+          last_contact_date: string | null
+          pool_category: string | null
+          student_id: string
+          student_name: string | null
+          team_name: string | null
+          updated_at: string
+        }
+        Insert: {
+          class_consumption_this_month?: number | null
+          class_consumption_total?: number | null
+          cm_name?: string | null
+          created_at?: string
+          follow_up_status?: string | null
+          id?: string
+          import_batch_id?: string | null
+          import_date?: string
+          last_contact_date?: string | null
+          pool_category?: string | null
+          student_id: string
+          student_name?: string | null
+          team_name?: string | null
+          updated_at?: string
+        }
+        Update: {
+          class_consumption_this_month?: number | null
+          class_consumption_total?: number | null
+          cm_name?: string | null
+          created_at?: string
+          follow_up_status?: string | null
+          id?: string
+          import_batch_id?: string | null
+          import_date?: string
+          last_contact_date?: string | null
+          pool_category?: string | null
+          student_id?: string
+          student_name?: string | null
+          team_name?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       metrics_import_history: {
         Row: {
           created_at: string
@@ -1284,6 +1377,7 @@ export type Database = {
           fiftyone_email: string | null
           gmail_email: string | null
           id: string
+          is_active: boolean
           must_reset_password: boolean | null
           name: string
           phone_number: string | null
@@ -1305,6 +1399,7 @@ export type Database = {
           fiftyone_email?: string | null
           gmail_email?: string | null
           id?: string
+          is_active?: boolean
           must_reset_password?: boolean | null
           name: string
           phone_number?: string | null
@@ -1326,6 +1421,7 @@ export type Database = {
           fiftyone_email?: string | null
           gmail_email?: string | null
           id?: string
+          is_active?: boolean
           must_reset_password?: boolean | null
           name?: string
           phone_number?: string | null
@@ -1621,6 +1717,38 @@ export type Database = {
         }
         Relationships: []
       }
+      ticket_remarks: {
+        Row: {
+          created_at: string
+          id: string
+          remark_text: string
+          ticket_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          remark_text: string
+          ticket_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          remark_text?: string
+          ticket_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ticket_remarks_ticket_id_fkey"
+            columns: ["ticket_id"]
+            isOneToOne: false
+            referencedRelation: "tickets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tickets: {
         Row: {
           assigned_at: string | null
@@ -1629,6 +1757,7 @@ export type Database = {
           call_id: string | null
           created_at: string
           customer_id: string | null
+          deleted_at: string | null
           description: string | null
           id: string
           priority: Database["public"]["Enums"]["ticket_priority"]
@@ -1645,6 +1774,7 @@ export type Database = {
           call_id?: string | null
           created_at?: string
           customer_id?: string | null
+          deleted_at?: string | null
           description?: string | null
           id?: string
           priority?: Database["public"]["Enums"]["ticket_priority"]
@@ -1661,6 +1791,7 @@ export type Database = {
           call_id?: string | null
           created_at?: string
           customer_id?: string | null
+          deleted_at?: string | null
           description?: string | null
           id?: string
           priority?: Database["public"]["Enums"]["ticket_priority"]
@@ -1701,6 +1832,48 @@ export type Database = {
         Update: {
           id?: string
           role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_settings: {
+        Row: {
+          compact_view: boolean
+          dark_mode: boolean
+          email_notifications: boolean
+          language: string
+          push_notifications: boolean
+          session_timeout_enabled: boolean
+          sound_alerts: boolean
+          timezone: string
+          two_factor_enabled: boolean
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          compact_view?: boolean
+          dark_mode?: boolean
+          email_notifications?: boolean
+          language?: string
+          push_notifications?: boolean
+          session_timeout_enabled?: boolean
+          sound_alerts?: boolean
+          timezone?: string
+          two_factor_enabled?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          compact_view?: boolean
+          dark_mode?: boolean
+          email_notifications?: boolean
+          language?: string
+          push_notifications?: boolean
+          session_timeout_enabled?: boolean
+          sound_alerts?: boolean
+          timezone?: string
+          two_factor_enabled?: boolean
+          updated_at?: string
           user_id?: string
         }
         Relationships: []
@@ -1889,6 +2062,15 @@ export type Database = {
       is_agent_team_leader: {
         Args: { _agent_id: string; _user_id: string }
         Returns: boolean
+      }
+      log_admin_action: {
+        Args: {
+          _action_type: string
+          _target_details?: Json
+          _target_id?: string
+          _target_type: string
+        }
+        Returns: string
       }
       role_level: {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
