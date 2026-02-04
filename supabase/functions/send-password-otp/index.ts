@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "https://esm.sh/resend@4.0.0";
-import * as bcrypt from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
+import { hash, genSalt } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -23,7 +23,10 @@ serve(async (req) => {
   try {
     // Get authorization header
     const authHeader = req.headers.get('Authorization');
+    console.log('Auth header present:', !!authHeader);
+    
     if (!authHeader) {
+      console.error('No authorization header provided');
       return new Response(
         JSON.stringify({ error: 'Authentication required' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -35,15 +38,21 @@ serve(async (req) => {
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
     
+    // Extract token from header
+    const token = authHeader.replace('Bearer ', '');
+    
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } }
     });
 
-    // Verify user session
-    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    // Verify user using token directly
+    const { data: { user }, error: authError } = await userClient.auth.getUser(token);
+    console.log('Auth result - user:', user?.id, 'error:', authError?.message);
+    
     if (authError || !user) {
+      console.error('Auth validation failed:', authError?.message || 'No user returned');
       return new Response(
-        JSON.stringify({ error: 'Invalid session' }),
+        JSON.stringify({ error: 'Invalid session. Please log in again.' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -108,9 +117,9 @@ serve(async (req) => {
     const otp = generateOTP();
     console.log(`Generated OTP for user ${user.id}: ${otp.substring(0, 2)}****`);
 
-    // Hash OTP using bcrypt (synchronous for Deno compatibility)
-    const salt = await bcrypt.genSalt(10);
-    const otpHash = await bcrypt.hash(otp, salt);
+    // Hash OTP using bcrypt
+    const salt = await genSalt(10);
+    const otpHash = await hash(otp, salt);
 
     // Store hashed OTP
     const { error: insertError } = await adminClient
