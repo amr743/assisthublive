@@ -245,6 +245,39 @@ export type Database = {
         }
         Relationships: []
       }
+      approved_oauth_emails: {
+        Row: {
+          approved_at: string
+          approved_by: string
+          created_at: string
+          email: string
+          id: string
+          is_active: boolean
+          notes: string | null
+          provider: string
+        }
+        Insert: {
+          approved_at?: string
+          approved_by: string
+          created_at?: string
+          email: string
+          id?: string
+          is_active?: boolean
+          notes?: string | null
+          provider?: string
+        }
+        Update: {
+          approved_at?: string
+          approved_by?: string
+          created_at?: string
+          email?: string
+          id?: string
+          is_active?: boolean
+          notes?: string | null
+          provider?: string
+        }
+        Relationships: []
+      }
       audit_rule_evaluations: {
         Row: {
           audit_id: string
