@@ -1,227 +1,222 @@
 
-# Comprehensive System Analysis and Fix Plan
+# Excel Data Integration & AI-Powered Report Generation Plan
 
-## Executive Summary
-The persistent "Edge Function returned a non-2xx status code" error stems from an **invalid RESEND_API_KEY** in the `send-password-otp` edge function. The logs conclusively show a 401 "API key is invalid" error from Resend's API. This cascades to block password reset OTPs and welcome emails for new users.
+## Overview
+This plan integrates three Excel report types (Class Consumption, SOPs, Referrals) into the AssistHub backend and enhances the AI-powered PowerPoint generation to create ready-to-present analysis using Lean Six Sigma methodologies.
+
+## Analyzed Excel Structure
+
+### 1. CLASS_CONSUMPTION-2.xlsx
+| Column | Description | Database Mapping |
+|--------|-------------|------------------|
+| Team | Team name (e.g., ME-EGLP08) | `dpr_reports.team_name` |
+| CM | CRM name for agent matching | Match to `profiles.crm_name` |
+| Total Leads | Number of leads assigned | `dpr_reports.total_leads` |
+| >=12 % | Class consumption rate | `dpr_reports.class_12_plus_pct` |
+
+### 2. SOPs-2.xlsx
+| Column | Description | Database Mapping |
+|--------|-------------|------------------|
+| Group | Team name | `dpr_reports.team_name` |
+| Agent Name | CRM name | Match to `profiles.crm_name` |
+| First call Total/On-Time % | First call SOP metrics | `dpr_reports.sop_first_call_*` |
+| Service warning - absence | Absence SOP metrics | `dpr_reports.sop_absence_*` |
+| Service warning - class interruption | CI SOP metrics | `dpr_reports.sop_class_interruption_*` |
+| Total SOPs / Average On-Time % | Aggregated SOP score | `dpr_reports.sop_total_score` |
+
+### 3. referrals-2.xlsx
+| Column | Description | Database Mapping |
+|--------|-------------|------------------|
+| Team | Team name | `dpr_reports.team_name` |
+| CM Name | CRM name | Match to `profiles.crm_name` |
+| Leads Target / Paid target | Referral targets | `dpr_reports.referral_*_target` |
+| Leads Ach. / Paid Ach. | Achieved referrals | `dpr_reports.referral_*_achieved` |
 
 ---
 
-## Part 1: Root Cause Analysis
+## Implementation Tasks
 
-### Primary Issue: RESEND_API_KEY Invalid
+### Phase 1: Create Metrics Import Component
+
+**Task 1.1: Build MetricsExcelImporter Component**
+- Create `src/components/dashboard/MetricsExcelImporter.tsx`
+- Support drag-and-drop or file selection for `.xlsx` and `.csv` files
+- Parse Excel using the existing `papaparse` library (already installed)
+- Auto-detect report type based on column headers:
+  - If columns include "Total Leads" and ">=12 %" → Class Consumption
+  - If columns include "First call" and "Service warning" → SOPs
+  - If columns include "Leads Target" and "Paid Ach." → Referrals
+
+**Task 1.2: CRM Name Matching Logic**
+- Match uploaded CRM names (case-insensitive) against `profiles.crm_name`
+- Display match status: Matched (green), Unmatched (yellow), Error (red)
+- For unmatched names, show suggestions from existing profiles
+- Allow manual override for edge cases
+
+**Task 1.3: Data Validation & Preview**
+- Show preview table before import
+- Validate numeric ranges (percentages 0-100, counts non-negative)
+- Flag anomalies (e.g., achieved > target)
+- Calculate SOP Total Score using existing formula
+
+### Phase 2: Database Updates
+
+**Task 2.1: Extend DPR Reports Table**
+Add missing columns if needed (verify against existing schema):
+- All SOP breakdown fields (first call, absence, class interruption)
+- Full referral tracking (leads + paid, target + achieved)
+- Import timestamp and source tracking
+
+**Task 2.2: Create Import History Table**
 ```text
-Error Log Evidence:
-┌─────────────────────────────────────────────────────────┐
-│ Email send error: {                                     │
-│   statusCode: 401,                                      │
-│   name: "validation_error",                             │
-│   message: "API key is invalid"                         │
-│ }                                                       │
-└─────────────────────────────────────────────────────────┘
+metrics_import_history
+- id: uuid
+- import_type: 'class_consumption' | 'sop' | 'referrals'
+- import_date: date
+- imported_by: uuid (references profiles)
+- record_count: integer
+- file_name: text
+- created_at: timestamp
 ```
 
-**Impact Chain:**
-1. `send-password-otp` fails - Users cannot receive OTP codes
-2. Password reset flow blocked - Users with `must_reset_password=true` cannot access system
-3. `create-user-credentials` welcome emails fail - New users don't receive credentials
-4. User `EG-ADM` (admin) currently blocked from accessing the system
+**Task 2.3: Update RLS Policies**
+- RTA and Admin can import metrics
+- Team Leaders see their team's data
+- Agents see their own data only
+- Management sees all data
 
----
+### Phase 3: Dashboard Integration
 
-## Part 2: Fixes Required
+**Task 3.1: Add Import Button to Metrics Dashboard**
+- Add "Import Data" button next to Export Reports panel
+- Only visible to Admin, RTA, and Reporting Team roles
+- Opens MetricsExcelImporter modal
 
-### Fix 1: Obtain Valid RESEND_API_KEY
-**Action Required from User:**
-1. Go to [resend.com/api-keys](https://resend.com/api-keys)
-2. Revoke any existing invalid keys
-3. Generate a **new** API key
-4. Verify the Resend account has a verified domain (check [resend.com/domains](https://resend.com/domains))
-5. Provide the new key for updating
+**Task 3.2: Update DPRReportTable**
+- Fetch from `dpr_reports` table (already configured)
+- Display imported data with proper CRM name matching
+- Add "Last Import" indicator showing data freshness
 
-### Fix 2: Add Email Service Fallback UI
-Enhance the `OTPVerificationStep` component to show a more helpful error message when email service fails, instead of a generic error.
+**Task 3.3: Role-Based Data Filtering**
+- Agent: Own row only (match by `profiles.crm_name`)
+- Senior/Coach: Small team members
+- Team Leader: Entire team
+- TL+/Quality/Trainer: All accessible via hierarchy
 
-**Changes:**
-- Add specific error detection for email service failures
-- Show user-friendly message: "Email service temporarily unavailable. Please contact your administrator."
-- Log detailed error for debugging
+### Phase 4: AI PowerPoint Enhancement
 
-### Fix 3: Add Manual OTP Bypass for Admins (Optional Safety Net)
-Create an admin override mechanism to generate OTPs manually when email service is down - displayed in console for admin to communicate to user.
+**Task 4.1: Update ExportReportsPanel**
+Change "Generate Review" button behavior:
+- Call `generate-powerpoint-review` edge function with actual metrics
+- Pass selected analysis type (SWOT/TOWS/PDCA/DMAIC/Root Cause)
+- Include date range filter for historical trends
 
----
+**Task 4.2: Enhance Edge Function**
+Update `supabase/functions/generate-powerpoint-review/index.ts`:
+- Fetch imported DPR data for the selected period
+- Calculate performance deltas vs previous period
+- Identify top/bottom performers with specific metrics
+- Generate methodology-specific analysis:
+  - **SWOT**: Strengths (high performers), Weaknesses (gaps), Opportunities (improvement areas), Threats (declining trends)
+  - **TOWS**: Cross-reference SWOT for strategic actions
+  - **PDCA**: Plan targets, Do actions, Check metrics, Act standardization
+  - **DMAIC**: Define problem, Measure baseline, Analyze root cause, Improve solutions, Control monitoring
+  - **Root Cause**: 5 Whys on top 3 gaps, Fishbone categorization
 
-## Part 3: System Functionality Verification Matrix
-
-### Edge Functions Status (26 total)
-
-| Function | Status | Dependencies |
-|----------|--------|--------------|
-| `send-password-otp` | BROKEN | RESEND_API_KEY |
-| `verify-password-otp` | Works | Depends on send-password-otp |
-| `update-user-password` | Works | Service role key |
-| `create-user-credentials` | Partial | RESEND_API_KEY (for emails) |
-| `analyze-call-quality` | Works | LOVABLE_API_KEY |
-| `analyze-customer-sentiment` | Works | LOVABLE_API_KEY |
-| `generate-call-remark` | Works | LOVABLE_API_KEY |
-| `generate-coaching-points` | Works | LOVABLE_API_KEY |
-| `generate-game-plan` | Works | LOVABLE_API_KEY |
-| `fiftyone-talk-assist` | Works | LOVABLE_API_KEY |
-| `transcribe-call` | Works | LOVABLE_API_KEY |
-| `audit-remark-screenshot` | Works | LOVABLE_API_KEY |
-| `elevenlabs-tts` | Works | ELEVENLABS_API_KEY (connector) |
-| `firecrawl-search` | Works | FIRECRAWL_API_KEY (connector) |
-| `web-rater-search` | Works | LOVABLE_API_KEY |
-| `n8n-ticket-routing` | Works | N8N_WEBHOOK_SECRET |
-| `n8n-data-sync` | Works | N8N_WEBHOOK_SECRET |
-| `n8n-report-generation` | Works | N8N_WEBHOOK_SECRET |
-| `generate-excel-report` | Works | No external deps |
-| `generate-powerpoint-review` | Works | LOVABLE_API_KEY |
-| `seed-admin-users` | Works | Service role key |
-| `seed-test-data` | Works | Service role key |
-| `send-coaching-notification` | Check | RESEND_API_KEY |
-| `miro-workspace-config` | Works | Miro config secrets |
-| `generate-admin-password` | Works | No external deps |
-
-### Role-Based Access Control (13 Roles)
-
-| Role | Default Route | Tab Access |
-|------|---------------|------------|
-| admin | /admin | All tabs |
-| business_line_manager | / | All except Admin Dashboard |
-| operation_manager | / | All except Admin Dashboard |
-| team_leader | / | All except Admin Dashboard, SharePoint |
-| quality | / | Most tabs, SharePoint access |
-| realtime_analyst | /metrics-dashboard | Metrics, Planner, Web Rater, Settings |
-| reporting_team | /metrics-dashboard | Metrics, Planner, Settings |
-| lnd_management | / | Most tabs |
-| trainer | / | Most tabs, SharePoint |
-| coach | / | Standard agent+ access |
-| senior_agent | / | Standard agent+ access |
-| agent | / | Basic access (no Monitor, Audit History) |
-| trainee | / | Basic access |
-
-### Database Security
-- RLS policies: **No issues found** (linter passed)
-- All sensitive tables properly protected
-- Role hierarchy enforced via `has_role_or_higher()` function
-
----
-
-## Part 4: Implementation Steps
-
-### Step 1: Fix RESEND_API_KEY (Critical)
-1. User provides new valid API key from Resend
-2. Update the secret in Lovable Cloud
-3. Force redeploy `send-password-otp` function
-4. Test OTP delivery
-
-### Step 2: Enhance Error Handling
-Update `OTPVerificationStep.tsx`:
-- Add email service failure detection
-- Improve error messages for users
-- Add retry mechanism with exponential backoff
-
-### Step 3: Update PasswordResetDialog
-- Better handling of edge function errors
-- Clear user messaging when email service unavailable
-
-### Step 4: Test All Authentication Flows
-1. Login with CRM name
-2. Login with Gmail email
-3. Google OAuth login (for approved emails)
-4. Password reset with OTP
-5. New user credential creation
-
-### Step 5: Test Role-Based Access
-For each role, verify:
-- Correct tabs are visible in sidebar
-- Correct default route on login
-- Data access restricted appropriately
-- Actions permitted match role level
-
-### Step 6: Test Core Features
-
-**Start Live Call:**
-- Customer search
-- New customer creation
-- Audio recording
-- Live transcription (transcribe-call)
-- AI remark generation (generate-call-remark)
-- Follow-up scheduling
-
-**Monitor Tab:**
-- Call upload
-- AI quality analysis (analyze-call-quality)
-- Remark screenshot audit (audit-remark-screenshot)
-- Quality scorecard
-- Coaching ticket creation
-
-**Tickets:**
-- Ticket creation by role
-- Ticket assignment
-- Status updates
-- n8n routing (if triggered)
-
-**Metrics Dashboard:**
-- Agent view (own metrics)
-- Team view (for TL+)
-- Leadership dashboard
-- Export functionality
-
-**Other Tabs:**
-- Web Rater search
-- 51Talk Assist AI chat
-- Knowledge Base articles
-- Coaching Hub
-- Customer Feedback
-
----
-
-## Part 5: Security Considerations
-
-### Current Security Status: GOOD
-- No RLS policy violations detected
-- Proper role hierarchy enforcement
-- Password complexity requirements enforced
-- OTP-based identity verification
-- Service role keys properly isolated
-
-### Recommendations
-1. Monitor RESEND_API_KEY health with periodic test emails
-2. Add circuit breaker pattern for external API calls
-3. Consider backup email provider for critical communications
+**Task 4.3: Presentation Output Format**
+Structure AI output as slide deck:
+1. Title Slide: Period, Team, Analysis Type
+2. Executive Summary: Key metrics, overall health score
+3. Metrics Overview: Class consumption, Referrals, SOP, Quality
+4. Methodology Analysis: 3-4 slides based on selected type
+5. Top/Bottom Performers: Names, specific scores, trends
+6. Action Plan: Prioritized recommendations with owners
+7. Next Period Targets: Specific KPIs to achieve
+8. Closing: Timeline and follow-up schedule
 
 ---
 
 ## Technical Details
 
-### Files to Modify
+### File Processing Flow
+```text
+User uploads Excel
+       ↓
+PapaParse extracts data
+       ↓
+Detect report type by columns
+       ↓
+Match CRM names to profiles
+       ↓
+Validate data & calculate scores
+       ↓
+Preview with match status
+       ↓
+User confirms import
+       ↓
+Upsert to dpr_reports
+       ↓
+Log to metrics_import_history
+```
 
-1. **`src/components/auth/OTPVerificationStep.tsx`**
-   - Add email service failure detection
-   - Improve error messaging
+### SOP Total Score Calculation (Already Implemented)
+```text
+SOP Total = (First Call Score × 50%) + (2-Warning SOP × 50%)
 
-2. **`src/components/auth/PasswordResetDialog.tsx`**
-   - Better error handling for edge function failures
+Where:
+- 2-Warning SOP = (Absence Score + Class Interruption Score) / 2
+- If percentage < 85%: Score = percentage × 0.6
+- If percentage = 100%: Score = percentage × 1.1
+- Otherwise: Score = percentage
+```
 
-3. **Edge function redeployment**
-   - `send-password-otp` (after API key update)
-
-### Dependencies to Verify
-- RESEND_API_KEY - Must be valid
-- LOVABLE_API_KEY - Confirmed working
-- ELEVENLABS_API_KEY - Connector-managed
-- FIRECRAWL_API_KEY - Connector-managed
-- N8N_WEBHOOK_SECRET - Configured
+### Quality Score Integration
+Quality score is calculated automatically as the average of:
+- All submitted coaching tickets for the agent
+- All audit history records (from `call_audits.overall_score`)
 
 ---
 
-## Action Items Summary
+## Role Permissions Matrix
 
-1. **IMMEDIATE**: Get new RESEND_API_KEY from user
-2. **HIGH**: Update secret and redeploy send-password-otp
-3. **MEDIUM**: Add better error handling in UI
-4. **LOW**: Add admin bypass mechanism for OTP
-5. **TESTING**: Comprehensive role and feature testing after fixes
+| Role | Import Data | View Own | View Team | View All | Export | Generate PPT |
+|------|-------------|----------|-----------|----------|--------|--------------|
+| Agent | No | Yes | No | No | No | No |
+| Senior/Coach | No | Yes | Small Team | No | No | No |
+| Team Leader | No | Yes | Yes | No | Yes | Yes |
+| Quality | No | Yes | No | Yes | Yes | Yes |
+| Trainer | No | Yes | Trainees | No | Yes | Yes |
+| RTA | Yes | Yes | No | Yes | Yes | No |
+| Reporting | Yes | Yes | No | Yes | Yes | No |
+| Admin | Yes | Yes | Yes | Yes | Yes | Yes |
+
+---
+
+## Files to Create/Modify
+
+### New Files
+1. `src/components/dashboard/MetricsExcelImporter.tsx` - Import modal component
+2. `src/hooks/useMetricsImport.ts` - Import logic and CRM matching
+3. `supabase/functions/import-metrics-excel/index.ts` - Server-side validation (optional)
+
+### Modified Files
+1. `src/pages/MetricsDashboard.tsx` - Add import button
+2. `src/components/dashboard/ExportReportsPanel.tsx` - Wire up AI generation
+3. `src/components/dashboard/DPRReportTable.tsx` - Show import timestamp
+4. `supabase/functions/generate-powerpoint-review/index.ts` - Enhanced AI analysis
+
+### Database Changes
+1. Create `metrics_import_history` table via migration
+2. Add `import_source` and `imported_at` columns to `dpr_reports`
+
+---
+
+## Implementation Order
+1. Create MetricsExcelImporter component with file parsing
+2. Implement CRM name matching against profiles
+3. Add database migration for import tracking
+4. Integrate import button into Metrics Dashboard
+5. Update DPRReportTable to show imported data
+6. Enhance PowerPoint generation with real metrics
+7. Test end-to-end with uploaded Excel files
 
