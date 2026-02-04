@@ -83,10 +83,10 @@ serve(async (req) => {
       );
     }
 
-    // Validate Gmail email exists
-    if (!profile.gmail_email || !profile.gmail_email.toLowerCase().endsWith('@gmail.com')) {
+    // Validate email exists (allow any valid email, not just Gmail)
+    if (!profile.gmail_email || !profile.gmail_email.includes('@')) {
       return new Response(
-        JSON.stringify({ error: 'No valid Gmail address configured for this account' }),
+        JSON.stringify({ error: 'No valid email address configured for this account' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
