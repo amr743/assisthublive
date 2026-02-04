@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { authenticateRequest, authErrorResponse, authorizeRole, ADMIN_ROLES } from "../_shared/auth.ts";
 import { validators, validationErrorResponse, VALID_USER_ROLES } from "../_shared/validation.ts";
 import { getAdminClient, logAdminOperation } from "../_shared/admin-service.ts";
+import { Resend } from "https://esm.sh/resend@4.0.0";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -9,7 +10,7 @@ const corsHeaders = {
 };
 
 function generatePassword(length = 12): string {
-  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%';
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%&*';
   let password = '';
   const randomValues = new Uint32Array(length);
   crypto.getRandomValues(randomValues);
@@ -17,6 +18,11 @@ function generatePassword(length = 12): string {
     password += chars.charAt(randomValues[i] % chars.length);
   }
   return password;
+}
+
+// Validate Gmail domain
+function isValidGmail(email: string): boolean {
+  return !!email && email.toLowerCase().endsWith('@gmail.com');
 }
 
 serve(async (req) => {
@@ -57,7 +63,7 @@ serve(async (req) => {
       );
     }
 
-    const { employeeName, crmName, position, role: newUserRole, fiftyOneEmail, recoveryEmail, phoneNumber } = await req.json();
+    const { employeeName, crmName, position, role: newUserRole, gmail, phoneNumber } = await req.json();
 
     // INPUT VALIDATION
     const errors: string[] = [];
@@ -78,12 +84,11 @@ serve(async (req) => {
       errors.push('Invalid role specified. Must be one of: ' + VALID_USER_ROLES.join(', '));
     }
 
-    if (!fiftyOneEmail || !validators.email(fiftyOneEmail)) {
-      errors.push('Valid 51Talk email is required');
-    }
-
-    if (recoveryEmail && !validators.email(recoveryEmail)) {
-      errors.push('Invalid recovery email format');
+    // Gmail validation (required)
+    if (!gmail || !validators.email(gmail)) {
+      errors.push('Valid Gmail address is required');
+    } else if (!isValidGmail(gmail)) {
+      errors.push('Email must be a Gmail address (@gmail.com)');
     }
 
     if (errors.length > 0) {
@@ -102,7 +107,7 @@ serve(async (req) => {
     }
     
     logAdminOperation('create_user_credentials', auth.user!.id, { 
-      newUserEmail: fiftyOneEmail, 
+      newUserEmail: gmail, 
       newUserRole,
       tokenSource 
     });
@@ -123,7 +128,7 @@ serve(async (req) => {
 
     // Check if email already exists
     const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
-    const emailExists = existingUsers?.users?.some(u => u.email === fiftyOneEmail);
+    const emailExists = existingUsers?.users?.some(u => u.email === gmail);
 
     if (emailExists) {
       return new Response(
@@ -139,14 +144,14 @@ serve(async (req) => {
     console.log('Admin creating user:', {
       admin_id: auth.user?.id,
       admin_email: auth.user?.email,
-      new_user_email: fiftyOneEmail,
+      new_user_email: gmail,
       new_user_role: newUserRole,
       timestamp: new Date().toISOString()
     });
 
-    // Create user in Supabase Auth
+    // Create user in Supabase Auth with Gmail as primary email
     const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
-      email: fiftyOneEmail,
+      email: gmail,
       password: temporaryPassword,
       email_confirm: true,
       user_metadata: { 
@@ -166,14 +171,13 @@ serve(async (req) => {
       throw new Error('Failed to create user');
     }
 
-    // Update profile with additional fields
+    // Update profile with additional fields - gmail_email is now the primary email
     const { error: profileError } = await supabaseAdmin
       .from('profiles')
       .update({
         crm_name: crmName,
         position: position || null,
-        fiftyone_email: fiftyOneEmail,
-        recovery_email: recoveryEmail || null,
+        gmail_email: gmail,
         phone_number: phoneNumber || null,
         must_reset_password: true
       })
@@ -196,13 +200,107 @@ serve(async (req) => {
         .upsert({ user_id: userId, role: newUserRole });
     }
 
-    console.log('User created successfully:', { email: fiftyOneEmail, crmName, role: newUserRole, createdBy: auth.user?.id });
+    // Send welcome email with credentials using Resend
+    const resendApiKey = Deno.env.get('RESEND_API_KEY');
+    let emailSent = false;
+    
+    if (resendApiKey) {
+      const resend = new Resend(resendApiKey);
+      const loginUrl = Deno.env.get('SUPABASE_URL')?.replace('.supabase.co', '') || 'https://assisthubvo.lovable.app';
+      
+      try {
+        const { error: emailError } = await resend.emails.send({
+          from: '51Talk AssistHub <noreply@assisthubvo.lovable.app>',
+          to: [gmail],
+          subject: 'Welcome to 51Talk AssistHub - Your Login Credentials',
+          html: `
+            <!DOCTYPE html>
+            <html>
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            </head>
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 40px 20px; background-color: #f5f5f5;">
+              <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; padding: 40px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                <h1 style="color: #f97316; margin: 0 0 20px 0; font-size: 24px;">Welcome to 51Talk AssistHub!</h1>
+                <p style="color: #4a4a4a; margin: 0 0 24px 0; font-size: 16px; line-height: 1.5;">
+                  Hello ${employeeName},<br><br>
+                  Your account has been created. Here are your login credentials:
+                </p>
+                
+                <div style="background: #f8f9fa; border-radius: 8px; padding: 24px; margin: 0 0 24px 0;">
+                  <div style="margin-bottom: 16px;">
+                    <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">Username (CRM Name)</p>
+                    <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${crmName}</p>
+                  </div>
+                  <div>
+                    <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">Temporary Password</p>
+                    <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${temporaryPassword}</p>
+                  </div>
+                </div>
+
+                <h3 style="color: #1a1a1a; margin: 0 0 12px 0; font-size: 16px;">First Login Instructions:</h3>
+                <ol style="color: #4a4a4a; margin: 0 0 24px 0; padding-left: 20px; font-size: 14px; line-height: 1.8;">
+                  <li>Go to <a href="https://assisthubvo.lovable.app/auth" style="color: #f97316;">assisthubvo.lovable.app/auth</a></li>
+                  <li>Enter your CRM Name and temporary password</li>
+                  <li>You will receive an OTP verification code at this email</li>
+                  <li>Enter the OTP to verify your identity</li>
+                  <li>Create your new permanent password</li>
+                </ol>
+
+                <div style="background: #fef3cd; border-radius: 8px; padding: 16px; margin: 0 0 24px 0;">
+                  <p style="color: #856404; margin: 0; font-size: 14px;">
+                    <strong>Password Requirements:</strong><br>
+                    • At least 8 characters<br>
+                    • One uppercase letter (A-Z)<br>
+                    • One lowercase letter (a-z)<br>
+                    • One number (0-9)<br>
+                    • One special character (!@#$%^&*...)
+                  </p>
+                </div>
+
+                <p style="color: #999; margin: 0; font-size: 12px; line-height: 1.5;">
+                  If you did not expect this email or have questions, please contact your administrator.
+                </p>
+              </div>
+            </body>
+            </html>
+          `,
+        });
+
+        if (emailError) {
+          console.error('Welcome email send error:', emailError);
+        } else {
+          emailSent = true;
+          console.log(`Welcome email sent to ${gmail}`);
+        }
+      } catch (emailErr) {
+        console.error('Email send exception:', emailErr);
+      }
+    } else {
+      console.warn('RESEND_API_KEY not configured - welcome email not sent');
+    }
+
+    console.log('User created successfully:', { 
+      email: gmail, 
+      crmName, 
+      role: newUserRole, 
+      createdBy: auth.user?.id,
+      emailSent 
+    });
+
+    // Mask email for response
+    const emailParts = gmail.split('@');
+    const maskedEmail = emailParts[0].substring(0, 2) + '****@' + emailParts[1];
 
     return new Response(
       JSON.stringify({
         success: true,
-        temporaryPassword,
-        message: 'User credentials created successfully'
+        message: emailSent 
+          ? `Credentials created and sent to ${maskedEmail}`
+          : 'Credentials created successfully',
+        emailSent,
+        maskedEmail
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

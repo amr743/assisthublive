@@ -60,6 +60,13 @@ serve(async (req) => {
       );
     }
 
+    if (!/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)) {
+      return new Response(
+        JSON.stringify({ success: false, message: 'Password must contain at least one special character (!@#$%^&*(),.?":{}|<>)' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Get admin client using admin service token (ghhhh with fallback)
     const { client: supabaseAdmin, error: adminError, tokenSource } = getAdminClient();
     

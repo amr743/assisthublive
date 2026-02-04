@@ -89,7 +89,7 @@ export function OTPVerificationStep({
   // Mask email for display
   const maskedEmail = email ? 
     email.split('@')[0].substring(0, 2) + '****@' + email.split('@')[1] : 
-    '****@51talk.com';
+    '****@gmail.com';
 
   if (step === 'request') {
     return (
@@ -97,7 +97,7 @@ export function OTPVerificationStep({
         <Alert className="bg-primary/10 border-primary/30">
           <Mail className="h-4 w-4 text-primary" />
           <AlertDescription className="text-sm">
-            To verify your identity, we'll send a one-time verification code to your 51talk email address.
+            To verify your identity, we'll send a one-time verification code to your Gmail address.
           </AlertDescription>
         </Alert>
 

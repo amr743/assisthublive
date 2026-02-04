@@ -1090,6 +1090,7 @@ export type Database = {
           crm_name: string | null
           email: string
           fiftyone_email: string | null
+          gmail_email: string | null
           id: string
           must_reset_password: boolean | null
           name: string
@@ -1110,6 +1111,7 @@ export type Database = {
           crm_name?: string | null
           email: string
           fiftyone_email?: string | null
+          gmail_email?: string | null
           id?: string
           must_reset_password?: boolean | null
           name: string
@@ -1130,6 +1132,7 @@ export type Database = {
           crm_name?: string | null
           email?: string
           fiftyone_email?: string | null
+          gmail_email?: string | null
           id?: string
           must_reset_password?: boolean | null
           name?: string
@@ -1616,7 +1619,7 @@ export type Database = {
         Args: { crm_name_input: string }
         Returns: {
           email: string
-          fiftyone_email: string
+          gmail_email: string
         }[]
       }
       get_small_team_members: { Args: { _user_id: string }; Returns: string[] }
