@@ -17,6 +17,25 @@ const corsHeaders = {
 };
 
 /**
+ * Get admin client for role lookups (bypasses RLS)
+ */
+function getAdminClientForRoles() {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('ghhhh') ?? '';
+  
+  if (!serviceRoleKey) {
+    return null;
+  }
+  
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false
+    }
+  });
+}
+
+/**
  * Authenticates the request and returns user info
  */
 export async function authenticateRequest(req: Request): Promise<AuthResult> {
@@ -42,16 +61,21 @@ export async function authenticateRequest(req: Request): Promise<AuthResult> {
 }
 
 /**
- * Get user's role from user_roles table
+ * Get user's role from user_roles table using admin client to bypass RLS
  */
 export async function getUserRole(supabaseClient: any, userId: string): Promise<string | null> {
-  const { data: roleData, error } = await supabaseClient
+  // Use admin client to bypass RLS policies
+  const adminClient = getAdminClientForRoles();
+  const client = adminClient || supabaseClient;
+  
+  const { data: roleData, error } = await client
     .from('user_roles')
     .select('role')
     .eq('user_id', userId)
     .single();
 
   if (error || !roleData) {
+    console.log('getUserRole error:', error?.message, 'userId:', userId);
     return null;
   }
 
