@@ -1,501 +1,390 @@
 
-# Comprehensive System Enhancement Plan
+# Remaining Tasks Implementation Plan
 
 ## Overview
-This plan addresses 18 major feature requests covering AI transcription/analysis enhancements, role-based access controls, ticket management, leads database integration, productivity tracking, admin capabilities, and bilingual support.
+This plan completes the implementation of 8 remaining tasks from the comprehensive system enhancement plan, covering role-based access, credential display, team management, leads integration, settings persistence, productivity metrics, and admin capabilities.
 
 ---
 
-## Part 1: Enhanced Live Transcription AI (Multi-Language Support)
+## Task 1: Update CoachingHub Role-Based Tabs
 
 ### Current State
-- `transcribe-call` edge function uses Gemini with basic transcription
-- No language-specific handling for Egyptian Arabic, Saudi Arabic, or English
+- Tab labels are: "My Coaching Tickets" / "Small Team Coaching"
+- Logic exists but labels don't match requirements
 
-### Implementation
+### Changes Required
 
-**Task 1.1: Update `transcribe-call` Edge Function**
-- Modify system prompt to explicitly handle:
-  - Egyptian Arabic (عامية مصرية)
-  - Saudi Arabic (لهجة سعودية)
-  - English (Standard/Business)
-- Add auto-language detection in the prompt
-- Return detected language alongside transcription
+**File: `src/pages/CoachingHub.tsx`**
 
-**Task 1.2: Update `generate-call-remark` Edge Function**
-- Enhance AI prompt to:
-  - Understand phrases in all three dialects
-  - Generate structured 5-line summary covering:
-    1. Call concern/issue
-    2. Options provided by agent
-    3. Resolution offered
-    4. Customer response
-    5. Next steps/follow-up
-- Output format: `CONCERN | OPTIONS | RESOLUTION | OUTCOME | FOLLOW-UP`
+Update the `getTabConfig` function to use clearer labels:
+
+```text
+Agents/Trainees:
+- Tab: "My Coaching Hub" → Shows coaching assigned TO them (agent_id = user.id)
+
+Senior Agents/Coaches:
+- Tab 1: "My Coaching Hub" → Shows coaching assigned TO them
+- Tab 2: "Team Coaching Hub" → Shows coaching they CREATED for their small team (created_by = user.id)
+```
+
+Changes at lines 222-243:
+- Change `'My Coaching Tickets'` to `'My Coaching Hub'`
+- Change `'Small Team Coaching'` to `'Team Coaching Hub'`
+- Update descriptions to clarify the purpose
 
 ---
 
-## Part 2: Enhanced AI Auditor (Monitor Page)
+## Task 2: Update CreateCredentialsDialog to Show Temporary Password
 
 ### Current State
-- `analyze-call-quality` has comprehensive quality guidelines
-- Screenshot audit via `audit-remark-screenshot` exists
-- Quality scorecard is manual
+- Shows masked email on success
+- Does not display the temporary password
+- Edge function returns password but frontend doesn't display it
 
-### Implementation
+### Changes Required
 
-**Task 2.1: Update Audio Analysis in `analyze-call-quality`**
-- Add multi-language support (Egyptian Arabic, Saudi Arabic, English)
-- Enhance NLP signals detection for Arabic phrases
-- Generate automatic quality score based on 51Talk guidelines
+**File: `supabase/functions/create-user-credentials/index.ts`**
+- Already returns `temporaryPassword` - just need to include it in response (line 296-305)
+- Add `temporaryPassword` to the success response JSON
 
-**Task 2.2: Update `audit-remark-screenshot` Edge Function**
-- Add multi-language OCR support for Arabic text
-- Generate compliance analysis against quality guidelines
+**File: `src/components/role-overview/CreateCredentialsDialog.tsx`**
 
-**Task 2.3: Auto-Score Quality Scorecard**
-- When AI analysis completes, automatically:
-  - Populate scorecard items based on analysis
-  - Calculate weighted score
-  - Store in `call_audits.ai_analysis` and `call_audits.overall_score`
-- Add "AI Audit Score" display that syncs to scorecard in real-time
-
-**Task 2.4: Generate Call Analysis Report**
-- New edge function: `generate-audit-report`
-- Output structured report including:
-  - CARE sequence compliance
-  - Soft skills evaluation
-  - Process compliance check
-  - SLA flags
-  - Coaching recommendations
-- Save to `ai_generated_reports` table
+Update the success state interface and display at lines 55-56 and 274-303:
+1. Add `temporaryPassword` to the success state interface
+2. Display temporary password in a copyable field
+3. Add "Copy Password" button with clipboard functionality
+4. Add "Copy All Instructions" button for sharing
+5. Show login instructions:
+   - Login URL: assisthubvo.lovable.app/auth
+   - Use CRM Name and temporary password
+   - Create new permanent password on first login
 
 ---
 
-## Part 3: Conformance Tab - Productivity Tracking
+## Task 3: Add Team Profile Tab to RoleOverview
 
 ### Current State
-- ConformanceDashboard shows task completion rate
-- No tracking of on-time vs. rescheduled tasks
+- `TeamProfileManager` component exists and is complete
+- Not integrated into RoleOverview tabs
 
-### Implementation
+### Changes Required
 
-**Task 3.1: Update `fetchTaskConformance` in ConformanceDashboard**
-Add metrics:
-- `tasks_on_time`: Completed within scheduled time
-- `tasks_rescheduled`: Rolled over to next day (`rolled_from_date IS NOT NULL`)
-- `productivity_score`: `(tasks_on_time / tasks_total) * 100`
+**File: `src/pages/RoleOverview.tsx`**
 
-**Task 3.2: Add Productivity Metrics Section**
-- On-time completion rate chart
-- Rescheduled tasks count
-- Average delay for late tasks
+1. Add import for TeamProfileManager (already exists at component level)
+2. Add new tab trigger at line 271-283:
+```typescript
+{(role === 'admin' || role === 'team_leader') && (
+  <TabsTrigger value="team-profile">
+    <Users className="mr-2 h-4 w-4" />
+    Team Profile
+  </TabsTrigger>
+)}
+```
+
+3. Add TabsContent for team-profile after line 452:
+```typescript
+{(role === 'admin' || role === 'team_leader') && (
+  <TabsContent value="team-profile">
+    <TeamProfileManager />
+  </TabsContent>
+)}
+```
+
+4. Add import at top: `import { TeamProfileManager } from '@/components/role-overview/TeamProfileManager';`
 
 ---
 
-## Part 4: Coaching Hub - Role-Based Tab Access
+## Task 4: Update SharePointDatabase with Leads Category
 
 ### Current State
-- Tab config shows `small-team` for seniors/coaches
-- Agents see `my-tickets` only
+- Shows Call Records, Knowledge Base, Quality Guidelines, Performance Reports
+- Missing Leads Database category
+- LeadsImporter component exists
 
-### Implementation
+### Changes Required
 
-**Task 4.1: Update CoachingHub Tab Configuration**
-Change from:
-```javascript
-if (isSeniorOrCoach) {
-  return [
-    { value: 'my-tickets', ... },
-    { value: 'small-team', ... },  // REMOVE for agents
-  ];
+**File: `src/pages/SharePointDatabase.tsx`**
+
+1. Add import for LeadsImporter
+2. Add new category section for "Leads Database" after line 134:
+```typescript
+<div className="flex items-center justify-between p-3 border rounded-lg">
+  <div className="flex items-center gap-3">
+    <Users className="h-5 w-5 text-cyan-500" />
+    <span>Leads Database</span>
+  </div>
+  {isAdmin ? (
+    <LeadsImporter />
+  ) : (
+    <Button size="sm" variant="outline" disabled>
+      <Lock className="mr-1 h-3 w-3" />
+      Admin Only
+    </Button>
+  )}
+</div>
+```
+
+3. Add Users icon to imports
+4. Update the page to show Admin-only access message for non-admins (since SharePoint is now admin-only per AppSidebar)
+
+---
+
+## Task 5: Update SystemSettings for Persistence
+
+### Current State
+- Switches exist but don't save changes
+- user_settings table exists in database
+
+### Changes Required
+
+**File: `src/pages/SystemSettings.tsx`**
+
+1. Add state for settings:
+```typescript
+const [settings, setSettings] = useState({
+  email_notifications: true,
+  push_notifications: true,
+  sound_alerts: false,
+  two_factor_enabled: false,
+  session_timeout_enabled: true,
+  dark_mode: false,
+  compact_view: false,
+});
+```
+
+2. Add useEffect to fetch settings on mount:
+```typescript
+useEffect(() => {
+  fetchUserSettings();
+}, []);
+
+const fetchUserSettings = async () => {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  
+  const { data } = await supabase
+    .from('user_settings')
+    .select('*')
+    .eq('user_id', user.id)
+    .single();
+  
+  if (data) {
+    setSettings(data);
+  }
+};
+```
+
+3. Add function to save settings:
+```typescript
+const handleSettingChange = async (key: string, value: boolean) => {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+  
+  const newSettings = { ...settings, [key]: value };
+  setSettings(newSettings);
+  
+  await supabase
+    .from('user_settings')
+    .upsert({ user_id: user.id, ...newSettings });
+  
+  toast.success('Setting updated');
+};
+```
+
+4. Update all Switch components to be controlled and call handleSettingChange
+
+---
+
+## Task 6: Add Conformance Productivity Metrics
+
+### Current State
+- Shows basic task completion rate
+- No distinction between on-time and rescheduled tasks
+
+### Changes Required
+
+**File: `src/components/dashboard/ConformanceDashboard.tsx`**
+
+1. Update ConformanceSummary interface (line 28-32):
+```typescript
+interface ConformanceSummary {
+  tasksCompleted: number;
+  tasksTotal: number;
+  conformanceRate: number;
+  tasksOnTime: number;
+  tasksRescheduled: number;
+  productivityScore: number;
 }
 ```
-To:
-- **Agents/Trainees**: Only "My Coaching Hub" (coaching assigned TO them)
-- **Senior Agents/Coaches**: 
-  - "My Coaching Hub" (coaching assigned to them)
-  - "Team Coaching Hub" (coaching they submitted to their small team)
 
-**Task 4.2: Adjust Query Logic**
-- "My Coaching Hub": `agent_id = user.id` (I am being coached)
-- "Team Coaching Hub": `created_by = user.id` (I created coaching for others)
+2. Update fetchTaskConformance function (lines 120-142):
+```typescript
+const fetchTaskConformance = async () => {
+  const today = new Date().toISOString().split('T')[0];
+  
+  const { data: tasks } = await supabase
+    .from('game_plan_tasks')
+    .select('id, status, completed_at, scheduled_time, rolled_from_date, is_overdue')
+    .gte('created_at', `${today}T00:00:00`)
+    .lte('created_at', `${today}T23:59:59`);
 
----
+  if (tasks) {
+    const completed = tasks.filter(t => t.status === 'completed').length;
+    const total = tasks.length;
+    const onTime = tasks.filter(t => t.status === 'completed' && !t.is_overdue).length;
+    const rescheduled = tasks.filter(t => t.rolled_from_date !== null).length;
+    const productivityScore = completed > 0 ? Math.round((onTime / completed) * 100) : 0;
+    
+    setConformance({
+      tasksCompleted: completed,
+      tasksTotal: total,
+      conformanceRate: total > 0 ? Math.round((completed / total) * 100) : 0,
+      tasksOnTime: onTime,
+      tasksRescheduled: rescheduled,
+      productivityScore
+    });
+  }
+};
+```
 
-## Part 5: Tickets - View & Action Functionality
-
-### Current State
-- View button exists but does nothing
-- No ticket detail dialog
-
-### Implementation
-
-**Task 5.1: Create `TicketDetailDialog` Component**
-Features:
-- Display full ticket details (subject, description, type, priority, status, timestamps)
-- Remarks section - each viewer can add remarks with timestamp
-- Screenshot viewer (if attached)
-- Activity log showing all status changes
-
-**Task 5.2: Add Action Buttons**
-At bottom of dialog, 3 buttons:
-1. **Change Status**: Dropdown to select `open → in_progress → resolved → closed`
-2. **Assign**: Opens user selector to reassign ticket
-3. **Submit**: Saves changes and closes dialog
-
-**Task 5.3: Add `ticket_remarks` Table**
-```sql
-CREATE TABLE ticket_remarks (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  ticket_id uuid REFERENCES tickets(id),
-  user_id uuid REFERENCES auth.users(id),
-  remark_text text NOT NULL,
-  created_at timestamptz DEFAULT now()
-);
+3. Add new Productivity Metrics section after line 207:
+```typescript
+{/* Productivity Metrics */}
+<Card>
+  <CardHeader className="pb-2">
+    <CardTitle className="text-sm font-medium flex items-center gap-2">
+      <Target className="h-4 w-4" />
+      Productivity Score
+    </CardTitle>
+    <CardDescription>On-time task completion</CardDescription>
+  </CardHeader>
+  <CardContent>
+    <div className="text-3xl font-bold">{conformance.productivityScore}%</div>
+    <div className="flex justify-between text-xs text-muted-foreground mt-2">
+      <span>On-time: {conformance.tasksOnTime}</span>
+      <span>Rescheduled: {conformance.tasksRescheduled}</span>
+    </div>
+  </CardContent>
+</Card>
 ```
 
 ---
 
-## Part 6: Generate Credentials - Show Password & Instructions
-
-### Current State
-- Shows success message with masked email
-- Does not show temporary password
-
-### Implementation
-
-**Task 6.1: Update CreateCredentialsDialog Success State**
-After credential creation:
-- Display temporary password in a copyable field
-- Show instructions:
-  1. "Login with CRM Name and this temporary password"
-  2. "You will receive an OTP to your email"
-  3. "After verification, you must set a new password"
-- Add "Copy Password" button
-- Add "Copy All Instructions" button for sharing
-
-**Task 6.2: Update Edge Function Response**
-Modify `create-user-credentials` to return:
-```json
-{
-  "success": true,
-  "maskedEmail": "a***@gmail.com",
-  "temporaryPassword": "TempPass123!",
-  "crmName": "john.doe"
-}
-```
-
----
-
-## Part 7: Admin Delete Capabilities
+## Task 7: Add Admin Delete Capabilities
 
 ### Current State
 - No delete functionality for tickets, users, or audios
+- Admin audit log table exists
 
-### Implementation
+### Changes Required
 
-**Task 7.1: Add Delete Actions to Admin Dashboard**
-- Delete ticket: Soft delete with `status = 'deleted'`
-- Delete user: Archive profile with `is_active = false`
-- Delete audio/audit: Remove from storage + database
+**File: `src/pages/Tickets.tsx`**
 
-**Task 7.2: Add Admin Delete Buttons**
-In relevant pages (Tickets, RoleOverview, AuditHistory):
-- Show delete button only for `role === 'admin'`
-- Require confirmation dialog
-- Log deletion in audit trail
-
-**Task 7.3: Create `admin_audit_log` Table**
-Track all admin delete actions for compliance.
-
----
-
-## Part 8: Team Profile Management
-
-### Current State
-- Teams exist but no UI to manage team members
-
-### Implementation
-
-**Task 8.1: Add "Team Profile" Tab to RoleOverview**
-New tab for Admin/TL:
-- View team members list
-- Add member to team (search by CRM name)
-- Remove member from team
-- Set team leader
-- View team statistics
-
-**Task 8.2: Create Team Management UI**
-- Team selector dropdown
-- Member list with drag-drop reordering
-- Bulk operations (move multiple members)
-
----
-
-## Part 9: Leads Database Integration
-
-### Analyzed Excel Structure (leads_database-2.xlsx)
-Based on similar files, expected columns:
-- Student ID
-- Student Name
-- CM Name (CRM Name)
-- Team
-- Class Consumption (this month)
-- Pool Category (0-8+)
-- Follow-up Status
-- Last Contact Date
-
-### Implementation
-
-**Task 9.1: Create `leads_database` Table**
-```sql
-CREATE TABLE leads_database (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  student_id text UNIQUE NOT NULL,
-  student_name text,
-  cm_name text, -- Links to profiles.crm_name
-  team_name text,
-  class_consumption_pct numeric,
-  pool_category text,
-  follow_up_status text,
-  last_contact_date date,
-  import_date date DEFAULT CURRENT_DATE,
-  created_at timestamptz DEFAULT now()
-);
-```
-
-**Task 9.2: Add Leads Import to SharePoint Database**
-- New category: "Leads Database"
-- Import UI similar to MetricsExcelImporter
-- Daily upload capability (Excel/CSV)
-- Match `cm_name` to `profiles.crm_name`
-
-**Task 9.3: Integrate with Customer Profiles**
-- When viewing customer profile, fetch matching lead by `student_id`
-- Display class consumption percentage
-- Show pool category
-- Display in CustomerProfileCard
-
-**Task 9.4: Integrate with Planner**
-AI planner enhancements:
-- When generating tasks, analyze leads database for user's CRM
-- Prioritize customers by pool category
-- Include class consumption in task description
-- Match follow-up schedules with leads data
-
-**Task 9.5: Team Leader Task Queue View**
-New component in Planner:
-- Show all team members' task queues
-- Breakdown by pool category
-- Filter by agent/senior/coach
-- View which customers are assigned to which agent
-
----
-
-## Part 10: SharePoint Database - Admin Only Access
-
-### Current State
-- Accessible to: Admin, Trainer, Quality, Reporting, RTA
-
-### Implementation
-
-**Task 10.1: Update `AppSidebar.tsx`**
-Change:
-```javascript
-'sharepoint-database': ['admin', 'trainer', 'quality', 'reporting_team', 'realtime_analyst'],
-```
-To:
-```javascript
-'sharepoint-database': ['admin'],
-```
-
-**Task 10.2: Update SharePointDatabase.tsx**
-- Remove role-based partial access
-- All functionality available only to Admin
-
----
-
-## Part 11: Settings Tab - Active Functionality
-
-### Current State
-- Settings has switches but they don't persist changes
-
-### Implementation
-
-**Task 11.1: Create `user_settings` Table**
-```sql
-CREATE TABLE user_settings (
-  user_id uuid PRIMARY KEY REFERENCES auth.users(id),
-  email_notifications boolean DEFAULT true,
-  push_notifications boolean DEFAULT true,
-  sound_alerts boolean DEFAULT false,
-  two_factor_enabled boolean DEFAULT false,
-  session_timeout_enabled boolean DEFAULT true,
-  dark_mode boolean DEFAULT false,
-  compact_view boolean DEFAULT false,
-  language text DEFAULT 'en',
-  timezone text DEFAULT 'UTC+8',
-  updated_at timestamptz DEFAULT now()
-);
-```
-
-**Task 11.2: Update SystemSettings.tsx**
-- Fetch user settings on load
-- Save changes to database
-- Apply settings in real-time
-
----
-
-## Part 12: Background Operations Persistence
-
-### Current State
-- Operations stop when navigating away
-
-### Implementation
-
-**Task 12.1: Create Operation State Management**
-- Add `useBackgroundOperations` hook
-- Store active operations in context/state
-- Operations tracked:
-  - Audio recording
-  - AI analysis
-  - File uploads
-  - Report generation
-
-**Task 12.2: Implement Operation Registry**
+1. Add delete button for admin users in renderTicketList (after line 209):
 ```typescript
-interface BackgroundOperation {
-  id: string;
-  type: 'recording' | 'analysis' | 'upload' | 'generation';
-  status: 'running' | 'completed' | 'failed';
-  progress: number;
-  data: any;
-}
+{role === 'admin' && (
+  <AlertDialog>
+    <AlertDialogTrigger asChild>
+      <Button variant="ghost" size="sm">
+        <Trash2 className="h-4 w-4 text-destructive" />
+      </Button>
+    </AlertDialogTrigger>
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>Delete Ticket</AlertDialogTitle>
+        <AlertDialogDescription>
+          This action cannot be undone. Are you sure you want to delete this ticket?
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction onClick={() => handleDeleteTicket(ticket.id)}>
+          Delete
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
+)}
 ```
 
-**Task 12.3: Add Global Operation Indicator**
-- Show in header/sidebar when operations are running
-- Click to view operation status
-- Allow cancellation where appropriate
+2. Add handleDeleteTicket function:
+```typescript
+const handleDeleteTicket = async (ticketId: string) => {
+  try {
+    // Soft delete by setting deleted_at
+    const { error } = await supabase
+      .from('tickets')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', ticketId);
+    
+    if (error) throw error;
+    toast.success('Ticket deleted');
+    fetchTickets();
+  } catch (error) {
+    toast.error('Failed to delete ticket');
+  }
+};
+```
+
+**File: `src/pages/RoleOverview.tsx`**
+
+Add similar delete functionality for users (archive by setting is_active = false)
+
+**File: `src/pages/AuditHistory.tsx`**
+
+Add delete functionality for audios/audits (admin only)
 
 ---
 
-## Part 13: Bilingual Support (English & Chinese)
+## Task 8: Deploy Updated Edge Functions
 
 ### Current State
-- LanguageToggle component exists but limited implementation
-- AI responds in English only
+- Edge functions have been updated with multi-language support
+- Need to ensure deployment
 
-### Implementation
+### Changes Required
 
-**Task 13.1: Create Translation System**
-- Add `translations/en.json` and `translations/zh.json`
-- Create `useTranslation` hook
-- Key UI elements translated:
-  - Navigation labels
-  - Button text
-  - Form labels
-  - Status messages
+The following edge functions need deployment verification:
+1. `transcribe-call` - Multi-language transcription
+2. `generate-call-remark` - 5-line summary format
+3. `analyze-call-quality` - Arabic support
+4. `audit-remark-screenshot` - Arabic OCR
+5. `create-user-credentials` - Return temporary password
+6. `ai-generate-plan` - Natural language plan parsing
 
-**Task 13.2: Update AI Prompts**
-- AI agents analyze in: Egyptian Arabic, Saudi Arabic, English
-- AI responds in: User's selected UI language (English/Chinese)
-- Transcription preserves original language
+Edge functions are auto-deployed, but need to verify config.toml includes all functions.
 
 ---
 
-## Part 14: My Game Plan Tab Enhancement
+## Implementation Order
 
-### Current State
-- Shows tasks for current user
-
-### Implementation
-
-**Task 14.1: Enhance Task Display**
-- Show pool category breakdown
-- Display customer class consumption %
-- Highlight which customers to call during each interval
-- Integrate follow-up data from customer profiles
-
-**Task 14.2: Add Customer Recommendations**
-Based on leads database:
-- Sort tasks by priority (low consumption = high priority)
-- Show pool distribution visualization
-- Link directly to customer profile
+1. **CreateCredentialsDialog** - Show temporary password (high priority for admin workflow)
+2. **CoachingHub tabs** - Label updates (quick fix)
+3. **RoleOverview Team Profile** - Add tab integration
+4. **SystemSettings persistence** - Enable settings to save
+5. **SharePointDatabase Leads** - Add leads category
+6. **ConformanceDashboard** - Add productivity metrics
+7. **Admin delete capabilities** - Add delete buttons
+8. **Edge function verification** - Ensure deployment
 
 ---
 
-## Database Schema Summary
+## Files Summary
 
-### New Tables
-1. `ticket_remarks` - Store remarks on tickets
-2. `leads_database` - Daily imported leads data
-3. `user_settings` - User preferences
-4. `admin_audit_log` - Admin action tracking
+### Files to Modify
+1. `src/pages/CoachingHub.tsx` - Update tab labels
+2. `src/components/role-overview/CreateCredentialsDialog.tsx` - Show temp password
+3. `supabase/functions/create-user-credentials/index.ts` - Include password in response
+4. `src/pages/RoleOverview.tsx` - Add Team Profile tab
+5. `src/pages/SharePointDatabase.tsx` - Add Leads category
+6. `src/pages/SystemSettings.tsx` - Add persistence
+7. `src/components/dashboard/ConformanceDashboard.tsx` - Add productivity metrics
+8. `src/pages/Tickets.tsx` - Add admin delete
+9. `src/pages/AuditHistory.tsx` - Add admin delete
 
-### Modified Tables
-1. `tickets` - Add `deleted_at` for soft delete
-2. `profiles` - Add `is_active` column
-3. `customers` - Add `class_consumption_pct`, `pool_category` from leads
+### Components Already Created (Ready to Use)
+- `TeamProfileManager.tsx` - Complete
+- `LeadsImporter.tsx` - Complete
+- `TicketDetailDialog.tsx` - Complete and integrated
 
----
-
-## Files to Create/Modify
-
-### New Files
-1. `src/components/tickets/TicketDetailDialog.tsx`
-2. `src/components/tickets/TicketRemarks.tsx`
-3. `src/components/role-overview/TeamProfileManager.tsx`
-4. `src/components/sharepoint/LeadsImporter.tsx`
-5. `src/hooks/useBackgroundOperations.ts`
-6. `src/hooks/useTranslation.ts`
-7. `src/translations/en.json`
-8. `src/translations/zh.json`
-9. `supabase/functions/generate-audit-report/index.ts`
-
-### Modified Files
-1. `supabase/functions/transcribe-call/index.ts` - Multi-language
-2. `supabase/functions/generate-call-remark/index.ts` - 5-line format
-3. `supabase/functions/analyze-call-quality/index.ts` - Arabic support
-4. `supabase/functions/audit-remark-screenshot/index.ts` - Arabic OCR
-5. `supabase/functions/create-user-credentials/index.ts` - Return password
-6. `src/components/dashboard/ConformanceDashboard.tsx` - Productivity
-7. `src/pages/CoachingHub.tsx` - Role-based tabs
-8. `src/pages/Tickets.tsx` - View dialog
-9. `src/components/role-overview/CreateCredentialsDialog.tsx` - Show password
-10. `src/pages/RoleOverview.tsx` - Team profile tab
-11. `src/pages/SharePointDatabase.tsx` - Leads category + Admin only
-12. `src/components/layout/AppSidebar.tsx` - Admin-only SharePoint
-13. `src/pages/SystemSettings.tsx` - Persistent settings
-14. `src/pages/Planner.tsx` - Leads integration
-15. `src/pages/CustomerProfile.tsx` - Class consumption display
-
----
-
-## Implementation Priority Order
-
-### Phase 1 - Critical Features (Day 1-2)
-1. Multi-language transcription
-2. Enhanced AI remark (5-line summary)
-3. Tickets View & Actions
-4. SharePoint Admin-only access
-5. Generate credentials - show password
-
-### Phase 2 - Core Features (Day 3-4)
-1. Leads database import & integration
-2. Coaching Hub role-based tabs
-3. Conformance productivity tracking
-4. Admin delete capabilities
-
-### Phase 3 - Enhancement Features (Day 5-6)
-1. Team profile management
-2. Settings persistence
-3. Background operations
-4. AI audit report generation
-
-### Phase 4 - Polish (Day 7)
-1. Bilingual support (EN/ZH)
-2. Customer profile leads integration
-3. Planner leads integration
-4. Testing & validation
