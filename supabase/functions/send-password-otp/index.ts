@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "https://esm.sh/resend@4.0.0";
-import { hash, genSalt } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
+import { hashSync, genSaltSync } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -117,9 +117,9 @@ serve(async (req) => {
     const otp = generateOTP();
     console.log(`Generated OTP for user ${user.id}: ${otp.substring(0, 2)}****`);
 
-    // Hash OTP using bcrypt
-    const salt = await genSalt(10);
-    const otpHash = await hash(otp, salt);
+    // Hash OTP using bcrypt (sync version for Deno Deploy compatibility)
+    const salt = genSaltSync(10);
+    const otpHash = hashSync(otp, salt);
 
     // Store hashed OTP
     const { error: insertError } = await adminClient

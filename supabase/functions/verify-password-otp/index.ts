@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import * as bcrypt from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
+import { compareSync } from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -98,8 +98,8 @@ serve(async (req) => {
       );
     }
 
-    // Verify OTP using bcrypt
-    const isValid = await bcrypt.compare(otp, otpRecord.otp_hash);
+    // Verify OTP using bcrypt (sync version for Deno Deploy compatibility)
+    const isValid = compareSync(otp, otpRecord.otp_hash);
 
     if (!isValid) {
       // Increment attempt counter
