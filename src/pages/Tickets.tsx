@@ -15,6 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { AssignTicketDialog } from '@/components/tickets/AssignTicketDialog';
+import { TicketDetailDialog } from '@/components/tickets/TicketDetailDialog';
 
 interface TicketData {
   id: string;
