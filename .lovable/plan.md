@@ -1,222 +1,299 @@
 
-# Excel Data Integration & AI-Powered Report Generation Plan
+# Homepage & Planner Enhancement Plan
 
 ## Overview
-This plan integrates three Excel report types (Class Consumption, SOPs, Referrals) into the AssistHub backend and enhances the AI-powered PowerPoint generation to create ready-to-present analysis using Lean Six Sigma methodologies.
-
-## Analyzed Excel Structure
-
-### 1. CLASS_CONSUMPTION-2.xlsx
-| Column | Description | Database Mapping |
-|--------|-------------|------------------|
-| Team | Team name (e.g., ME-EGLP08) | `dpr_reports.team_name` |
-| CM | CRM name for agent matching | Match to `profiles.crm_name` |
-| Total Leads | Number of leads assigned | `dpr_reports.total_leads` |
-| >=12 % | Class consumption rate | `dpr_reports.class_12_plus_pct` |
-
-### 2. SOPs-2.xlsx
-| Column | Description | Database Mapping |
-|--------|-------------|------------------|
-| Group | Team name | `dpr_reports.team_name` |
-| Agent Name | CRM name | Match to `profiles.crm_name` |
-| First call Total/On-Time % | First call SOP metrics | `dpr_reports.sop_first_call_*` |
-| Service warning - absence | Absence SOP metrics | `dpr_reports.sop_absence_*` |
-| Service warning - class interruption | CI SOP metrics | `dpr_reports.sop_class_interruption_*` |
-| Total SOPs / Average On-Time % | Aggregated SOP score | `dpr_reports.sop_total_score` |
-
-### 3. referrals-2.xlsx
-| Column | Description | Database Mapping |
-|--------|-------------|------------------|
-| Team | Team name | `dpr_reports.team_name` |
-| CM Name | CRM name | Match to `profiles.crm_name` |
-| Leads Target / Paid target | Referral targets | `dpr_reports.referral_*_target` |
-| Leads Ach. / Paid Ach. | Achieved referrals | `dpr_reports.referral_*_achieved` |
+This plan implements five major enhancements: (1) Last Customer Interactions showing up to 5 recent profile interactions, (2) Active Task integration with Daily Game Plan, (3) AI-powered Planner with time scheduling and target user selection, (4) Thread-based Important News with auto-generated system updates, and (5) Task time tracking with productivity measurement in Conformance.
 
 ---
 
-## Implementation Tasks
+## Part 1: Last Customer Interaction Enhancement
 
-### Phase 1: Create Metrics Import Component
+### Current State
+- Shows only the last call from `calls` table
+- Single interaction displayed
+- No clickable navigation to customer profile
 
-**Task 1.1: Build MetricsExcelImporter Component**
-- Create `src/components/dashboard/MetricsExcelImporter.tsx`
-- Support drag-and-drop or file selection for `.xlsx` and `.csv` files
-- Parse Excel using the existing `papaparse` library (already installed)
-- Auto-detect report type based on column headers:
-  - If columns include "Total Leads" and ">=12 %" → Class Consumption
-  - If columns include "First call" and "Service warning" → SOPs
-  - If columns include "Leads Target" and "Paid Ach." → Referrals
+### New Implementation
 
-**Task 1.2: CRM Name Matching Logic**
-- Match uploaded CRM names (case-insensitive) against `profiles.crm_name`
-- Display match status: Matched (green), Unmatched (yellow), Error (red)
-- For unmatched names, show suggestions from existing profiles
-- Allow manual override for edge cases
+**Database Changes:**
+Create a new `customer_interactions` table to track all types of interactions:
+- `id` (uuid, primary key)
+- `user_id` (uuid, references auth.users)
+- `customer_id` (uuid, references customers)
+- `interaction_type` ('call' | 'remark' | 'follow_up')
+- `source_id` (uuid, references the source record)
+- `customer_name` (text, cached for display)
+- `student_id` (text, cached for display)
+- `created_at` (timestamp)
 
-**Task 1.3: Data Validation & Preview**
-- Show preview table before import
-- Validate numeric ranges (percentages 0-100, counts non-negative)
-- Flag anomalies (e.g., achieved > target)
-- Calculate SOP Total Score using existing formula
+RLS Policies: Users can view their own interactions, management can view team interactions.
 
-### Phase 2: Database Updates
+**Component Changes:**
+1. Rename `LastInteractionCard.tsx` to `RecentInteractionsCard.tsx`
+2. Update to display a list of up to 5 interactions
+3. Each item shows: Customer Name, Student ID, Interaction Type badge, Timestamp
+4. Clicking any item navigates to `/customer/{customer_id}`
+5. Use ScrollArea for overflow handling
 
-**Task 2.1: Extend DPR Reports Table**
-Add missing columns if needed (verify against existing schema):
-- All SOP breakdown fields (first call, absence, class interruption)
-- Full referral tracking (leads + paid, target + achieved)
-- Import timestamp and source tracking
+**Dashboard.tsx Updates:**
+- Fetch from `customer_interactions` table ordered by `created_at DESC LIMIT 5`
+- Replace single `lastCall` state with `recentInteractions` array
 
-**Task 2.2: Create Import History Table**
-```text
-metrics_import_history
-- id: uuid
-- import_type: 'class_consumption' | 'sop' | 'referrals'
-- import_date: date
-- imported_by: uuid (references profiles)
-- record_count: integer
-- file_name: text
-- created_at: timestamp
-```
-
-**Task 2.3: Update RLS Policies**
-- RTA and Admin can import metrics
-- Team Leaders see their team's data
-- Agents see their own data only
-- Management sees all data
-
-### Phase 3: Dashboard Integration
-
-**Task 3.1: Add Import Button to Metrics Dashboard**
-- Add "Import Data" button next to Export Reports panel
-- Only visible to Admin, RTA, and Reporting Team roles
-- Opens MetricsExcelImporter modal
-
-**Task 3.2: Update DPRReportTable**
-- Fetch from `dpr_reports` table (already configured)
-- Display imported data with proper CRM name matching
-- Add "Last Import" indicator showing data freshness
-
-**Task 3.3: Role-Based Data Filtering**
-- Agent: Own row only (match by `profiles.crm_name`)
-- Senior/Coach: Small team members
-- Team Leader: Entire team
-- TL+/Quality/Trainer: All accessible via hierarchy
-
-### Phase 4: AI PowerPoint Enhancement
-
-**Task 4.1: Update ExportReportsPanel**
-Change "Generate Review" button behavior:
-- Call `generate-powerpoint-review` edge function with actual metrics
-- Pass selected analysis type (SWOT/TOWS/PDCA/DMAIC/Root Cause)
-- Include date range filter for historical trends
-
-**Task 4.2: Enhance Edge Function**
-Update `supabase/functions/generate-powerpoint-review/index.ts`:
-- Fetch imported DPR data for the selected period
-- Calculate performance deltas vs previous period
-- Identify top/bottom performers with specific metrics
-- Generate methodology-specific analysis:
-  - **SWOT**: Strengths (high performers), Weaknesses (gaps), Opportunities (improvement areas), Threats (declining trends)
-  - **TOWS**: Cross-reference SWOT for strategic actions
-  - **PDCA**: Plan targets, Do actions, Check metrics, Act standardization
-  - **DMAIC**: Define problem, Measure baseline, Analyze root cause, Improve solutions, Control monitoring
-  - **Root Cause**: 5 Whys on top 3 gaps, Fishbone categorization
-
-**Task 4.3: Presentation Output Format**
-Structure AI output as slide deck:
-1. Title Slide: Period, Team, Analysis Type
-2. Executive Summary: Key metrics, overall health score
-3. Metrics Overview: Class consumption, Referrals, SOP, Quality
-4. Methodology Analysis: 3-4 slides based on selected type
-5. Top/Bottom Performers: Names, specific scores, trends
-6. Action Plan: Prioritized recommendations with owners
-7. Next Period Targets: Specific KPIs to achieve
-8. Closing: Timeline and follow-up schedule
+**Trigger Integration:**
+Create database triggers to auto-insert into `customer_interactions`:
+- When a call is started (`calls` INSERT with status='in_progress')
+- When a remark is added (`customer_remarks` INSERT)
 
 ---
 
-## Technical Details
+## Part 2: Active Task from Daily Game Plan
 
-### File Processing Flow
-```text
-User uploads Excel
-       ↓
-PapaParse extracts data
-       ↓
-Detect report type by columns
-       ↓
-Match CRM names to profiles
-       ↓
-Validate data & calculate scores
-       ↓
-Preview with match status
-       ↓
-User confirms import
-       ↓
-Upsert to dpr_reports
-       ↓
-Log to metrics_import_history
-```
+### Current State
+- Fetches from `agent_tasks` table
+- Shows any non-completed task
 
-### SOP Total Score Calculation (Already Implemented)
-```text
-SOP Total = (First Call Score × 50%) + (2-Warning SOP × 50%)
+### New Implementation
 
-Where:
-- 2-Warning SOP = (Absence Score + Class Interruption Score) / 2
-- If percentage < 85%: Score = percentage × 0.6
-- If percentage = 100%: Score = percentage × 1.1
-- Otherwise: Score = percentage
-```
+**Dashboard.tsx Updates:**
+- Change data source from `agent_tasks` to `game_plan_tasks`
+- Filter by today's date and `status != 'completed'`
+- Order by `scheduled_time` ASC, then `priority` ASC
+- Show the task that is currently due (nearest scheduled_time)
 
-### Quality Score Integration
-Quality score is calculated automatically as the average of:
-- All submitted coaching tickets for the agent
-- All audit history records (from `call_audits.overall_score`)
+**ActiveTaskCard.tsx Updates:**
+- Update interface to include `scheduled_time`, `task_type`, `estimated_duration_minutes`
+- Display scheduled time prominently
+- Show task type badge (follow_up, lead_work, ticket, manual)
+- Add progress indicator if multiple tasks exist
 
 ---
 
-## Role Permissions Matrix
+## Part 3: AI-Powered Planner Enhancement
 
-| Role | Import Data | View Own | View Team | View All | Export | Generate PPT |
-|------|-------------|----------|-----------|----------|--------|--------------|
-| Agent | No | Yes | No | No | No | No |
-| Senior/Coach | No | Yes | Small Team | No | No | No |
-| Team Leader | No | Yes | Yes | No | Yes | Yes |
-| Quality | No | Yes | No | Yes | Yes | Yes |
-| Trainer | No | Yes | Trainees | No | Yes | Yes |
-| RTA | Yes | Yes | No | Yes | Yes | No |
-| Reporting | Yes | Yes | No | Yes | Yes | No |
-| Admin | Yes | Yes | Yes | Yes | Yes | Yes |
+### Current State
+- Manual form-based plan generation
+- No AI chat interface
+- No time scheduling for tasks
+- No target user selection for managers
+
+### New Implementation
+
+**Database Changes:**
+Add columns to `game_plan_tasks`:
+- `estimated_duration_minutes` (integer, default 30)
+- `actual_start_time` (timestamp)
+- `actual_end_time` (timestamp)
+- `is_overdue` (boolean, computed)
+- `rolled_from_date` (date, if task was carried over)
+- `original_plan_id` (uuid, tracks original plan for rolled tasks)
+
+Add columns to `daily_game_plans`:
+- `target_user_crm_name` (text, for display)
+- `ai_generated` (boolean, default false)
+- `ai_prompt_used` (text, store the natural language input)
+
+**New Components:**
+
+1. **`AIPlannerChat.tsx`** - AI chat interface for plan generation
+   - Text input field with voice recording option
+   - Example prompts shown as quick buttons
+   - Displays AI-parsed tasks for confirmation before saving
+   - Uses Lovable AI (gemini-2.5-flash) for natural language parsing
+   
+2. **`TargetUserSelector.tsx`** - CRM name selector for managers
+   - Only visible to managerial roles
+   - Fetches team members from `profiles` via hierarchy
+   - Searchable dropdown by CRM name
+   - Shows user's team assignment
+
+3. **`TaskTimeScheduler.tsx`** - Time picker for each task
+   - Inline time selection for scheduled_time
+   - Duration input (15/30/45/60 minutes presets + custom)
+   - Visual timeline preview of the day
+
+**Planner.tsx Updates:**
+- Add "Generate Plan" button that opens `AIPlannerChat`
+- For managers: Show `TargetUserSelector` in dialog
+- For agents: Auto-target self, show as "My Daily Workflow"
+- Update task display to show scheduled times and durations
+- Add visual timeline view of the day
+
+**Edge Function: `ai-generate-plan`**
+- Accepts natural language input
+- Uses Lovable AI to parse into structured tasks
+- Returns array of tasks with titles, descriptions, estimated times
+- Validates against pool categories and known task types
 
 ---
 
-## Files to Create/Modify
+## Part 4: Thread-Based Important News
 
-### New Files
-1. `src/components/dashboard/MetricsExcelImporter.tsx` - Import modal component
-2. `src/hooks/useMetricsImport.ts` - Import logic and CRM matching
-3. `supabase/functions/import-metrics-excel/index.ts` - Server-side validation (optional)
+### Current State
+- Simple announcements list from `announcements` table
+- Manual creation only (by trainers/admins)
+- No auto-generated system updates
 
-### Modified Files
-1. `src/pages/MetricsDashboard.tsx` - Add import button
-2. `src/components/dashboard/ExportReportsPanel.tsx` - Wire up AI generation
-3. `src/components/dashboard/DPRReportTable.tsx` - Show import timestamp
-4. `supabase/functions/generate-powerpoint-review/index.ts` - Enhanced AI analysis
+### New Implementation
 
-### Database Changes
-1. Create `metrics_import_history` table via migration
-2. Add `import_source` and `imported_at` columns to `dpr_reports`
+**Database Changes:**
+Add columns to `announcements`:
+- `thread_type` ('manual' | 'system_metrics' | 'system_knowledge' | 'system_plan')
+- `source_table` (text, e.g., 'metrics_import_history', 'knowledge_articles')
+- `source_id` (uuid, reference to source record)
+- `team_id` (uuid, for team-specific threads)
+- `business_unit_id` (uuid, for BU-specific threads)
+- `is_system_generated` (boolean, default false)
+
+RLS Policy Updates:
+- Team members see threads for their team or global threads
+- Team Leaders can create manual threads for their team
+- Admins can create global threads
+
+**Auto-Generation Triggers:**
+
+1. **Metrics Import Trigger** - When `metrics_import_history` INSERT:
+   - Create announcement: "Metrics Dashboard Updated - {file_name}"
+   - Category: 'info'
+   - Team scope: All
+
+2. **Knowledge Article Trigger** - When `knowledge_articles` INSERT with `is_published=true`:
+   - Create announcement: "New Knowledge Article: {title}"
+   - Category: 'new'
+   - Include article link in content
+
+3. **Game Plan Trigger** - When `daily_game_plans` INSERT:
+   - Create announcement: "Daily Plan Set for {target_user_name}"
+   - Category: 'info'
+   - Visible to target user and their supervisors
+
+**Component Updates:**
+
+1. **`AnnouncementsPanel.tsx`** Updates:
+   - Add category icons for new thread types
+   - Show source link for system-generated threads
+   - Add "Post Update" button for TL+ roles
+   - Filter by team if user is not management
+
+2. **`CreateThreadDialog.tsx`** - New component
+   - Text input for title and content
+   - Category selector (urgent, info, new)
+   - Team selector (for managers with multiple teams)
+   - Preview before posting
+
+**Dashboard.tsx Updates:**
+- Fetch announcements filtered by user's team_id or global
+- Include author name from profiles
+- Show thread type badge
+
+---
+
+## Part 5: Task Time Tracking & Conformance
+
+### Current State
+- Basic task completion tracking
+- Conformance shows completed/total count
+- No time-based tracking
+- No auto-rollover of incomplete tasks
+
+### New Implementation
+
+**Database Changes:**
+Create `task_productivity_metrics` table:
+- `id` (uuid, primary key)
+- `user_id` (uuid)
+- `metric_date` (date)
+- `tasks_planned` (integer)
+- `tasks_completed` (integer)
+- `tasks_on_time` (integer)
+- `tasks_overdue` (integer)
+- `tasks_rolled_over` (integer)
+- `total_estimated_minutes` (integer)
+- `total_actual_minutes` (integer)
+- `productivity_score` (numeric, calculated)
+- `created_at` (timestamp)
+
+**Edge Function: `process-daily-tasks`** (Scheduled via cron)
+- Runs at end of workday (e.g., 6 PM)
+- For each user with active game plan:
+  1. Mark incomplete tasks as 'rolled_over'
+  2. Calculate productivity metrics
+  3. Insert into `task_productivity_metrics`
+  4. Create next day's plan with rolled tasks
+
+**Task Status Updates:**
+When a task is marked complete in the UI:
+- Record `completed_at` timestamp
+- Calculate `actual_duration` = `completed_at - actual_start_time`
+- Mark `is_overdue` = `completed_at > scheduled_time + estimated_duration`
+
+**Conformance Dashboard Updates:**
+Add new section "Productivity Metrics":
+- On-time completion rate
+- Average task duration vs. estimated
+- Rolled-over tasks count
+- Weekly/Monthly productivity trend chart
+
+**Planner.tsx Updates:**
+Add task interaction tracking:
+- "Start Task" button sets `actual_start_time`
+- "Complete Task" calculates duration
+- Visual indicator for overdue tasks (red highlight)
+- Show estimated duration next to each task
+
+---
+
+## Technical Implementation Summary
+
+### Files to Create
+1. `src/components/home/RecentInteractionsCard.tsx`
+2. `src/components/planner/AIPlannerChat.tsx`
+3. `src/components/planner/TargetUserSelector.tsx`
+4. `src/components/planner/TaskTimeScheduler.tsx`
+5. `src/components/planner/DayTimelineView.tsx`
+6. `src/components/home/CreateThreadDialog.tsx`
+7. `supabase/functions/ai-generate-plan/index.ts`
+8. `supabase/functions/process-daily-tasks/index.ts`
+
+### Files to Modify
+1. `src/pages/Dashboard.tsx` - Integrate new interaction tracking and task source
+2. `src/components/home/ActiveTaskCard.tsx` - Add time display and task type
+3. `src/components/home/AnnouncementsPanel.tsx` - Add thread creation and filtering
+4. `src/pages/Planner.tsx` - Add AI chat, target user selector, time scheduling
+5. `src/components/dashboard/ConformanceDashboard.tsx` - Add productivity metrics
+
+### Database Migrations
+1. Create `customer_interactions` table with triggers
+2. Add time tracking columns to `game_plan_tasks`
+3. Add thread columns to `announcements`
+4. Create `task_productivity_metrics` table
+5. Create auto-generation triggers for announcements
+
+### Edge Functions
+1. `ai-generate-plan` - Parse natural language to structured tasks
+2. `process-daily-tasks` - End-of-day task rollover and metrics calculation
+
+---
+
+## Role-Based Access Summary
+
+| Feature | Agent | Senior/Coach | Team Leader | Admin |
+|---------|-------|--------------|-------------|-------|
+| View Interactions | Own | Own | Team | All |
+| View Active Task | Own | Own | Team | All |
+| Generate Plan (AI) | Self only | Self only | For team | Any user |
+| Target User Selector | Hidden | Hidden | Visible | Visible |
+| Post Manual Thread | No | No | Yes (team) | Yes (global) |
+| View Thread | Team | Team | Team | All |
+| View Productivity | Own | Small team | Team | All |
 
 ---
 
 ## Implementation Order
-1. Create MetricsExcelImporter component with file parsing
-2. Implement CRM name matching against profiles
-3. Add database migration for import tracking
-4. Integrate import button into Metrics Dashboard
-5. Update DPRReportTable to show imported data
-6. Enhance PowerPoint generation with real metrics
-7. Test end-to-end with uploaded Excel files
-
+1. Database migrations for all new tables and columns
+2. `customer_interactions` table + triggers
+3. Dashboard updates for interactions and active task
+4. Announcement enhancements + auto-triggers
+5. Planner AI chat interface
+6. Task time scheduling UI
+7. Productivity metrics and conformance updates
+8. Edge functions for AI parsing and daily processing
