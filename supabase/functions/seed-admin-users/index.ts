@@ -24,12 +24,38 @@ const ADMIN_USERS = [
   }
 ];
 
-// Generate a secure random password
+// Generate a secure random password that meets Supabase requirements
 function generateSecurePassword(length: number = 16): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
-  const array = new Uint8Array(length);
+  const lowercase = 'abcdefghijklmnopqrstuvwxyz';
+  const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const numbers = '0123456789';
+  const special = '!@#$%^&*()_+-=[]{}|<>?,.';
+  const allChars = lowercase + uppercase + numbers + special;
+  
+  // Ensure at least one of each required character type
+  const getRandomChar = (chars: string) => chars[Math.floor(Math.random() * chars.length)];
+  
+  const requiredChars = [
+    getRandomChar(lowercase),
+    getRandomChar(uppercase),
+    getRandomChar(numbers),
+    getRandomChar(special)
+  ];
+  
+  // Fill remaining length with random characters
+  const remainingLength = length - requiredChars.length;
+  const array = new Uint8Array(remainingLength);
   crypto.getRandomValues(array);
-  return Array.from(array, (byte) => chars[byte % chars.length]).join('');
+  const randomChars = Array.from(array, (byte) => allChars[byte % allChars.length]);
+  
+  // Combine and shuffle
+  const allPasswordChars = [...requiredChars, ...randomChars];
+  for (let i = allPasswordChars.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [allPasswordChars[i], allPasswordChars[j]] = [allPasswordChars[j], allPasswordChars[i]];
+  }
+  
+  return allPasswordChars.join('');
 }
 
 // Direct admin client creation
@@ -115,10 +141,17 @@ serve(async (req) => {
           const temporaryPassword = generateSecurePassword();
           
           // Update the user's password
-          await supabaseAdmin.auth.admin.updateUserById(existingUser.id, {
+          const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(existingUser.id, {
             password: temporaryPassword,
             user_metadata: { name: admin.employeeName, crm_name: admin.crmName }
           });
+          
+          if (updateError) {
+            console.error(`Password update error for ${admin.email}:`, updateError);
+            throw new Error(`Password update failed: ${updateError.message}`);
+          }
+          
+          console.log(`Password updated successfully for ${admin.email}`);
           
           // Update profile
           await supabaseAdmin
