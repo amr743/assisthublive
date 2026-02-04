@@ -221,23 +221,23 @@ export default function CoachingHub() {
   // Get tab configuration based on role
   const getTabConfig = () => {
     if (isAgentOrTrainee) {
-      return [{ value: 'my-tickets', label: 'My Coaching Tickets', tickets: myTickets, showMark: true }];
+      return [{ value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true }];
     }
     if (isSeniorOrCoach) {
       return [
-        { value: 'my-tickets', label: 'My Coaching Tickets', tickets: myTickets, showMark: true },
-        { value: 'small-team', label: 'Small Team Coaching', tickets: teamTickets, showMark: false },
+        { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
+        { value: 'small-team', label: 'Team Coaching Hub', tickets: teamTickets, showMark: false },
       ];
     }
     if (isTrainer) {
       return [
-        { value: 'my-tickets', label: 'My Coaching Tickets', tickets: myTickets, showMark: true },
-        { value: 'trainees', label: 'Trainee Coaching', tickets: teamTickets, showMark: false },
+        { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
+        { value: 'trainees', label: 'Trainee Coaching Hub', tickets: teamTickets, showMark: false },
       ];
     }
     // Management roles
     return [
-      { value: 'my-tickets', label: 'My Coaching Tickets', tickets: myTickets, showMark: true },
+      { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
       { value: 'team-overview', label: 'Team Coaching Overview', tickets: teamTickets, showMark: false },
     ];
   };

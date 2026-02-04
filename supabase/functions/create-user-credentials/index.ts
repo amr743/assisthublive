@@ -300,7 +300,10 @@ serve(async (req) => {
           ? `Credentials created and sent to ${maskedEmail}`
           : 'Credentials created successfully',
         emailSent,
-        maskedEmail
+        maskedEmail,
+        temporaryPassword,
+        crmName,
+        loginUrl: 'https://assisthubvo.lovable.app/auth'
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

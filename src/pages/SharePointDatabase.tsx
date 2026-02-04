@@ -1,4 +1,5 @@
-import { Database, FileText, Upload, Download, Lock } from 'lucide-react';
+import { Database, FileText, Upload, Download, Lock, Users } from 'lucide-react';
+import { LeadsImporter } from '@/components/sharepoint/LeadsImporter';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -132,8 +133,25 @@ export default function SharePointDatabase() {
                 <Button size="sm" variant="outline">View</Button>
               )}
             </div>
+            <div className="flex items-center justify-between p-3 border rounded-lg">
+              <div className="flex items-center gap-3">
+                <Users className="h-5 w-5 text-cyan-500" />
+                <span>Leads Database</span>
+              </div>
+              {isAdmin ? (
+                <Button size="sm">Manage</Button>
+              ) : (
+                <Button size="sm" variant="outline" disabled>
+                  <Lock className="mr-1 h-3 w-3" />
+                  Admin Only
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
+
+        {/* Leads Importer - Admin Only */}
+        {isAdmin && <LeadsImporter />}
 
         <Card>
           <CardHeader>

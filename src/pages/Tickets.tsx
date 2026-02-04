@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, UserPlus, Send } from 'lucide-react';
+import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, UserPlus, Send, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +10,17 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
@@ -131,6 +142,23 @@ export default function Tickets() {
     }
   };
 
+  const handleDeleteTicket = async (ticketId: string) => {
+    try {
+      // Soft delete by setting deleted_at
+      const { error } = await supabase
+        .from('tickets')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('id', ticketId);
+      
+      if (error) throw error;
+      toast.success('Ticket deleted');
+      fetchTickets();
+    } catch (error) {
+      console.error('Error deleting ticket:', error);
+      toast.error('Failed to delete ticket');
+    }
+  };
+
   const canChangeStatus = (ticket: TicketData, userId: string) => {
     if (isManagement) return true;
     // Agents can only change customer_request tickets they submitted
@@ -207,6 +235,29 @@ export default function Tickets() {
                 />
               )}
               <TicketDetailDialog ticket={ticket} onUpdate={fetchTickets} />
+              {role === 'admin' && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button variant="ghost" size="sm">
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Delete Ticket</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This action will soft-delete the ticket. Are you sure?
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => handleDeleteTicket(ticket.id)}>
+                        Delete
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
             </div>
           </div>
         ))}

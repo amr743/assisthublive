@@ -52,7 +52,12 @@ export function CreateCredentialsDialog({
 }: CreateCredentialsDialogProps = {}) {
   const [internalOpen, setInternalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [success, setSuccess] = useState<{ maskedEmail: string } | null>(null);
+  const [success, setSuccess] = useState<{ 
+    maskedEmail: string; 
+    temporaryPassword?: string;
+    crmName?: string;
+    loginUrl?: string;
+  } | null>(null);
 
   // Use controlled or internal state
   const isControlled = controlledOpen !== undefined;
@@ -139,7 +144,12 @@ export function CreateCredentialsDialog({
       }
 
       if (data?.success) {
-        setSuccess({ maskedEmail: data.maskedEmail });
+        setSuccess({ 
+          maskedEmail: data.maskedEmail,
+          temporaryPassword: data.temporaryPassword,
+          crmName: data.crmName,
+          loginUrl: data.loginUrl
+        });
         toast.success(data.message || 'Credentials generated and sent!');
         onSuccess?.();
       } else {
@@ -273,21 +283,93 @@ export function CreateCredentialsDialog({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-6 text-center">
+            <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-6">
               <div className="mx-auto w-12 h-12 bg-green-500/20 rounded-full flex items-center justify-center mb-4">
                 <Check className="h-6 w-6 text-green-600" />
               </div>
-              <h4 className="font-semibold text-green-600 mb-2">Credentials Created!</h4>
-              <p className="text-sm text-muted-foreground mb-4">
-                Login credentials have been sent to:
-              </p>
-              <div className="flex items-center justify-center gap-2 text-lg font-mono bg-background rounded-md py-2 px-4 border">
-                <Send className="h-4 w-4 text-primary" />
-                {success.maskedEmail}
+              <h4 className="font-semibold text-green-600 mb-2 text-center">Credentials Created!</h4>
+              
+              {/* Credentials Display */}
+              <div className="space-y-3 mt-4">
+                <div className="bg-background rounded-lg p-3 border">
+                  <p className="text-xs text-muted-foreground mb-1">CRM Name (Username)</p>
+                  <div className="flex items-center justify-between">
+                    <code className="font-mono font-bold">{success.crmName || crmName}</code>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        navigator.clipboard.writeText(success.crmName || crmName);
+                        toast.success('CRM Name copied!');
+                      }}
+                    >
+                      Copy
+                    </Button>
+                  </div>
+                </div>
+                
+                {success.temporaryPassword && (
+                  <div className="bg-background rounded-lg p-3 border">
+                    <p className="text-xs text-muted-foreground mb-1">Temporary Password</p>
+                    <div className="flex items-center justify-between">
+                      <code className="font-mono font-bold text-destructive">{success.temporaryPassword}</code>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          navigator.clipboard.writeText(success.temporaryPassword!);
+                          toast.success('Password copied!');
+                        }}
+                      >
+                        Copy
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                
+                <div className="bg-background rounded-lg p-3 border">
+                  <p className="text-xs text-muted-foreground mb-1">Login URL</p>
+                  <div className="flex items-center justify-between">
+                    <code className="font-mono text-sm text-primary">{success.loginUrl || 'assisthubvo.lovable.app/auth'}</code>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        navigator.clipboard.writeText(success.loginUrl || 'https://assisthubvo.lovable.app/auth');
+                        toast.success('URL copied!');
+                      }}
+                    >
+                      Copy
+                    </Button>
+                  </div>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-4">
-                The user will receive their CRM Name and temporary password via email.
-                On first login, they'll verify their identity with an OTP and create a new password.
+
+              {/* Copy All Button */}
+              <Button
+                variant="outline"
+                className="w-full mt-4"
+                onClick={() => {
+                  const instructions = `51Talk AssistHub Login Credentials
+----------------------------------------
+Login URL: ${success.loginUrl || 'https://assisthubvo.lovable.app/auth'}
+CRM Name: ${success.crmName || crmName}
+Temporary Password: ${success.temporaryPassword || 'Check email'}
+
+Instructions:
+1. Go to the Login URL
+2. Enter CRM Name and temporary password
+3. Create a new permanent password on first login`;
+                  navigator.clipboard.writeText(instructions);
+                  toast.success('All credentials copied to clipboard!');
+                }}
+              >
+                <Key className="mr-2 h-4 w-4" />
+                Copy All Instructions
+              </Button>
+
+              <p className="text-xs text-muted-foreground mt-4 text-center">
+                Email also sent to: {success.maskedEmail}
               </p>
             </div>
 
