@@ -21,7 +21,8 @@ const passwordSchema = z.object({
     .min(8, 'Password must be at least 8 characters')
     .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
     .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-    .regex(/[0-9]/, 'Password must contain at least one number'),
+    .regex(/[0-9]/, 'Password must contain at least one number')
+    .regex(/[!@#$%^&*(),.?":{}|<>]/, 'Password must contain at least one special character'),
   confirmPassword: z.string(),
 }).refine((data) => data.newPassword === data.confirmPassword, {
   message: "Passwords don't match",
@@ -182,6 +183,7 @@ export function PasswordResetDialog({ open, onPasswordChanged, userEmail }: Pass
   const hasUppercase = /[A-Z]/.test(newPassword);
   const hasLowercase = /[a-z]/.test(newPassword);
   const hasNumber = /[0-9]/.test(newPassword);
+  const hasSpecial = /[!@#$%^&*(),.?":{}|<>]/.test(newPassword);
 
   return (
     <Dialog open={open} onOpenChange={() => {}}>
@@ -202,7 +204,7 @@ export function PasswordResetDialog({ open, onPasswordChanged, userEmail }: Pass
           </DialogTitle>
           <DialogDescription>
             {step === 'otp-verification' 
-              ? 'Verify your identity with a code sent to your @51talk.com email.'
+              ? 'Verify your identity with a code sent to your Gmail address.'
               : 'Create a secure password that you\'ll remember. This password will not be visible to anyone.'
             }
           </DialogDescription>
@@ -262,6 +264,10 @@ export function PasswordResetDialog({ open, onPasswordChanged, userEmail }: Pass
                 <div className={`flex items-center gap-1 ${hasNumber ? 'text-green-500' : 'text-muted-foreground'}`}>
                   <Check className={`h-3 w-3 ${hasNumber ? 'opacity-100' : 'opacity-30'}`} />
                   <span>One number</span>
+                </div>
+                <div className={`flex items-center gap-1 col-span-2 ${hasSpecial ? 'text-green-500' : 'text-muted-foreground'}`}>
+                  <Check className={`h-3 w-3 ${hasSpecial ? 'opacity-100' : 'opacity-30'}`} />
+                  <span>One special character (!@#$%^&*...)</span>
                 </div>
               </div>
             </div>

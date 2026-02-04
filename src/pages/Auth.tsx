@@ -66,8 +66,8 @@ export default function Auth() {
           return;
         }
 
-        // Use the 51talk email or fallback to profile email
-        email = profile.fiftyone_email || profile.email;
+        // Use the Gmail email or fallback to profile email
+        email = profile.gmail_email || profile.email;
       }
 
       const { error } = await signIn(email, loginPassword);

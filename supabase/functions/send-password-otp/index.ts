@@ -60,10 +60,10 @@ serve(async (req) => {
     // Create admin client for database operations
     const adminClient = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Get user's profile to find their 51talk email
+    // Get user's profile to find their Gmail email
     const { data: profile, error: profileError } = await adminClient
       .from('profiles')
-      .select('fiftyone_email, name, must_reset_password')
+      .select('gmail_email, name, must_reset_password')
       .eq('user_id', user.id)
       .single();
 
@@ -83,10 +83,10 @@ serve(async (req) => {
       );
     }
 
-    // Validate 51talk email exists
-    if (!profile.fiftyone_email || !profile.fiftyone_email.endsWith('@51talk.com')) {
+    // Validate Gmail email exists
+    if (!profile.gmail_email || !profile.gmail_email.toLowerCase().endsWith('@gmail.com')) {
       return new Response(
-        JSON.stringify({ error: 'No valid @51talk.com email configured for this account' }),
+        JSON.stringify({ error: 'No valid Gmail address configured for this account' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -127,7 +127,7 @@ serve(async (req) => {
       .insert({
         user_id: user.id,
         otp_hash: otpHash,
-        email_sent_to: profile.fiftyone_email,
+        email_sent_to: profile.gmail_email,
         expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
       });
 
@@ -153,7 +153,7 @@ serve(async (req) => {
     
     const { error: emailError } = await resend.emails.send({
       from: '51Talk AssistHub <noreply@assisthubvo.lovable.app>',
-      to: [profile.fiftyone_email],
+      to: [profile.gmail_email],
       subject: 'Your 51Talk AssistHub Verification Code',
       html: `
         <!DOCTYPE html>
@@ -200,10 +200,10 @@ serve(async (req) => {
       );
     }
 
-    console.log(`OTP email sent to ${profile.fiftyone_email} for user ${user.id}`);
+    console.log(`OTP email sent to ${profile.gmail_email} for user ${user.id}`);
 
     // Mask email for response
-    const emailParts = profile.fiftyone_email.split('@');
+    const emailParts = profile.gmail_email.split('@');
     const maskedEmail = emailParts[0].substring(0, 2) + '****@' + emailParts[1];
 
     return new Response(

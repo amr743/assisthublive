@@ -27,6 +27,7 @@ interface Profile {
   business_unit_id: string | null;
   crm_name: string | null;
   position: string | null;
+  gmail_email: string | null;
   fiftyone_email: string | null;
   recovery_email: string | null;
   must_reset_password: boolean | null;

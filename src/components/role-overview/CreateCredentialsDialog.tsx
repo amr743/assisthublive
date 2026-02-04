@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UserPlus, Mail, Phone, Key, Copy, Check } from 'lucide-react';
+import { UserPlus, Mail, Phone, Key, Check, Send } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -37,12 +37,6 @@ const ROLES = [
   { value: 'admin', label: 'Admin' },
 ];
 
-interface GeneratedCredentials {
-  email: string;
-  temporaryPassword: string;
-  crmName: string;
-}
-
 interface CreateCredentialsDialogProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -58,8 +52,7 @@ export function CreateCredentialsDialog({
 }: CreateCredentialsDialogProps = {}) {
   const [internalOpen, setInternalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [credentials, setCredentials] = useState<GeneratedCredentials | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [success, setSuccess] = useState<{ maskedEmail: string } | null>(null);
 
   // Use controlled or internal state
   const isControlled = controlledOpen !== undefined;
@@ -71,8 +64,7 @@ export function CreateCredentialsDialog({
   const [crmName, setCrmName] = useState('');
   const [position, setPosition] = useState('');
   const [role, setRole] = useState('');
-  const [fiftyOneEmail, setFiftyOneEmail] = useState('');
-  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [gmail, setGmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
 
   const resetForm = () => {
@@ -80,15 +72,20 @@ export function CreateCredentialsDialog({
     setCrmName('');
     setPosition('');
     setRole('');
-    setFiftyOneEmail('');
-    setRecoveryEmail('');
+    setGmail('');
     setPhoneNumber('');
-    setCredentials(null);
+    setSuccess(null);
   };
 
   const handleGenerateCredentials = async () => {
-    if (!employeeName || !crmName || !role || !fiftyOneEmail) {
+    if (!employeeName || !crmName || !role || !gmail) {
       toast.error('Please fill in all required fields');
+      return;
+    }
+
+    // Validate Gmail domain
+    if (!gmail.toLowerCase().endsWith('@gmail.com')) {
+      toast.error('Email must be a Gmail address (@gmail.com)');
       return;
     }
 
@@ -107,7 +104,6 @@ export function CreateCredentialsDialog({
       console.log('Invoking create-user-credentials:', { 
         hasAccessToken: !!session.access_token,
         userId: session.user?.id,
-        tokenPreview: session.access_token.substring(0, 20) + '...'
       });
 
       const { data, error } = await supabase.functions.invoke('create-user-credentials', {
@@ -116,8 +112,7 @@ export function CreateCredentialsDialog({
           crmName,
           position,
           role,
-          fiftyOneEmail,
-          recoveryEmail,
+          gmail,
           phoneNumber,
         },
         headers: {
@@ -144,12 +139,8 @@ export function CreateCredentialsDialog({
       }
 
       if (data?.success) {
-        setCredentials({
-          email: fiftyOneEmail,
-          temporaryPassword: data.temporaryPassword,
-          crmName: crmName,
-        });
-        toast.success('Credentials generated successfully!');
+        setSuccess({ maskedEmail: data.maskedEmail });
+        toast.success(data.message || 'Credentials generated and sent!');
         onSuccess?.();
       } else {
         toast.error(data?.message || 'Failed to generate credentials');
@@ -160,13 +151,6 @@ export function CreateCredentialsDialog({
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const copyToClipboard = (text: string, field: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(field);
-    setTimeout(() => setCopied(null), 2000);
-    toast.success('Copied to clipboard');
   };
 
   return (
@@ -186,11 +170,11 @@ export function CreateCredentialsDialog({
         <DialogHeader>
           <DialogTitle>Create User Credentials</DialogTitle>
           <DialogDescription>
-            Fill in the employee details to generate login credentials
+            Fill in the employee details. Login credentials will be sent to their Gmail.
           </DialogDescription>
         </DialogHeader>
 
-        {!credentials ? (
+        {!success ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -241,38 +225,26 @@ export function CreateCredentialsDialog({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="fiftyOneEmail">51Talk Email *</Label>
+              <Label htmlFor="gmail">Gmail Address *</Label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  id="fiftyOneEmail"
-                  type="email"
-                  placeholder="name@51talk.com"
-                  value={fiftyOneEmail}
-                  onChange={(e) => setFiftyOneEmail(e.target.value)}
-                  className="pl-10"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="recoveryEmail">Recovery Email (Gmail recommended)</Label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="recoveryEmail"
+                  id="gmail"
                   type="email"
                   placeholder="name@gmail.com"
-                  value={recoveryEmail}
-                  onChange={(e) => setRecoveryEmail(e.target.value)}
+                  value={gmail}
+                  onChange={(e) => setGmail(e.target.value)}
                   className="pl-10"
                 />
               </div>
-              {recoveryEmail && !recoveryEmail.toLowerCase().endsWith('@gmail.com') && (
-                <p className="text-xs text-amber-600">
-                  We recommend using a Gmail account for identity verification and recovery.
+              {gmail && !gmail.toLowerCase().endsWith('@gmail.com') && (
+                <p className="text-xs text-destructive">
+                  Email must be a Gmail address (@gmail.com)
                 </p>
               )}
+              <p className="text-xs text-muted-foreground">
+                Login credentials and OTP verification codes will be sent to this address.
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -296,72 +268,26 @@ export function CreateCredentialsDialog({
               disabled={isLoading}
             >
               <Key className="mr-2 h-4 w-4" />
-              {isLoading ? 'Generating...' : 'Generate Credentials'}
+              {isLoading ? 'Creating & Sending...' : 'Generate & Send Credentials'}
             </Button>
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-4">
-              <h4 className="font-semibold text-green-600 mb-3">Credentials Generated Successfully!</h4>
-              
-              <div className="space-y-3">
-                <div className="flex items-center justify-between p-2 bg-background rounded border">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Username (CRM Name)</p>
-                    <p className="font-mono">{credentials.crmName}</p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => copyToClipboard(credentials.crmName, 'crm')}
-                  >
-                    {copied === 'crm' ? (
-                      <Check className="h-4 w-4 text-green-500" />
-                    ) : (
-                      <Copy className="h-4 w-4" />
-                    )}
-                  </Button>
-                </div>
-
-                <div className="flex items-center justify-between p-2 bg-background rounded border">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Email</p>
-                    <p className="font-mono">{credentials.email}</p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => copyToClipboard(credentials.email, 'email')}
-                  >
-                    {copied === 'email' ? (
-                      <Check className="h-4 w-4 text-green-500" />
-                    ) : (
-                      <Copy className="h-4 w-4" />
-                    )}
-                  </Button>
-                </div>
-
-                <div className="flex items-center justify-between p-2 bg-background rounded border">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Temporary Password</p>
-                    <p className="font-mono">{credentials.temporaryPassword}</p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => copyToClipboard(credentials.temporaryPassword, 'password')}
-                  >
-                    {copied === 'password' ? (
-                      <Check className="h-4 w-4 text-green-500" />
-                    ) : (
-                      <Copy className="h-4 w-4" />
-                    )}
-                  </Button>
-                </div>
+            <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-6 text-center">
+              <div className="mx-auto w-12 h-12 bg-green-500/20 rounded-full flex items-center justify-center mb-4">
+                <Check className="h-6 w-6 text-green-600" />
               </div>
-
-              <p className="text-xs text-muted-foreground mt-3">
-                The user will be prompted to change their password on first login.
+              <h4 className="font-semibold text-green-600 mb-2">Credentials Created!</h4>
+              <p className="text-sm text-muted-foreground mb-4">
+                Login credentials have been sent to:
+              </p>
+              <div className="flex items-center justify-center gap-2 text-lg font-mono bg-background rounded-md py-2 px-4 border">
+                <Send className="h-4 w-4 text-primary" />
+                {success.maskedEmail}
+              </div>
+              <p className="text-xs text-muted-foreground mt-4">
+                The user will receive their CRM Name and temporary password via email.
+                On first login, they'll verify their identity with an OTP and create a new password.
               </p>
             </div>
 
