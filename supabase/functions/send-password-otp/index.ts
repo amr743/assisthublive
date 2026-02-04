@@ -152,7 +152,7 @@ serve(async (req) => {
     const resend = new Resend(resendApiKey);
     
     const { error: emailError } = await resend.emails.send({
-      from: '51Talk AssistHub <noreply@assisthubvo.lovable.app>',
+      from: '51Talk AssistHub <onboarding@resend.dev>',
       to: [profile.gmail_email],
       subject: 'Your 51Talk AssistHub Verification Code',
       html: `

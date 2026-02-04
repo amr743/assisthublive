@@ -210,7 +210,7 @@ serve(async (req) => {
       
       try {
         const { error: emailError } = await resend.emails.send({
-          from: '51Talk AssistHub <noreply@assisthubvo.lovable.app>',
+          from: '51Talk AssistHub <onboarding@resend.dev>',
           to: [gmail],
           subject: 'Welcome to 51Talk AssistHub - Your Login Credentials',
           html: `
