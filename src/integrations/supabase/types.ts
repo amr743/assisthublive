@@ -825,6 +825,11 @@ export type Database = {
           class_8_plus_pct: number | null
           created_at: string
           id: string
+          import_batch_id: string | null
+          import_source:
+            | Database["public"]["Enums"]["metrics_import_type"]
+            | null
+          imported_at: string | null
           quality_score: number | null
           referral_leads_achieved: number | null
           referral_leads_target: number | null
@@ -852,6 +857,11 @@ export type Database = {
           class_8_plus_pct?: number | null
           created_at?: string
           id?: string
+          import_batch_id?: string | null
+          import_source?:
+            | Database["public"]["Enums"]["metrics_import_type"]
+            | null
+          imported_at?: string | null
           quality_score?: number | null
           referral_leads_achieved?: number | null
           referral_leads_target?: number | null
@@ -879,6 +889,11 @@ export type Database = {
           class_8_plus_pct?: number | null
           created_at?: string
           id?: string
+          import_batch_id?: string | null
+          import_source?:
+            | Database["public"]["Enums"]["metrics_import_type"]
+            | null
+          imported_at?: string | null
           quality_score?: number | null
           referral_leads_achieved?: number | null
           referral_leads_target?: number | null
@@ -1046,6 +1061,42 @@ export type Database = {
           tags?: Json | null
           title?: string
           updated_at?: string | null
+        }
+        Relationships: []
+      }
+      metrics_import_history: {
+        Row: {
+          created_at: string
+          file_name: string
+          id: string
+          import_date: string
+          import_type: Database["public"]["Enums"]["metrics_import_type"]
+          imported_by: string
+          matched_count: number | null
+          record_count: number
+          unmatched_count: number | null
+        }
+        Insert: {
+          created_at?: string
+          file_name: string
+          id?: string
+          import_date?: string
+          import_type: Database["public"]["Enums"]["metrics_import_type"]
+          imported_by: string
+          matched_count?: number | null
+          record_count?: number
+          unmatched_count?: number | null
+        }
+        Update: {
+          created_at?: string
+          file_name?: string
+          id?: string
+          import_date?: string
+          import_type?: Database["public"]["Enums"]["metrics_import_type"]
+          imported_by?: string
+          matched_count?: number | null
+          record_count?: number
+          unmatched_count?: number | null
         }
         Relationships: []
       }
@@ -1724,6 +1775,7 @@ export type Database = {
       follow_up_status: "pending" | "completed" | "missed"
       goal_type: "work" | "learning_field" | "achievement"
       metrics_data_type: "referral" | "sop" | "class_consumption" | "quality"
+      metrics_import_type: "class_consumption" | "sop" | "referrals"
       report_type: "excel" | "powerpoint"
       sla_breach_type: "hard" | "soft"
       sop_rule_type: "common_concern" | "soft_skill" | "sla"
@@ -1897,6 +1949,7 @@ export const Constants = {
       follow_up_status: ["pending", "completed", "missed"],
       goal_type: ["work", "learning_field", "achievement"],
       metrics_data_type: ["referral", "sop", "class_consumption", "quality"],
+      metrics_import_type: ["class_consumption", "sop", "referrals"],
       report_type: ["excel", "powerpoint"],
       sla_breach_type: ["hard", "soft"],
       sop_rule_type: ["common_concern", "soft_skill", "sla"],

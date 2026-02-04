@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, Upload } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { StatusSelector } from '@/components/dashboard/StatusSelector';
 import { AgentMetricsView } from '@/components/dashboard/AgentMetricsView';
@@ -9,10 +10,12 @@ import { TeamPerformanceDashboard } from '@/components/dashboard/TeamPerformance
 import { LeadershipDashboard } from '@/components/dashboard/LeadershipDashboard';
 import { ConformanceDashboard } from '@/components/dashboard/ConformanceDashboard';
 import { ExportReportsPanel } from '@/components/dashboard/ExportReportsPanel';
+import { MetricsExcelImporter } from '@/components/dashboard/MetricsExcelImporter';
 
 export default function MetricsDashboard() {
   const { role } = useAuth();
   const [activeTab, setActiveTab] = useState('performance');
+  const [importerOpen, setImporterOpen] = useState(false);
 
   // Define which tabs are available based on role
   const isAgent = role === 'agent';
@@ -23,6 +26,9 @@ export default function MetricsDashboard() {
   
   // Export features available for TL+ and Trainer, Quality
   const canExport = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality', 'trainer'].includes(role);
+  
+  // Import features available for Admin, RTA, and Reporting Team only
+  const canImport = ['admin', 'realtime_analyst', 'reporting_team'].includes(role);
 
   // Agents only see their own performance
   if (isAgent || (isTrainer && role === 'trainee')) {
@@ -121,7 +127,15 @@ export default function MetricsDashboard() {
           </h1>
           <p className="text-muted-foreground">Team performance analytics and management metrics</p>
         </div>
-        <StatusSelector />
+        <div className="flex items-center gap-3">
+          {canImport && (
+            <Button variant="outline" onClick={() => setImporterOpen(true)}>
+              <Upload className="mr-2 h-4 w-4" />
+              Import Data
+            </Button>
+          )}
+          <StatusSelector />
+        </div>
       </div>
 
       {/* Export Panel for TL+ */}
@@ -146,6 +160,16 @@ export default function MetricsDashboard() {
           <ConformanceDashboard />
         </TabsContent>
       </Tabs>
+
+      {/* Excel Importer Modal */}
+      <MetricsExcelImporter 
+        open={importerOpen} 
+        onOpenChange={setImporterOpen}
+        onImportComplete={() => {
+          // Refresh data on import complete
+          window.location.reload();
+        }}
+      />
     </div>
   );
 }

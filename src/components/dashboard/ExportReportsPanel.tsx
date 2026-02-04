@@ -137,31 +137,41 @@ export function ExportReportsPanel({ className }: ExportReportsPanelProps) {
   const handlePowerPointGenerate = async () => {
     setIsExporting(true);
     try {
-      // This would call an AI edge function to generate the presentation
-      // For now, show a placeholder message
-      toast.info('PowerPoint generation will be processed. You will be notified when ready.');
+      toast.info('Generating AI-powered analysis...');
       
-      // Store the request in AI generated reports table
-      const { error } = await supabase.from('ai_generated_reports').insert({
-        report_type: 'powerpoint',
-        report_title: `Monthly Review - ${selectedAnalysis.toUpperCase()} Analysis`,
-        generated_by: user?.id,
-        analysis_type: selectedAnalysis,
-        status: 'pending',
-        content_json: {
-          analysis_type: selectedAnalysis,
-          period: selectedPeriod,
-          requested_at: new Date().toISOString(),
-        }
+      // Call the edge function to generate the presentation
+      const { data, error } = await supabase.functions.invoke('generate-powerpoint-review', {
+        body: {
+          analysisType: selectedAnalysis,
+          period: {
+            label: selectedPeriod === 'week' ? 'Last Week' : 
+                   selectedPeriod === 'month' ? 'This Month' :
+                   selectedPeriod === 'quarter' ? 'This Quarter' : 'Year to Date',
+            value: selectedPeriod,
+          },
+        },
       });
 
       if (error) throw error;
 
-      toast.success('PowerPoint generation request submitted');
+      if (data?.success) {
+        toast.success('Analysis generated successfully!');
+        
+        // Show the generated slides in a simple format for now
+        // In production, this would open a presentation viewer
+        console.log('Generated slides:', data.slides);
+        console.log('Aggregate metrics:', data.aggregateMetrics);
+        
+        // Store as completed report is already done in the edge function
+        toast.success(`Generated ${data.slides?.length || 0} slides with ${data.analysisType?.toUpperCase()} analysis`);
+      } else {
+        throw new Error(data?.error || 'Failed to generate analysis');
+      }
+
       setIsPPTDialogOpen(false);
     } catch (error) {
       console.error('PowerPoint generation error:', error);
-      toast.error('Failed to request PowerPoint generation');
+      toast.error('Failed to generate analysis. Please try again.');
     } finally {
       setIsExporting(false);
     }
