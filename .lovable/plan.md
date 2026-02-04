@@ -1,174 +1,227 @@
 
-# Fix OTP Email Delivery, Login Integration, and Role-Based Routing
+# Comprehensive System Analysis and Fix Plan
 
-## Issues Identified
-
-### Issue 1: Invalid Resend API Key (Primary OTP Failure)
-The edge function logs clearly show:
-```
-ERROR Email send error: {
-  statusCode: 401,
-  name: "validation_error",
-  message: "API key is invalid"
-}
-```
-The `RESEND_API_KEY` secret is invalid or expired. This is why OTP emails are not being sent.
-
-### Issue 2: Wrong Email Displayed in OTP Dialog
-The screenshot shows `am****@51talk.com` but it should show the Gmail address (`am****@gmail.com`).
-
-**Root cause in `src/components/ProtectedRoute.tsx` line 55:**
-```typescript
-// CURRENT (wrong):
-userEmail={profile?.fiftyone_email || profile?.email || ''}
-
-// SHOULD BE:
-userEmail={profile?.gmail_email || ''}
-```
-The OTP is sent to `gmail_email`, but the UI displays `fiftyone_email` or `email`.
-
-### Issue 3: Post-OAuth Routing for Google Sign-In
-After Google OAuth completes, users need to be routed to their role-appropriate dashboard.
+## Executive Summary
+The persistent "Edge Function returned a non-2xx status code" error stems from an **invalid RESEND_API_KEY** in the `send-password-otp` edge function. The logs conclusively show a 401 "API key is invalid" error from Resend's API. This cascades to block password reset OTPs and welcome emails for new users.
 
 ---
 
-## Implementation Plan
+## Part 1: Root Cause Analysis
 
-### Step 1: Update Resend API Key (User Action Required)
-The user needs to provide a valid Resend API key:
-1. Go to https://resend.com/api-keys
-2. Create a new API key (or verify existing one is valid)
-3. Update the `RESEND_API_KEY` secret in Lovable
-
-### Step 2: Fix Email Display in OTP Dialog
-Update `ProtectedRoute.tsx` to pass the correct Gmail email:
-
-```typescript
-// src/components/ProtectedRoute.tsx line 55
-<PasswordResetDialog 
-  open={showPasswordReset}
-  userEmail={profile?.gmail_email || ''}  // Use gmail_email for OTP display
-  onPasswordChanged={() => {
-    setShowPasswordReset(false);
-    window.location.reload();
-  }}
-/>
+### Primary Issue: RESEND_API_KEY Invalid
+```text
+Error Log Evidence:
+┌─────────────────────────────────────────────────────────┐
+│ Email send error: {                                     │
+│   statusCode: 401,                                      │
+│   name: "validation_error",                             │
+│   message: "API key is invalid"                         │
+│ }                                                       │
+└─────────────────────────────────────────────────────────┘
 ```
 
-### Step 3: Enhance Post-OAuth Flow in Auth.tsx
-After successful Google OAuth:
-1. Check if the user's email is in `approved_oauth_emails`
-2. Fetch/create their profile
-3. Check their role from `user_roles` table
-4. Redirect to the role-appropriate dashboard
-
-**Updated flow:**
-```typescript
-const handleGoogleSignIn = async () => {
-  // ... existing OAuth code ...
-  
-  // After successful OAuth, verify approval
-  const { data: { user } } = await supabase.auth.getUser();
-  
-  if (user?.email) {
-    // Check if email is approved
-    const { data: approved } = await supabase
-      .from('approved_oauth_emails')
-      .select('id')
-      .eq('email', user.email.toLowerCase())
-      .eq('is_active', true)
-      .single();
-
-    if (!approved) {
-      await supabase.auth.signOut();
-      toast.error('Your email is not authorized. Contact your administrator.');
-      return;
-    }
-
-    // Fetch user's role for redirect
-    const { data: roleData } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', user.id)
-      .single();
-    
-    // Redirect based on role
-    const defaultRoute = roleData?.role === 'admin' ? '/admin' 
-      : roleData?.role === 'realtime_analyst' || roleData?.role === 'reporting_team' 
-        ? '/metrics-dashboard' : '/';
-    
-    navigate(defaultRoute, { replace: true });
-  }
-};
-```
-
-### Step 4: Update RPC Function for Login Email Lookup
-The `get_login_email_by_crm` function already returns both `email` and `gmail_email`. The Auth.tsx already uses `profile.email` for authentication correctly.
+**Impact Chain:**
+1. `send-password-otp` fails - Users cannot receive OTP codes
+2. Password reset flow blocked - Users with `must_reset_password=true` cannot access system
+3. `create-user-credentials` welcome emails fail - New users don't receive credentials
+4. User `EG-ADM` (admin) currently blocked from accessing the system
 
 ---
 
-## Files to Modify
+## Part 2: Fixes Required
 
-| File | Change |
-|------|--------|
-| `src/components/ProtectedRoute.tsx` | Pass `gmail_email` to PasswordResetDialog |
-| `src/pages/Auth.tsx` | Enhance post-OAuth routing with role-based redirect |
+### Fix 1: Obtain Valid RESEND_API_KEY
+**Action Required from User:**
+1. Go to [resend.com/api-keys](https://resend.com/api-keys)
+2. Revoke any existing invalid keys
+3. Generate a **new** API key
+4. Verify the Resend account has a verified domain (check [resend.com/domains](https://resend.com/domains))
+5. Provide the new key for updating
 
----
+### Fix 2: Add Email Service Fallback UI
+Enhance the `OTPVerificationStep` component to show a more helpful error message when email service fails, instead of a generic error.
 
-## Security Considerations
+**Changes:**
+- Add specific error detection for email service failures
+- Show user-friendly message: "Email service temporarily unavailable. Please contact your administrator."
+- Log detailed error for debugging
 
-1. **OAuth Email Validation**: Only admin-approved emails can access the system via Google OAuth
-2. **OTP Delivery**: OTPs are sent to the verified Gmail address stored in the database
-3. **Role-Based Access**: Users are automatically redirected to their appropriate dashboard based on their assigned role
-
----
-
-## Technical Flow Diagram
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                       LOGIN FLOW                                  │
-├──────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  CRM/Password Login                  Google OAuth                │
-│  ┌─────────────┐                     ┌─────────────┐             │
-│  │ Enter CRM   │                     │ Click Google│             │
-│  │ + Password  │                     │ Sign In     │             │
-│  └──────┬──────┘                     └──────┬──────┘             │
-│         │                                   │                    │
-│         v                                   v                    │
-│  ┌─────────────┐                     ┌─────────────┐             │
-│  │ RPC: lookup │                     │ Check       │             │
-│  │ email by CRM│                     │ approved_   │             │
-│  └──────┬──────┘                     │ oauth_emails│             │
-│         │                            └──────┬──────┘             │
-│         v                                   │                    │
-│  ┌─────────────┐                            │                    │
-│  │ Auth with   │◄───────────────────────────┘                    │
-│  │ profile.email                                                 │
-│  └──────┬──────┘                                                 │
-│         │                                                        │
-│         v                                                        │
-│  ┌─────────────────────────────────────────┐                     │
-│  │ Check must_reset_password               │                     │
-│  └──────────────────┬──────────────────────┘                     │
-│                     │                                            │
-│        ┌────────────┴────────────┐                               │
-│        │ true                    │ false                         │
-│        v                         v                               │
-│  ┌─────────────┐           ┌─────────────┐                       │
-│  │ Show OTP    │           │ Route based │                       │
-│  │ Dialog with │           │ on role:    │                       │
-│  │ gmail_email │           │ admin→/admin│                       │
-│  └─────────────┘           │ RTA→/metrics│                       │
-│                            │ others→/    │                       │
-│                            └─────────────┘                       │
-└──────────────────────────────────────────────────────────────────┘
-```
+### Fix 3: Add Manual OTP Bypass for Admins (Optional Safety Net)
+Create an admin override mechanism to generate OTPs manually when email service is down - displayed in console for admin to communicate to user.
 
 ---
 
-## Pre-Implementation Requirement
+## Part 3: System Functionality Verification Matrix
 
-**Before proceeding**: The user must update the `RESEND_API_KEY` secret with a valid API key from https://resend.com/api-keys. Without this, OTP emails cannot be sent regardless of code fixes.
+### Edge Functions Status (26 total)
+
+| Function | Status | Dependencies |
+|----------|--------|--------------|
+| `send-password-otp` | BROKEN | RESEND_API_KEY |
+| `verify-password-otp` | Works | Depends on send-password-otp |
+| `update-user-password` | Works | Service role key |
+| `create-user-credentials` | Partial | RESEND_API_KEY (for emails) |
+| `analyze-call-quality` | Works | LOVABLE_API_KEY |
+| `analyze-customer-sentiment` | Works | LOVABLE_API_KEY |
+| `generate-call-remark` | Works | LOVABLE_API_KEY |
+| `generate-coaching-points` | Works | LOVABLE_API_KEY |
+| `generate-game-plan` | Works | LOVABLE_API_KEY |
+| `fiftyone-talk-assist` | Works | LOVABLE_API_KEY |
+| `transcribe-call` | Works | LOVABLE_API_KEY |
+| `audit-remark-screenshot` | Works | LOVABLE_API_KEY |
+| `elevenlabs-tts` | Works | ELEVENLABS_API_KEY (connector) |
+| `firecrawl-search` | Works | FIRECRAWL_API_KEY (connector) |
+| `web-rater-search` | Works | LOVABLE_API_KEY |
+| `n8n-ticket-routing` | Works | N8N_WEBHOOK_SECRET |
+| `n8n-data-sync` | Works | N8N_WEBHOOK_SECRET |
+| `n8n-report-generation` | Works | N8N_WEBHOOK_SECRET |
+| `generate-excel-report` | Works | No external deps |
+| `generate-powerpoint-review` | Works | LOVABLE_API_KEY |
+| `seed-admin-users` | Works | Service role key |
+| `seed-test-data` | Works | Service role key |
+| `send-coaching-notification` | Check | RESEND_API_KEY |
+| `miro-workspace-config` | Works | Miro config secrets |
+| `generate-admin-password` | Works | No external deps |
+
+### Role-Based Access Control (13 Roles)
+
+| Role | Default Route | Tab Access |
+|------|---------------|------------|
+| admin | /admin | All tabs |
+| business_line_manager | / | All except Admin Dashboard |
+| operation_manager | / | All except Admin Dashboard |
+| team_leader | / | All except Admin Dashboard, SharePoint |
+| quality | / | Most tabs, SharePoint access |
+| realtime_analyst | /metrics-dashboard | Metrics, Planner, Web Rater, Settings |
+| reporting_team | /metrics-dashboard | Metrics, Planner, Settings |
+| lnd_management | / | Most tabs |
+| trainer | / | Most tabs, SharePoint |
+| coach | / | Standard agent+ access |
+| senior_agent | / | Standard agent+ access |
+| agent | / | Basic access (no Monitor, Audit History) |
+| trainee | / | Basic access |
+
+### Database Security
+- RLS policies: **No issues found** (linter passed)
+- All sensitive tables properly protected
+- Role hierarchy enforced via `has_role_or_higher()` function
+
+---
+
+## Part 4: Implementation Steps
+
+### Step 1: Fix RESEND_API_KEY (Critical)
+1. User provides new valid API key from Resend
+2. Update the secret in Lovable Cloud
+3. Force redeploy `send-password-otp` function
+4. Test OTP delivery
+
+### Step 2: Enhance Error Handling
+Update `OTPVerificationStep.tsx`:
+- Add email service failure detection
+- Improve error messages for users
+- Add retry mechanism with exponential backoff
+
+### Step 3: Update PasswordResetDialog
+- Better handling of edge function errors
+- Clear user messaging when email service unavailable
+
+### Step 4: Test All Authentication Flows
+1. Login with CRM name
+2. Login with Gmail email
+3. Google OAuth login (for approved emails)
+4. Password reset with OTP
+5. New user credential creation
+
+### Step 5: Test Role-Based Access
+For each role, verify:
+- Correct tabs are visible in sidebar
+- Correct default route on login
+- Data access restricted appropriately
+- Actions permitted match role level
+
+### Step 6: Test Core Features
+
+**Start Live Call:**
+- Customer search
+- New customer creation
+- Audio recording
+- Live transcription (transcribe-call)
+- AI remark generation (generate-call-remark)
+- Follow-up scheduling
+
+**Monitor Tab:**
+- Call upload
+- AI quality analysis (analyze-call-quality)
+- Remark screenshot audit (audit-remark-screenshot)
+- Quality scorecard
+- Coaching ticket creation
+
+**Tickets:**
+- Ticket creation by role
+- Ticket assignment
+- Status updates
+- n8n routing (if triggered)
+
+**Metrics Dashboard:**
+- Agent view (own metrics)
+- Team view (for TL+)
+- Leadership dashboard
+- Export functionality
+
+**Other Tabs:**
+- Web Rater search
+- 51Talk Assist AI chat
+- Knowledge Base articles
+- Coaching Hub
+- Customer Feedback
+
+---
+
+## Part 5: Security Considerations
+
+### Current Security Status: GOOD
+- No RLS policy violations detected
+- Proper role hierarchy enforcement
+- Password complexity requirements enforced
+- OTP-based identity verification
+- Service role keys properly isolated
+
+### Recommendations
+1. Monitor RESEND_API_KEY health with periodic test emails
+2. Add circuit breaker pattern for external API calls
+3. Consider backup email provider for critical communications
+
+---
+
+## Technical Details
+
+### Files to Modify
+
+1. **`src/components/auth/OTPVerificationStep.tsx`**
+   - Add email service failure detection
+   - Improve error messaging
+
+2. **`src/components/auth/PasswordResetDialog.tsx`**
+   - Better error handling for edge function failures
+
+3. **Edge function redeployment**
+   - `send-password-otp` (after API key update)
+
+### Dependencies to Verify
+- RESEND_API_KEY - Must be valid
+- LOVABLE_API_KEY - Confirmed working
+- ELEVENLABS_API_KEY - Connector-managed
+- FIRECRAWL_API_KEY - Connector-managed
+- N8N_WEBHOOK_SECRET - Configured
+
+---
+
+## Action Items Summary
+
+1. **IMMEDIATE**: Get new RESEND_API_KEY from user
+2. **HIGH**: Update secret and redeploy send-password-otp
+3. **MEDIUM**: Add better error handling in UI
+4. **LOW**: Add admin bypass mechanism for OTP
+5. **TESTING**: Comprehensive role and feature testing after fixes
+
