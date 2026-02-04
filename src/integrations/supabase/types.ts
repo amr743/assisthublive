@@ -14,33 +14,6 @@ export type Database = {
   }
   public: {
     Tables: {
-      admin_keys: {
-        Row: {
-          created_at: string | null
-          id: string
-          is_active: boolean | null
-          key_hash: string
-          last_used_at: string | null
-          linked_user_id: string | null
-        }
-        Insert: {
-          created_at?: string | null
-          id?: string
-          is_active?: boolean | null
-          key_hash: string
-          last_used_at?: string | null
-          linked_user_id?: string | null
-        }
-        Update: {
-          created_at?: string | null
-          id?: string
-          is_active?: boolean | null
-          key_hash?: string
-          last_used_at?: string | null
-          linked_user_id?: string | null
-        }
-        Relationships: []
-      }
       agent_metrics: {
         Row: {
           calls_monitored: number | null
@@ -1680,14 +1653,6 @@ export type Database = {
       role_level: {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
         Returns: number
-      }
-      validate_admin_key: {
-        Args: { input_key: string }
-        Returns: {
-          is_valid: boolean
-          key_id: string
-          linked_user_id: string
-        }[]
       }
     }
     Enums: {
