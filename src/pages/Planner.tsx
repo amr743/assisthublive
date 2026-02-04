@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Calendar, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle } from 'lucide-react';
+import { Calendar, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,6 +12,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { format } from 'date-fns';
+import { AIPlannerChat } from '@/components/planner/AIPlannerChat';
+import { TargetUserSelector } from '@/components/planner/TargetUserSelector';
 import {
   Dialog,
   DialogContent,
@@ -34,9 +37,13 @@ interface Task {
   task_type: string;
   status: string;
   scheduled_time: string | null;
+  estimated_duration_minutes: number;
+  actual_start_time: string | null;
+  actual_end_time: string | null;
   priority: number;
   alarm_enabled: boolean;
   pool_category?: string;
+  is_overdue?: boolean;
 }
 
 const DEFAULT_POOLS: PoolDistribution[] = [
@@ -46,14 +53,20 @@ const DEFAULT_POOLS: PoolDistribution[] = [
 ];
 
 export default function Planner() {
-  const { role, profile } = useAuth();
+  const { role, profile, user } = useAuth();
   const [activeTab, setActiveTab] = useState('my-plan');
   const [pools, setPools] = useState<PoolDistribution[]>(DEFAULT_POOLS);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [manualTaskTitle, setManualTaskTitle] = useState('');
   const [manualTaskDesc, setManualTaskDesc] = useState('');
+  const [manualTaskTime, setManualTaskTime] = useState('09:00');
+  const [manualTaskDuration, setManualTaskDuration] = useState(30);
   const [isGenerating, setIsGenerating] = useState(false);
   const [planExists, setPlanExists] = useState(false);
+  const [showAIChat, setShowAIChat] = useState(false);
+  const [showManualDialog, setShowManualDialog] = useState(false);
+  const [targetUserId, setTargetUserId] = useState<string | null>(null);
+  const [targetCrmName, setTargetCrmName] = useState<string | null>(null);
 
   // Role-based tab name
   const isBasicAgent = role === 'agent' || role === 'trainee';
@@ -66,15 +79,15 @@ export default function Planner() {
 
   const fetchTodaysPlan = async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (!authUser) return;
 
       const today = new Date().toISOString().split('T')[0];
 
       const { data: planData } = await supabase
         .from('daily_game_plans')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', authUser.id)
         .eq('plan_date', today)
         .single();
 
@@ -86,10 +99,18 @@ export default function Planner() {
           .from('game_plan_tasks')
           .select('*')
           .eq('plan_id', planData.id)
+          .order('scheduled_time', { ascending: true, nullsFirst: false })
           .order('priority', { ascending: true });
 
         if (tasksData) {
-          setTasks(tasksData);
+          // Check for overdue tasks
+          const now = new Date();
+          const currentTime = format(now, 'HH:mm');
+          
+          setTasks(tasksData.map(t => ({
+            ...t,
+            is_overdue: t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime
+          })));
         }
 
         // Load pool distributions from plan rules
@@ -107,8 +128,8 @@ export default function Planner() {
   };
 
   const handleGeneratePlan = async () => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    if (!authUser) return;
 
     setIsGenerating(true);
 
@@ -116,15 +137,18 @@ export default function Planner() {
       const manualTasks = manualTaskTitle ? [{
         title: manualTaskTitle,
         description: manualTaskDesc,
+        scheduled_time: manualTaskTime,
+        estimated_duration_minutes: manualTaskDuration,
         priority: 1
       }] : [];
 
       const { data, error } = await supabase.functions.invoke('generate-game-plan', {
         body: {
-          userId: user.id,
+          userId: targetUserId || authUser.id,
           planDate: new Date().toISOString().split('T')[0],
           poolDistributions: pools.filter(p => p.percentage > 0),
-          manualTasks
+          manualTasks,
+          targetCrmName
         }
       });
 
@@ -136,6 +160,9 @@ export default function Planner() {
         setPlanExists(true);
         setManualTaskTitle('');
         setManualTaskDesc('');
+        setManualTaskTime('09:00');
+        setManualTaskDuration(30);
+        setShowManualDialog(false);
       } else {
         toast.error(data?.message || 'Failed to generate plan');
       }
@@ -147,13 +174,86 @@ export default function Planner() {
     }
   };
 
+  const handleAIPlanGenerated = async (generatedTasks: any[]) => {
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    if (!authUser) return;
+
+    setIsGenerating(true);
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const effectiveUserId = targetUserId || authUser.id;
+
+      // Create or get today's plan
+      const { data: existingPlan } = await supabase
+        .from('daily_game_plans')
+        .select('id')
+        .eq('user_id', effectiveUserId)
+        .eq('plan_date', today)
+        .single();
+
+      let planId: string;
+
+      if (existingPlan) {
+        planId = existingPlan.id;
+      } else {
+        const { data: newPlan, error: planError } = await supabase
+          .from('daily_game_plans')
+          .insert({
+            user_id: effectiveUserId,
+            created_by: authUser.id,
+            plan_date: today,
+            ai_generated: true,
+            target_user_crm_name: targetCrmName,
+            plan_rules: { poolDistributions: [] }
+          })
+          .select()
+          .single();
+
+        if (planError) throw planError;
+        planId = newPlan.id;
+      }
+
+      // Insert tasks
+      const tasksToInsert = generatedTasks.map((task, idx) => ({
+        plan_id: planId,
+        user_id: effectiveUserId,
+        title: task.title,
+        description: task.description || '',
+        task_type: task.task_type,
+        scheduled_time: task.scheduled_time,
+        estimated_duration_minutes: task.estimated_duration_minutes || 30,
+        priority: task.priority || idx + 1,
+        status: 'pending',
+        alarm_enabled: true
+      }));
+
+      const { error: tasksError } = await supabase
+        .from('game_plan_tasks')
+        .insert(tasksToInsert);
+
+      if (tasksError) throw tasksError;
+
+      setPlanExists(true);
+      fetchTodaysPlan();
+      toast.success('AI plan saved successfully!');
+    } catch (error: any) {
+      console.error('Error saving AI plan:', error);
+      toast.error(error.message || 'Failed to save plan');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const handleTaskComplete = async (taskId: string) => {
     try {
+      const task = tasks.find(t => t.id === taskId);
       const { error } = await supabase
         .from('game_plan_tasks')
         .update({ 
           status: 'completed',
-          completed_at: new Date().toISOString()
+          completed_at: new Date().toISOString(),
+          actual_end_time: new Date().toISOString(),
+          is_overdue: task?.is_overdue || false
         })
         .eq('id', taskId);
 
@@ -168,14 +268,48 @@ export default function Planner() {
     }
   };
 
+  const handleTaskStart = async (taskId: string) => {
+    try {
+      const { error } = await supabase
+        .from('game_plan_tasks')
+        .update({ 
+          status: 'in_progress',
+          actual_start_time: new Date().toISOString()
+        })
+        .eq('id', taskId);
+
+      if (error) throw error;
+
+      setTasks(prev => prev.map(t => 
+        t.id === taskId ? { ...t, status: 'in_progress', actual_start_time: new Date().toISOString() } : t
+      ));
+      toast.success('Task started!');
+    } catch (error) {
+      console.error('Error starting task:', error);
+    }
+  };
+
   const completedCount = tasks.filter(t => t.status === 'completed').length;
   const progressPercent = tasks.length > 0 ? (completedCount / tasks.length) * 100 : 0;
+  const overdueCount = tasks.filter(t => t.is_overdue && t.status !== 'completed').length;
 
   const taskTypeColors: Record<string, string> = {
     'lead_work': 'bg-blue-500/10 text-blue-500 border-blue-500/30',
     'follow_up': 'bg-green-500/10 text-green-500 border-green-500/30',
     'ticket': 'bg-orange-500/10 text-orange-500 border-orange-500/30',
-    'manual': 'bg-purple-500/10 text-purple-500 border-purple-500/30',
+    'coaching': 'bg-purple-500/10 text-purple-500 border-purple-500/30',
+    'manual': 'bg-gray-500/10 text-gray-500 border-gray-500/30',
+  };
+
+  const formatTime = (time: string | null) => {
+    if (!time) return null;
+    if (time.includes('T')) {
+      return format(new Date(time), 'h:mm a');
+    }
+    const [hours, minutes] = time.split(':');
+    const date = new Date();
+    date.setHours(parseInt(hours), parseInt(minutes));
+    return format(date, 'h:mm a');
   };
 
   return (
@@ -184,75 +318,117 @@ export default function Planner() {
         <div>
           <h1 className="text-3xl font-bold text-foreground">{pageTitle}</h1>
           <p className="text-muted-foreground">
-            {isBasicAgent ? 'Your daily tasks and workflow' : 'Schedule and task planning'}
+            {isBasicAgent ? 'Your daily tasks and workflow' : 'AI-powered schedule and task planning'}
           </p>
         </div>
         {canGeneratePlans && (
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button>
-                <Sparkles className="mr-2 h-4 w-4" />
-                Generate Plan
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-lg">
-              <DialogHeader>
-                <DialogTitle>Generate Daily Game Plan</DialogTitle>
-                <DialogDescription>
-                  Configure lead pool distribution and add manual tasks
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div className="space-y-3">
-                  <Label>Lead Pool Distribution</Label>
-                  {pools.map((pool, idx) => (
-                    <div key={pool.pool} className="flex items-center gap-3">
-                      <span className="text-sm w-40">{pool.label}</span>
-                      <Input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={pool.percentage}
-                        onChange={(e) => {
-                          const newPools = [...pools];
-                          newPools[idx].percentage = parseInt(e.target.value) || 0;
-                          setPools(newPools);
-                        }}
-                        className="w-20"
-                      />
-                      <span className="text-sm text-muted-foreground">%</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="space-y-2">
-                  <Label>Add Manual Task (Optional)</Label>
-                  <Input
-                    placeholder="Task title"
-                    value={manualTaskTitle}
-                    onChange={(e) => setManualTaskTitle(e.target.value)}
-                  />
-                  <Textarea
-                    placeholder="Task description"
-                    value={manualTaskDesc}
-                    onChange={(e) => setManualTaskDesc(e.target.value)}
-                  />
-                </div>
-
-                <Button 
-                  onClick={handleGeneratePlan} 
-                  className="w-full"
-                  disabled={isGenerating}
-                >
-                  {isGenerating ? 'Generating...' : 'Generate Game Plan'}
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setShowAIChat(true)}>
+              <Sparkles className="mr-2 h-4 w-4" />
+              AI Generate
+            </Button>
+            <Dialog open={showManualDialog} onOpenChange={setShowManualDialog}>
+              <DialogTrigger asChild>
+                <Button>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Manual Plan
                 </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+              </DialogTrigger>
+              <DialogContent className="max-w-lg">
+                <DialogHeader>
+                  <DialogTitle>Generate Daily Game Plan</DialogTitle>
+                  <DialogDescription>
+                    Configure lead pool distribution and add manual tasks with time scheduling
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4 py-4">
+                  {/* Target User Selector for managers */}
+                  <TargetUserSelector
+                    selectedUserId={targetUserId}
+                    onUserSelect={(userId, crmName) => {
+                      setTargetUserId(userId);
+                      setTargetCrmName(crmName);
+                    }}
+                  />
+
+                  <div className="space-y-3">
+                    <Label>Lead Pool Distribution</Label>
+                    {pools.map((pool, idx) => (
+                      <div key={pool.pool} className="flex items-center gap-3">
+                        <span className="text-sm w-40">{pool.label}</span>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={pool.percentage}
+                          onChange={(e) => {
+                            const newPools = [...pools];
+                            newPools[idx].percentage = parseInt(e.target.value) || 0;
+                            setPools(newPools);
+                          }}
+                          className="w-20"
+                        />
+                        <span className="text-sm text-muted-foreground">%</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Add Manual Task (Optional)</Label>
+                    <Input
+                      placeholder="Task title"
+                      value={manualTaskTitle}
+                      onChange={(e) => setManualTaskTitle(e.target.value)}
+                    />
+                    <Textarea
+                      placeholder="Task description"
+                      value={manualTaskDesc}
+                      onChange={(e) => setManualTaskDesc(e.target.value)}
+                    />
+                    <div className="flex gap-2">
+                      <div className="flex-1">
+                        <Label className="text-xs">Scheduled Time</Label>
+                        <Input
+                          type="time"
+                          value={manualTaskTime}
+                          onChange={(e) => setManualTaskTime(e.target.value)}
+                        />
+                      </div>
+                      <div className="flex-1">
+                        <Label className="text-xs">Duration (min)</Label>
+                        <Input
+                          type="number"
+                          min="5"
+                          max="480"
+                          value={manualTaskDuration}
+                          onChange={(e) => setManualTaskDuration(parseInt(e.target.value) || 30)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <Button 
+                    onClick={handleGeneratePlan} 
+                    className="w-full"
+                    disabled={isGenerating}
+                  >
+                    {isGenerating ? 'Generating...' : 'Generate Game Plan'}
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
         )}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      {/* AI Planner Chat */}
+      <AIPlannerChat
+        open={showAIChat}
+        onOpenChange={setShowAIChat}
+        onPlanGenerated={handleAIPlanGenerated}
+      />
+
+      <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Today's Tasks</CardTitle>
@@ -271,6 +447,16 @@ export default function Planner() {
           <CardContent>
             <div className="text-2xl font-bold">{completedCount}</div>
             <p className="text-xs text-muted-foreground">Tasks done</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Overdue</CardTitle>
+            <AlertCircle className="h-4 w-4 text-destructive" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-destructive">{overdueCount}</div>
+            <p className="text-xs text-muted-foreground">Need attention</p>
           </CardContent>
         </Card>
         <Card>
@@ -299,22 +485,31 @@ export default function Planner() {
                 <h3 className="text-lg font-semibold mb-2">No Plan Generated Yet</h3>
                 <p className="text-muted-foreground text-center mb-4">
                   {canGeneratePlans 
-                    ? "Click 'Generate Plan' to create your daily game plan"
+                    ? "Use 'AI Generate' for natural language or 'Manual Plan' for detailed configuration"
                     : "Your team leader will assign your daily tasks"}
                 </p>
+                {canGeneratePlans && (
+                  <Button onClick={() => setShowAIChat(true)}>
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    Generate with AI
+                  </Button>
+                )}
               </CardContent>
             </Card>
           ) : (
             <div className="space-y-3">
               {tasks.map((task) => (
-                <Card key={task.id} className={task.status === 'completed' ? 'opacity-60' : ''}>
+                <Card 
+                  key={task.id} 
+                  className={`${task.status === 'completed' ? 'opacity-60' : ''} ${task.is_overdue && task.status !== 'completed' ? 'border-destructive/50' : ''}`}
+                >
                   <CardContent className="flex items-center gap-4 py-4">
                     <Checkbox
                       checked={task.status === 'completed'}
                       onCheckedChange={() => task.status !== 'completed' && handleTaskComplete(task.id)}
                     />
                     <div className="flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className={`font-medium ${task.status === 'completed' ? 'line-through' : ''}`}>
                           {task.title}
                         </span>
@@ -324,20 +519,50 @@ export default function Planner() {
                         {task.alarm_enabled && (
                           <Bell className="h-4 w-4 text-yellow-500" />
                         )}
+                        {task.is_overdue && task.status !== 'completed' && (
+                          <Badge variant="destructive" className="text-xs">
+                            <AlertCircle className="mr-1 h-3 w-3" />
+                            Overdue
+                          </Badge>
+                        )}
                       </div>
                       {task.description && (
                         <p className="text-sm text-muted-foreground mt-1">{task.description}</p>
                       )}
-                      {task.scheduled_time && (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          <Clock className="inline h-3 w-3 mr-1" />
-                          {task.scheduled_time}
-                        </p>
+                      <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
+                        {task.scheduled_time && (
+                          <span className="flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            {formatTime(task.scheduled_time)}
+                          </span>
+                        )}
+                        <span className="flex items-center gap-1">
+                          <Timer className="h-3 w-3" />
+                          {task.estimated_duration_minutes} min
+                        </span>
+                        {task.actual_start_time && (
+                          <span className="text-blue-500">Started {format(new Date(task.actual_start_time), 'h:mm a')}</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {task.status === 'pending' && task.pool_category && (
+                        <Badge variant="secondary">Pool {task.pool_category}</Badge>
+                      )}
+                      {task.status === 'pending' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleTaskStart(task.id)}
+                        >
+                          <Play className="h-3 w-3 mr-1" />
+                          Start
+                        </Button>
+                      )}
+                      {task.status === 'in_progress' && (
+                        <Badge className="bg-blue-500">In Progress</Badge>
                       )}
                     </div>
-                    {task.status === 'pending' && task.pool_category && (
-                      <Badge variant="secondary">Pool {task.pool_category}</Badge>
-                    )}
                   </CardContent>
                 </Card>
               ))}
