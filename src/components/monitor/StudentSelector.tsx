@@ -6,12 +6,6 @@ import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 
-interface Student {
-  id: string;
-  student_id: string;
-  name: string;
-}
-
 interface StudentSelectorProps {
   value: string;
   studentName: string;
@@ -28,6 +22,7 @@ export function StudentSelector({ value, studentName, customerId, onChange }: St
 
     setIsSearching(true);
     try {
+      // First check if customer exists in our customers table
       const { data, error } = await supabase
         .from('customers')
         .select('id, student_id, name')
@@ -43,12 +38,27 @@ export function StudentSelector({ value, studentName, customerId, onChange }: St
           description: `${data.name} (${data.student_id})`,
         });
       } else {
-        onChange(searchInput.trim(), '', null);
-        toast({
-          title: 'Student not found',
-          description: 'Using entered ID. Student profile not found in system.',
-          variant: 'default',
-        });
+        // Try to find in leads database using secure RPC function
+        const { data: leadData, error: leadError } = await supabase
+          .rpc('search_lead_by_student_id', { _student_id: searchInput.trim() });
+
+        if (leadError) throw leadError;
+
+        if (leadData && leadData.length > 0) {
+          const lead = leadData[0];
+          onChange(lead.student_id, lead.student_name || '', null);
+          toast({
+            title: 'Lead found',
+            description: `${lead.student_name || 'Unknown'} (${lead.student_id}) - From leads database`,
+          });
+        } else {
+          onChange(searchInput.trim(), '', null);
+          toast({
+            title: 'Student not found',
+            description: 'Using entered ID. Student profile not found in system.',
+            variant: 'default',
+          });
+        }
       }
     } catch (error) {
       console.error('Error searching student:', error);
