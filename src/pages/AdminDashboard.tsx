@@ -49,8 +49,9 @@ export default function AdminDashboard() {
     setIsLoading(true);
     try {
       // Fetch all stats in parallel
-      const [profilesRes, teamsRes, businessUnitsRes, aiSettingsRes, rolesRes] = await Promise.all([
-        supabase.from('profiles').select('id, name, crm_name, email, created_at').order('created_at', { ascending: false }).limit(10),
+      const [profilesCountRes, profilesRes, teamsRes, businessUnitsRes, aiSettingsRes, rolesRes] = await Promise.all([
+        supabase.from('profiles').select('id', { count: 'exact', head: true }),
+        supabase.from('profiles').select('id, user_id, name, crm_name, email, created_at').order('created_at', { ascending: false }).limit(10),
         supabase.from('teams').select('id', { count: 'exact' }),
         supabase.from('business_units').select('id', { count: 'exact' }),
         supabase.from('ai_access_settings').select('id', { count: 'exact' }).eq('ai_enabled', true),
@@ -66,28 +67,17 @@ export default function AdminDashboard() {
       }
 
       setStats({
-        totalUsers: profilesRes.data?.length || 0,
+        totalUsers: profilesCountRes.count || 0,
         totalTeams: teamsRes.count || 0,
         totalBusinessUnits: businessUnitsRes.count || 0,
         aiUsersEnabled: aiSettingsRes.count || 0,
       });
 
       if (profilesRes.data) {
-        // Fetch user_id mapping from profiles for role lookup
-        const { data: profileUserIds } = await supabase
-          .from('profiles')
-          .select('id, user_id');
-        
-        const profileToUserMap = new Map<string, string>();
-        profileUserIds?.forEach((p: { id: string; user_id: string }) => {
-          profileToUserMap.set(p.id, p.user_id);
-        });
-        
-        const usersWithRoles = profilesRes.data.map(user => {
-          const userId = profileToUserMap.get(user.id);
+        const usersWithRoles = profilesRes.data.map((user: { id: string; user_id: string; name: string; crm_name: string | null; email: string; created_at: string }) => {
           return {
             ...user,
-            role: userId ? roleMap.get(userId) || 'agent' : 'agent',
+            role: roleMap.get(user.user_id) || 'agent',
           };
         });
         setRecentUsers(usersWithRoles.slice(0, 5));

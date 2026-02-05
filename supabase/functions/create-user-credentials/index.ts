@@ -274,6 +274,7 @@ serve(async (req) => {
     const { error: profileError } = await supabaseAdmin
       .from('profiles')
       .update({
+        name: employeeName,
         crm_name: crmName,
         position: position || null,
         gmail_email: gmail,
@@ -284,6 +285,24 @@ serve(async (req) => {
 
     if (profileError) {
       console.error('Error updating profile:', profileError);
+      // If update fails, profile might not exist yet - wait and retry
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const { error: retryError } = await supabaseAdmin
+        .from('profiles')
+        .upsert({
+          user_id: userId,
+          name: employeeName,
+          email: gmail,
+          crm_name: crmName,
+          position: position || null,
+          gmail_email: gmail,
+          phone_number: phoneNumber || null,
+          must_reset_password: true
+        }, { onConflict: 'user_id' });
+      
+      if (retryError) {
+        console.error('Profile upsert retry failed:', retryError);
+      }
     }
 
     // Set user role
