@@ -1,231 +1,298 @@
 
 
-# Credential System Production Integration Plan
-
-## ✅ IMPLEMENTATION COMPLETED - February 5, 2026
+# Microsoft Teams & Outlook Integration Plan
 
 ## Overview
-This plan addresses the complete integration of the credential creation system with the backend, ensuring all users are properly saved, have role-appropriate access, and all administrative actions are tracked in a viewable history.
+This plan implements full Microsoft 365 integration for Teams chat/meetings and Outlook email/calendar functionality in the AssistHub sidebar, with all actions logged to the database.
 
 ---
 
-## Implementation Summary
+## Prerequisites & Setup Requirements
 
-### Completed Features:
+### Microsoft Azure AD Configuration
+Before implementation, the following must be set up in Azure Portal:
 
-1. **Edge Function Audit Logging**
-   - `create-user-credentials` - logs user creation with role, email, CRM name
-   - `update-user-password` - logs password changes
-   - `generate-admin-password` - logs admin password resets
-   - `delete-user` - new function to delete users with audit logging
+1. **Azure AD App Registration**
+   - Register new application at portal.azure.com
+   - Configure redirect URI: `https://assisthubvo.lovable.app/auth/callback/microsoft`
+   - Generate Client Secret
 
-2. **Admin Activity History System**
-   - Created `AdminActivityHistory.tsx` component
-   - Shows all admin actions with filtering and search
-   - Displays action type, details, timestamp, and admin who performed it
+2. **API Permissions Required**
+   - `User.Read` - Sign in and read user profile
+   - `Mail.Read` - Read user mail
+   - `Mail.Send` - Send mail as user
+   - `Calendars.ReadWrite` - Read and write calendars
+   - `Chat.ReadWrite` - Read and send Teams messages
+   - `OnlineMeetings.ReadWrite` - Create and manage Teams meetings
+   - `ChannelMessage.Send` - Send channel messages
 
-3. **Admin Dashboard Updates**
-   - Added tabbed interface (Overview, User Profiles, Activity History)
-   - User details dialog with View button
-   - Delete user functionality with confirmation
-   - Quick actions for common admin tasks
+3. **Secrets to Configure**
+   - `MICROSOFT_CLIENT_ID` (already exists)
+   - `MICROSOFT_CLIENT_SECRET` (new - required)
+   - `MICROSOFT_TENANT_ID` (already exists)
 
-4. **Team Profile Management Audit Logging**
-   - Log member additions/removals
-   - Log team leader assignments
-   - Log team creation
+---
 
-5. **User Profile Editor Audit Logging**
-   - Log all profile changes with before/after details
+## Technical Architecture
+
+```text
+┌─────────────────────────────────────────────────────────────┐
+│                    Frontend (React)                          │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │ TeamsSidebar │  │OutlookSidebar│  │ CalendarSidebar    │  │
+│  └──────┬──────┘  └──────┬──────┘  └──────────┬──────────┘  │
+└─────────┼────────────────┼─────────────────────┼─────────────┘
+          │                │                     │
+          ▼                ▼                     ▼
+┌─────────────────────────────────────────────────────────────┐
+│                   Edge Functions                             │
+│  ┌────────────────┐  ┌────────────────┐  ┌───────────────┐  │
+│  │ms-teams-proxy  │  │ms-outlook-proxy│  │ms-calendar-   │  │
+│  │                │  │                │  │proxy          │  │
+│  └───────┬────────┘  └───────┬────────┘  └──────┬────────┘  │
+└──────────┼───────────────────┼──────────────────┼────────────┘
+           │                   │                  │
+           ▼                   ▼                  ▼
+┌─────────────────────────────────────────────────────────────┐
+│                 Microsoft Graph API                          │
+│     graph.microsoft.com/v1.0                                 │
+└─────────────────────────────────────────────────────────────┘
+```
 
 ---
 
 ## Implementation Plan
 
-### Phase 1: Fix Credential Creation Integration
+### Phase 1: Microsoft OAuth Setup
 
-**1.1 Update Edge Function to Log Admin Actions**
+**1.1 Create Microsoft Auth Edge Function**
 
-Modify `supabase/functions/create-user-credentials/index.ts`:
-- Add database insert to `admin_audit_log` table after successful user creation
-- Log action type: `create_user_credentials`
-- Include target details: user email, CRM name, role assigned
+New file: `supabase/functions/ms-auth/index.ts`
+- Handle OAuth 2.0 authorization code flow
+- Exchange code for access/refresh tokens
+- Store tokens securely in database
+- Refresh tokens before expiration
 
-**1.2 Ensure Profile Data is Complete**
+**1.2 Database Schema for Tokens**
 
-The edge function already has retry logic but needs:
-- Wait longer (1 second instead of 500ms) for Supabase trigger
-- Add explicit verification that profile and role were created
-- Return error if critical data wasn't saved
+New table: `user_microsoft_tokens`
+- `user_id` (FK to profiles)
+- `access_token` (encrypted)
+- `refresh_token` (encrypted)
+- `expires_at` (timestamp)
+- `scopes` (jsonb array)
+
+**1.3 Connect Microsoft Account UI**
+
+Update Auth page or Settings to allow users to connect their Microsoft 365 account.
 
 ---
 
-### Phase 2: Admin Activity History System
+### Phase 2: Teams Integration
 
-**2.1 Create Admin Activity History Component**
+**2.1 Teams Chat Edge Function**
 
-New file: `src/components/admin/AdminActivityHistory.tsx`
+New file: `supabase/functions/ms-teams-proxy/index.ts`
+
+Endpoints:
+- `GET /chats` - List user's Teams chats
+- `GET /chats/{id}/messages` - Get messages from a chat
+- `POST /chats/{id}/messages` - Send message to chat
+- `GET /me/joinedTeams` - List joined teams
+- `GET /teams/{id}/channels` - List team channels
+- `POST /teams/{id}/channels/{id}/messages` - Post to channel
+
+**2.2 Teams Meetings Edge Function**
+
+New file: `supabase/functions/ms-teams-meetings/index.ts`
+
+Endpoints:
+- `GET /me/calendar/events` - List meetings
+- `POST /me/onlineMeetings` - Create Teams meeting
+- `DELETE /me/onlineMeetings/{id}` - Cancel meeting
+
+**2.3 Teams Sidebar Component**
+
+New file: `src/components/microsoft/TeamsSidebar.tsx`
 
 Features:
-- Display all actions from `admin_audit_log` table
-- Filter by action type (credential creation, team changes, password resets)
-- Show who performed action, target user, and timestamp
-- Search and date range filtering
-
-**2.2 Update Admin Dashboard**
-
-Add new tab/section to `src/pages/AdminDashboard.tsx`:
-- "Activity History" quick action
-- Activity feed on dashboard showing recent admin actions
-- Link to full history view
-
-**2.3 Log All Administrative Actions**
-
-Update these functions to log to `admin_audit_log`:
-- `create-user-credentials` - user creation
-- `generate-admin-password` - password resets
-- `update-user-password` - password changes
-- Team member additions/removals in `TeamProfileManager.tsx`
-- Profile edits in `UserProfileEditor.tsx`
+- Chat list with unread indicators
+- Message thread view
+- Compose new message
+- Quick meeting scheduler
+- Real-time message notifications
 
 ---
 
-### Phase 3: Complete User Management Features
+### Phase 3: Outlook Integration
 
-**3.1 Add Delete User Functionality**
+**3.1 Outlook Mail Edge Function**
 
-Create edge function: `supabase/functions/delete-user/index.ts`
-- Require admin role
-- Delete from Supabase Auth
-- Cascade delete from profiles, user_roles
-- Log action to audit history
+New file: `supabase/functions/ms-outlook-proxy/index.ts`
 
-**3.2 Add View User Details Dialog**
+Endpoints:
+- `GET /me/messages` - List inbox messages
+- `GET /me/messages/{id}` - Get single email
+- `POST /me/sendMail` - Send email
+- `PATCH /me/messages/{id}` - Mark read/unread
+- `DELETE /me/messages/{id}` - Delete email
 
-Update `src/pages/AdminDashboard.tsx`:
-- Click on user opens detailed view
-- Shows all profile fields, role, team, last login
-- Shows action history for that user
+**3.2 Outlook Calendar Edge Function**
 
-**3.3 Enhance User Profile Editor**
+New file: `supabase/functions/ms-calendar-proxy/index.ts`
 
-Update `src/components/admin/UserProfileEditor.tsx`:
-- Add confirmation dialogs for critical changes
-- Log all profile changes to audit history
-- Show change history per user
+Endpoints:
+- `GET /me/calendar/events` - List calendar events
+- `POST /me/calendar/events` - Create event
+- `PATCH /me/calendar/events/{id}` - Update event
+- `DELETE /me/calendar/events/{id}` - Delete event
 
----
+**3.3 Outlook Sidebar Component**
 
-### Phase 4: Team Profile Management History
+New file: `src/components/microsoft/OutlookSidebar.tsx`
 
-**4.1 Log Team Changes**
+Features:
+- Inbox view with preview
+- Email composition modal
+- Reply/Forward actions
+- Folder navigation (Inbox, Sent, Drafts)
 
-Update `src/components/role-overview/TeamProfileManager.tsx`:
-- Log member additions to `admin_audit_log`
-- Log member removals
-- Log team leader assignments
-- Log team creation
+**3.4 Calendar Sidebar Component**
 
-**4.2 Create Team History Tab**
+New file: `src/components/microsoft/CalendarSidebar.tsx`
 
-Add to Team Profile Manager:
-- Show recent changes for selected team
-- Display who made changes and when
-
----
-
-### Phase 5: Database Schema Updates
-
-**5.1 Add Action Types to Audit Log**
-
-Migration to add support for:
-- `create_user_credentials`
-- `delete_user`
-- `update_user_profile`
-- `reset_user_password`
-- `add_team_member`
-- `remove_team_member`
-- `set_team_leader`
-- `create_team`
+Features:
+- Day/Week view
+- Event creation dialog
+- Sync with Teams meetings
+- Event reminders
 
 ---
 
-## Technical Details
+### Phase 4: Sidebar Integration
 
-### Files to Create
+**4.1 Update App Sidebar**
+
+Modify `src/components/layout/AppSidebar.tsx`:
+- Add Microsoft Teams icon/link
+- Add Outlook Mail icon/link
+- Add Calendar icon/link
+- Show notification badges
+
+**4.2 Create Collapsible Panels**
+
+New layout allowing side panels to overlay or dock:
+- Teams panel (right side)
+- Outlook panel (right side)
+- Calendar panel (right side)
+
+---
+
+### Phase 5: Database Logging
+
+**5.1 Microsoft Activity Log Table**
+
+New table: `microsoft_activity_log`
+- `id` (uuid)
+- `user_id` (FK)
+- `action_type` (email_sent, chat_message, meeting_created, etc.)
+- `target_details` (jsonb - recipient, subject, etc.)
+- `created_at` (timestamp)
+
+**5.2 Log All Actions**
+
+Every Microsoft Graph API call is logged:
+- Emails sent/received
+- Chat messages sent
+- Meetings created/joined
+- Calendar events modified
+
+---
+
+## Files to Create
 
 | File | Purpose |
 |------|---------|
-| `src/components/admin/AdminActivityHistory.tsx` | Full activity log component |
-| `supabase/functions/delete-user/index.ts` | User deletion edge function |
+| `supabase/functions/ms-auth/index.ts` | OAuth token management |
+| `supabase/functions/ms-teams-proxy/index.ts` | Teams chat API proxy |
+| `supabase/functions/ms-teams-meetings/index.ts` | Teams meetings API |
+| `supabase/functions/ms-outlook-proxy/index.ts` | Outlook mail API |
+| `supabase/functions/ms-calendar-proxy/index.ts` | Calendar API |
+| `src/components/microsoft/TeamsSidebar.tsx` | Teams chat UI |
+| `src/components/microsoft/OutlookSidebar.tsx` | Email UI |
+| `src/components/microsoft/CalendarSidebar.tsx` | Calendar UI |
+| `src/components/microsoft/MicrosoftAuthButton.tsx` | Connect account |
+| `src/hooks/useMicrosoftAuth.ts` | Auth state management |
+| `src/hooks/useTeamsChat.ts` | Teams chat hooks |
+| `src/hooks/useOutlookMail.ts` | Email hooks |
+| `src/hooks/useOutlookCalendar.ts` | Calendar hooks |
 
-### Files to Modify
+## Files to Modify
 
 | File | Changes |
 |------|---------|
-| `supabase/functions/create-user-credentials/index.ts` | Add audit logging |
-| `src/pages/AdminDashboard.tsx` | Add activity tab, user details dialog |
-| `src/components/admin/UserProfileEditor.tsx` | Add audit logging on changes |
-| `src/components/role-overview/TeamProfileManager.tsx` | Add audit logging |
-| `supabase/functions/update-user-password/index.ts` | Add audit logging |
-| `supabase/functions/generate-admin-password/index.ts` | Add audit logging |
-
-### Database Changes
-
-Migration for inserting audit log entries from edge functions (using RPC or direct insert with admin client).
+| `src/components/layout/AppSidebar.tsx` | Add Microsoft integration links |
+| `src/components/layout/MainLayout.tsx` | Add side panel slots |
+| `supabase/config.toml` | Add new edge function configs |
 
 ---
 
-## User Flow After Implementation
+## Database Migrations Required
 
-### Admin Creates User
-1. Admin fills credential form and clicks "Generate & Send Credentials"
-2. Edge function creates user in Supabase Auth
-3. Profile is created/updated with all details
-4. Role is assigned
-5. Action is logged to `admin_audit_log`
-6. Admin sees success with credentials
-7. New user appears immediately in "Recent Users" list
-8. Activity shows in "Admin Activity History"
-
-### New User First Login
-1. User goes to `assisthubvo.lovable.app/auth`
-2. Enters CRM name and temporary password
-3. System looks up email from CRM name
-4. Login succeeds, `must_reset_password` is true
-5. Password Reset Dialog appears immediately
-6. User creates new permanent password
-7. Password is updated, flag is cleared
-8. User is redirected to role-appropriate dashboard:
-   - Admin → `/admin`
-   - RTA/Reporting → `/metrics-dashboard`
-   - All others → `/` (home)
-
-### Admin Views Activity
-1. Admin clicks "Activity History" on dashboard
-2. Sees all credential creations, team changes, password resets
-3. Can filter by action type, date, or user
-4. Can click any entry for full details
+1. **user_microsoft_tokens** - Store OAuth tokens per user
+2. **microsoft_activity_log** - Log all Microsoft actions
 
 ---
 
 ## Security Considerations
 
-- All audit log inserts use admin service role key
-- RLS on `admin_audit_log` restricts viewing to admin role only
-- Delete operations require confirmation and are logged
-- No sensitive data (passwords) stored in audit details
+- Access tokens stored encrypted in database
+- Refresh tokens rotated on each use
+- User can only access their own Microsoft data
+- All API calls go through edge functions (no direct Graph API from frontend)
+- Admin audit log captures Microsoft-related actions
+
+---
+
+## Miro Documentation
+
+Visual flow diagrams will be created in the existing Miro workspace (Board ID: `uXjVGHKq4pk=`) documenting:
+- OAuth authentication flow
+- Teams message flow
+- Outlook email flow
+- Calendar sync flow
+
+---
+
+## Required User Action
+
+Before implementation can begin, you need to:
+
+1. **Create Azure AD App** at https://portal.azure.com
+   - Go to Azure Active Directory → App registrations → New registration
+   - Set redirect URI to: `https://assisthubvo.lovable.app/auth/callback/microsoft`
+   - Note the Application (client) ID
+   - Create a client secret under Certificates & secrets
+
+2. **Configure API Permissions**
+   - Add all permissions listed above
+   - Grant admin consent if required
+
+3. **Provide the Client Secret**
+   - The `MICROSOFT_CLIENT_ID` and `MICROSOFT_TENANT_ID` secrets already exist
+   - You'll need to provide the new `MICROSOFT_CLIENT_SECRET`
 
 ---
 
 ## Testing Checklist
 
 After implementation:
-1. Create new user via credentials dialog - verify appears in users list
-2. New user logs in with temporary password - verify password reset required
-3. New user sets permanent password - verify redirect to correct dashboard
-4. Delete a user - verify removed from all tables
-5. Edit user profile - verify changes logged
-6. Add/remove team members - verify logged in activity
-7. View activity history - verify all actions appear with correct details
+1. Connect Microsoft account via OAuth flow
+2. View Teams chats and send a message
+3. Schedule a Teams meeting
+4. View Outlook inbox and read an email
+5. Compose and send an email
+6. Create a calendar event
+7. Verify all actions logged to database
+8. Verify notifications appear in sidebar
 
