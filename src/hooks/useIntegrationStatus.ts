@@ -30,6 +30,7 @@ const EDGE_FUNCTIONS: EdgeFunctionStatus[] = [
   { name: 'create-user-credentials', status: 'deployed', description: 'Creates new user accounts', category: 'auth' },
   { name: 'update-user-password', status: 'deployed', description: 'Updates user passwords', category: 'auth' },
   { name: 'seed-admin-users', status: 'deployed', description: 'Seeds initial admin users', category: 'auth' },
+  { name: 'google-auth', status: 'deployed', description: 'Google OAuth authentication', category: 'auth' },
   
   // n8n Integration Functions
   { name: 'n8n-ticket-routing', status: 'deployed', description: 'Smart ticket assignment via n8n', category: 'n8n' },
@@ -40,6 +41,8 @@ const EDGE_FUNCTIONS: EdgeFunctionStatus[] = [
   { name: 'generate-excel-report', status: 'deployed', description: 'Generates Excel reports', category: 'data' },
   { name: 'generate-powerpoint-review', status: 'deployed', description: 'Creates PowerPoint presentations', category: 'data' },
   { name: 'seed-test-data', status: 'deployed', description: 'Seeds test data for development', category: 'data' },
+  { name: 'backend-sync-history', status: 'deployed', description: 'Tracks sync operations history', category: 'data' },
+  { name: 'google-drive-backup', status: 'deployed', description: 'Google Drive backup operations', category: 'data' },
   
   // Utility Functions
   { name: 'transcribe-call', status: 'deployed', description: 'Transcribes audio calls', category: 'utility' },
@@ -49,6 +52,8 @@ const EDGE_FUNCTIONS: EdgeFunctionStatus[] = [
   { name: 'elevenlabs-tts', status: 'deployed', description: 'Text-to-speech conversion', category: 'utility' },
   { name: 'send-coaching-notification', status: 'deployed', description: 'Sends coaching notifications', category: 'utility' },
   { name: 'miro-workspace-config', status: 'deployed', description: 'Miro workspace configuration', category: 'utility' },
+  { name: 'google-mail-proxy', status: 'deployed', description: 'Gmail API proxy', category: 'utility' },
+  { name: 'google-chat-proxy', status: 'deployed', description: 'Google Chat API proxy', category: 'utility' },
 ];
 
 export function useIntegrationStatus() {
