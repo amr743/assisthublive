@@ -27,6 +27,7 @@ import RoleOverview from "./pages/RoleOverview";
 import Planner from "./pages/Planner";
 import SystemSettings from "./pages/SystemSettings";
 import SharePointDatabase from "./pages/SharePointDatabase";
+import MicrosoftCallback from "./pages/MicrosoftCallback";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -126,6 +127,7 @@ const App = () => (
                 </ProtectedRoute>
               } />
               <Route path="/auth" element={<Auth />} />
+              <Route path="/auth/callback/microsoft" element={<MicrosoftCallback />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>

@@ -1,11 +1,12 @@
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from './AppSidebar';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
-import { Bell, FlaskConical } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { UniversalSearch } from './UniversalSearch';
 import { LanguageToggle } from './LanguageToggle';
+import { MicrosoftSidePanel } from '@/components/microsoft/MicrosoftSidePanel';
+
 interface MainLayoutProps {
   children: React.ReactNode;
 }
@@ -62,6 +63,9 @@ export function MainLayout({
               <span className="text-sm font-medium text-foreground hidden md:block">
                 {profile?.name || 'User'}
               </span>
+              
+              {/* Microsoft 365 Integration */}
+              <MicrosoftSidePanel />
               
               {/* Language Toggle (EN/CN) */}
               <LanguageToggle />
