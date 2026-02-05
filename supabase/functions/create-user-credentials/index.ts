@@ -126,19 +126,98 @@ serve(async (req) => {
       );
     }
 
-    // Check if email already exists
+    // Check if email already exists - if so, reset their password
     const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
-    const emailExists = existingUsers?.users?.some(u => u.email === gmail);
-
-    if (emailExists) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Email already registered' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
+    const existingUser = existingUsers?.users?.find(u => u.email === gmail);
 
     // Generate temporary password
     const temporaryPassword = generatePassword();
+
+    // If user exists, reset their password and return new credentials
+    if (existingUser) {
+      console.log('User exists, resetting password:', { email: gmail, userId: existingUser.id });
+      
+      // Update password
+      const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+        existingUser.id,
+        { password: temporaryPassword }
+      );
+
+      if (updateError) {
+        console.error('Error resetting password:', updateError);
+        throw updateError;
+      }
+
+      // Update profile to require password reset
+      await supabaseAdmin
+        .from('profiles')
+        .update({ must_reset_password: true })
+        .eq('user_id', existingUser.id);
+
+      // Get existing profile info
+      const { data: existingProfileData } = await supabaseAdmin
+        .from('profiles')
+        .select('crm_name')
+        .eq('user_id', existingUser.id)
+        .single();
+
+      // Send reset email
+      const resendApiKey = Deno.env.get('RESEND_API_KEY');
+      let emailSent = false;
+      
+      if (resendApiKey) {
+        const resend = new Resend(resendApiKey);
+        try {
+          const { error: emailError } = await resend.emails.send({
+            from: '51Talk AssistHub <onboarding@resend.dev>',
+            to: [gmail],
+            subject: '51Talk AssistHub - Password Reset',
+            html: `
+              <!DOCTYPE html>
+              <html>
+              <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 40px 20px; background-color: #f5f5f5;">
+                <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; padding: 40px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                  <h1 style="color: #f97316; margin: 0 0 20px 0; font-size: 24px;">Password Reset</h1>
+                  <p style="color: #4a4a4a; margin: 0 0 24px 0; font-size: 16px;">Your password has been reset by an administrator.</p>
+                  <div style="background: #f8f9fa; border-radius: 8px; padding: 24px; margin: 0 0 24px 0;">
+                    <div style="margin-bottom: 16px;">
+                      <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">CRM Name</p>
+                      <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${existingProfileData?.crm_name || crmName}</p>
+                    </div>
+                    <div>
+                      <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">New Temporary Password</p>
+                      <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${temporaryPassword}</p>
+                    </div>
+                  </div>
+                  <p style="color: #4a4a4a; margin: 0; font-size: 14px;">Login at <a href="https://assisthubvo.lovable.app/auth" style="color: #f97316;">assisthubvo.lovable.app/auth</a></p>
+                </div>
+              </body>
+              </html>
+            `,
+          });
+          if (!emailError) emailSent = true;
+        } catch (e) {
+          console.error('Email error:', e);
+        }
+      }
+
+      const emailParts = gmail.split('@');
+      const maskedEmail = emailParts[0].substring(0, 2) + '****@' + emailParts[1];
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          message: `Password reset for existing user`,
+          emailSent,
+          maskedEmail,
+          temporaryPassword,
+          crmName: existingProfileData?.crm_name || crmName,
+          loginUrl: 'https://assisthubvo.lovable.app/auth',
+          isReset: true
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
 
     // LOG ADMIN ACTION
     console.log('Admin creating user:', {
