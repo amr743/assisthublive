@@ -1175,6 +1175,30 @@ export type Database = {
           },
         ]
       }
+      google_activity_log: {
+        Row: {
+          action_type: string
+          created_at: string
+          id: string
+          target_details: Json | null
+          user_id: string
+        }
+        Insert: {
+          action_type: string
+          created_at?: string
+          id?: string
+          target_details?: Json | null
+          user_id: string
+        }
+        Update: {
+          action_type?: string
+          created_at?: string
+          id?: string
+          target_details?: Json | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       knowledge_articles: {
         Row: {
           article_number: string | null
@@ -1331,30 +1355,6 @@ export type Database = {
           import_date?: string
           raw_data?: Json
           team_name?: string | null
-        }
-        Relationships: []
-      }
-      microsoft_activity_log: {
-        Row: {
-          action_type: string
-          created_at: string
-          id: string
-          target_details: Json | null
-          user_id: string
-        }
-        Insert: {
-          action_type: string
-          created_at?: string
-          id?: string
-          target_details?: Json | null
-          user_id: string
-        }
-        Update: {
-          action_type?: string
-          created_at?: string
-          id?: string
-          target_details?: Json | null
-          user_id?: string
         }
         Relationships: []
       }
@@ -1842,14 +1842,14 @@ export type Database = {
           },
         ]
       }
-      user_microsoft_tokens: {
+      user_google_tokens: {
         Row: {
           access_token: string
           created_at: string
           expires_at: string
           id: string
-          refresh_token: string
-          scopes: Json
+          refresh_token: string | null
+          scopes: Json | null
           updated_at: string
           user_id: string
         }
@@ -1858,8 +1858,8 @@ export type Database = {
           created_at?: string
           expires_at: string
           id?: string
-          refresh_token: string
-          scopes?: Json
+          refresh_token?: string | null
+          scopes?: Json | null
           updated_at?: string
           user_id: string
         }
@@ -1868,8 +1868,8 @@ export type Database = {
           created_at?: string
           expires_at?: string
           id?: string
-          refresh_token?: string
-          scopes?: Json
+          refresh_token?: string | null
+          scopes?: Json | null
           updated_at?: string
           user_id?: string
         }

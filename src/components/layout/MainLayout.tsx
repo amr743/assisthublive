@@ -5,7 +5,7 @@ import { Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { UniversalSearch } from './UniversalSearch';
 import { LanguageToggle } from './LanguageToggle';
-import { MicrosoftSidePanel } from '@/components/microsoft/MicrosoftSidePanel';
+import { GoogleSidePanel } from '@/components/google/GoogleSidePanel';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -64,8 +64,8 @@ export function MainLayout({
                 {profile?.name || 'User'}
               </span>
               
-              {/* Microsoft 365 Integration */}
-              <MicrosoftSidePanel />
+              {/* Google Workspace Integration */}
+              <GoogleSidePanel />
               
               {/* Language Toggle (EN/CN) */}
               <LanguageToggle />

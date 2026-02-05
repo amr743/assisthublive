@@ -7,8 +7,8 @@ const corsHeaders = {
 };
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('ghhhh') ?? '';
-const GRAPH_API_BASE = 'https://graph.microsoft.com/v1.0';
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1';
 
 async function getAccessToken(userId: string): Promise<string | null> {
   const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -16,16 +16,18 @@ async function getAccessToken(userId: string): Promise<string | null> {
   });
 
   const { data, error } = await adminClient
-    .from('user_microsoft_tokens')
+    .from('user_google_tokens')
     .select('access_token, expires_at')
     .eq('user_id', userId)
     .single();
 
   if (error || !data) {
+    console.error('No Google tokens found for user:', userId);
     return null;
   }
 
   if (new Date(data.expires_at) < new Date()) {
+    console.log('Token expired, needs refresh');
     return null;
   }
 
@@ -37,14 +39,14 @@ async function logActivity(userId: string, actionType: string, details: Record<s
     auth: { autoRefreshToken: false, persistSession: false }
   });
 
-  await adminClient.from('microsoft_activity_log').insert({
+  await adminClient.from('google_activity_log').insert({
     user_id: userId,
     action_type: actionType,
     target_details: details
   });
 }
 
-async function graphApiRequest(
+async function gmailApiRequest(
   accessToken: string,
   endpoint: string,
   method: string = 'GET',
@@ -62,7 +64,7 @@ async function graphApiRequest(
     options.body = JSON.stringify(body);
   }
 
-  return fetch(`${GRAPH_API_BASE}${endpoint}`, options);
+  return fetch(`${GMAIL_API_BASE}${endpoint}`, options);
 }
 
 serve(async (req) => {
@@ -92,7 +94,7 @@ serve(async (req) => {
 
     const accessToken = await getAccessToken(user.id);
     if (!accessToken) {
-      return new Response(JSON.stringify({ error: 'Microsoft account not connected or token expired' }), {
+      return new Response(JSON.stringify({ error: 'Google account not connected or token expired' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
@@ -101,16 +103,18 @@ serve(async (req) => {
     const url = new URL(req.url);
     const action = url.searchParams.get('action');
 
-    // List inbox messages
+    // List messages (inbox)
     if (action === 'list-messages') {
-      const folder = url.searchParams.get('folder') || 'inbox';
-      const top = url.searchParams.get('top') || '25';
-      const skip = url.searchParams.get('skip') || '0';
+      const maxResults = url.searchParams.get('maxResults') || '20';
+      const labelIds = url.searchParams.get('labelIds') || 'INBOX';
+      const pageToken = url.searchParams.get('pageToken') || '';
 
-      const response = await graphApiRequest(
-        accessToken,
-        `/me/mailFolders/${folder}/messages?$top=${top}&$skip=${skip}&$orderby=receivedDateTime desc&$select=id,subject,from,receivedDateTime,isRead,bodyPreview,hasAttachments`
-      );
+      let endpoint = `/users/me/messages?maxResults=${maxResults}&labelIds=${labelIds}`;
+      if (pageToken) {
+        endpoint += `&pageToken=${pageToken}`;
+      }
+
+      const response = await gmailApiRequest(accessToken, endpoint);
       const data = await response.json();
 
       if (!response.ok) {
@@ -136,7 +140,7 @@ serve(async (req) => {
         });
       }
 
-      const response = await graphApiRequest(accessToken, `/me/messages/${messageId}`);
+      const response = await gmailApiRequest(accessToken, `/users/me/messages/${messageId}?format=full`);
       const data = await response.json();
 
       if (!response.ok) {
@@ -153,61 +157,56 @@ serve(async (req) => {
     }
 
     // Send email
-    if (action === 'send-email') {
-      const { to, cc, subject, body, bodyType } = await req.json();
-      
-      if (!to || !subject || !body) {
+    if (action === 'send-message') {
+      const { to, subject, body: emailBody } = await req.json();
+      if (!to || !subject || !emailBody) {
         return new Response(JSON.stringify({ error: 'To, subject, and body required' }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
 
-      const toRecipients = Array.isArray(to) ? to : [to];
-      const ccRecipients = cc ? (Array.isArray(cc) ? cc : [cc]) : [];
+      // Create RFC 2822 formatted email
+      const email = [
+        `To: ${to}`,
+        `Subject: ${subject}`,
+        'Content-Type: text/html; charset=utf-8',
+        '',
+        emailBody
+      ].join('\r\n');
 
-      const emailPayload = {
-        message: {
-          subject,
-          body: {
-            contentType: bodyType || 'HTML',
-            content: body
-          },
-          toRecipients: toRecipients.map((email: string) => ({
-            emailAddress: { address: email }
-          })),
-          ccRecipients: ccRecipients.map((email: string) => ({
-            emailAddress: { address: email }
-          }))
-        },
-        saveToSentItems: true
-      };
+      // Base64url encode the email
+      const encodedEmail = btoa(email)
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
 
-      const response = await graphApiRequest(accessToken, '/me/sendMail', 'POST', emailPayload);
+      const response = await gmailApiRequest(
+        accessToken,
+        '/users/me/messages/send',
+        'POST',
+        { raw: encodedEmail }
+      );
+      const data = await response.json();
 
-      if (!response.ok && response.status !== 202) {
-        const data = await response.json();
-        console.error('Failed to send email:', data);
-        return new Response(JSON.stringify({ error: 'Failed to send email', details: data }), {
+      if (!response.ok) {
+        console.error('Failed to send message:', data);
+        return new Response(JSON.stringify({ error: 'Failed to send message', details: data }), {
           status: response.status,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
 
-      await logActivity(user.id, 'email_sent', { 
-        toCount: toRecipients.length, 
-        ccCount: ccRecipients.length,
-        subject: subject.substring(0, 50)
-      });
+      await logActivity(user.id, 'email_sent', { to, subject });
 
-      return new Response(JSON.stringify({ success: true }), {
+      return new Response(JSON.stringify(data), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
 
-    // Mark as read/unread
-    if (action === 'mark-read') {
-      const { messageId, isRead } = await req.json();
+    // Modify message (mark as read/unread, archive, etc.)
+    if (action === 'modify-message') {
+      const { messageId, addLabelIds, removeLabelIds } = await req.json();
       if (!messageId) {
         return new Response(JSON.stringify({ error: 'Message ID required' }), {
           status: 400,
@@ -215,29 +214,31 @@ serve(async (req) => {
         });
       }
 
-      const response = await graphApiRequest(
+      const response = await gmailApiRequest(
         accessToken,
-        `/me/messages/${messageId}`,
-        'PATCH',
-        { isRead: isRead !== false }
+        `/users/me/messages/${messageId}/modify`,
+        'POST',
+        { addLabelIds: addLabelIds || [], removeLabelIds: removeLabelIds || [] }
       );
+      const data = await response.json();
 
       if (!response.ok) {
-        const data = await response.json();
-        console.error('Failed to update message:', data);
-        return new Response(JSON.stringify({ error: 'Failed to update message', details: data }), {
+        console.error('Failed to modify message:', data);
+        return new Response(JSON.stringify({ error: 'Failed to modify message', details: data }), {
           status: response.status,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
 
-      return new Response(JSON.stringify({ success: true }), {
+      await logActivity(user.id, 'email_modified', { messageId, addLabelIds, removeLabelIds });
+
+      return new Response(JSON.stringify(data), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
 
-    // Delete message
-    if (action === 'delete-message') {
+    // Delete message (trash)
+    if (action === 'trash-message') {
       const { messageId } = await req.json();
       if (!messageId) {
         return new Response(JSON.stringify({ error: 'Message ID required' }), {
@@ -246,32 +247,36 @@ serve(async (req) => {
         });
       }
 
-      const response = await graphApiRequest(accessToken, `/me/messages/${messageId}`, 'DELETE');
+      const response = await gmailApiRequest(
+        accessToken,
+        `/users/me/messages/${messageId}/trash`,
+        'POST'
+      );
+      const data = await response.json();
 
-      if (!response.ok && response.status !== 204) {
-        const data = await response.json();
-        console.error('Failed to delete message:', data);
-        return new Response(JSON.stringify({ error: 'Failed to delete message', details: data }), {
+      if (!response.ok) {
+        console.error('Failed to trash message:', data);
+        return new Response(JSON.stringify({ error: 'Failed to trash message', details: data }), {
           status: response.status,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
 
-      await logActivity(user.id, 'email_deleted', { messageId });
+      await logActivity(user.id, 'email_trashed', { messageId });
 
-      return new Response(JSON.stringify({ success: true }), {
+      return new Response(JSON.stringify(data), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
 
-    // Get mail folders
-    if (action === 'list-folders') {
-      const response = await graphApiRequest(accessToken, '/me/mailFolders?$top=50');
+    // Get labels
+    if (action === 'list-labels') {
+      const response = await gmailApiRequest(accessToken, '/users/me/labels');
       const data = await response.json();
 
       if (!response.ok) {
-        console.error('Failed to list folders:', data);
-        return new Response(JSON.stringify({ error: 'Failed to fetch folders', details: data }), {
+        console.error('Failed to list labels:', data);
+        return new Response(JSON.stringify({ error: 'Failed to fetch labels', details: data }), {
           status: response.status,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
@@ -282,31 +287,13 @@ serve(async (req) => {
       });
     }
 
-    // Get unread count
-    if (action === 'unread-count') {
-      const response = await graphApiRequest(accessToken, '/me/mailFolders/inbox?$select=unreadItemCount');
-      const data = await response.json();
-
-      if (!response.ok) {
-        console.error('Failed to get unread count:', data);
-        return new Response(JSON.stringify({ error: 'Failed to fetch unread count', details: data }), {
-          status: response.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
-      }
-
-      return new Response(JSON.stringify({ unreadCount: data.unreadItemCount }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
-    }
-
     return new Response(JSON.stringify({ error: 'Invalid action' }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
 
   } catch (error) {
-    console.error('Outlook proxy error:', error);
+    console.error('Gmail proxy error:', error);
     return new Response(JSON.stringify({ error: error.message }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }

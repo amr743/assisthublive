@@ -2,25 +2,19 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 
-interface MicrosoftAuthStatus {
+interface GoogleAuthStatus {
   connected: boolean;
   expired: boolean;
   scopes: string[];
 }
 
-export function useMicrosoftAuth() {
-  const [status, setStatus] = useState<MicrosoftAuthStatus>({ connected: false, expired: false, scopes: [] });
+export function useGoogleAuth() {
+  const [status, setStatus] = useState<GoogleAuthStatus>({ connected: false, expired: false, scopes: [] });
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
 
   const checkStatus = useCallback(async () => {
     try {
-      const { data, error } = await supabase.functions.invoke('ms-auth', {
-        body: null,
-        method: 'GET',
-      });
-
-      // Use query parameter approach
       const { data: session } = await supabase.auth.getSession();
       if (!session?.session) {
         setStatus({ connected: false, expired: false, scopes: [] });
@@ -29,7 +23,7 @@ export function useMicrosoftAuth() {
       }
 
       const response = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ms-auth?action=check-status`,
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-auth?action=check-status`,
         {
           headers: {
             'Authorization': `Bearer ${session.session.access_token}`,
@@ -45,7 +39,7 @@ export function useMicrosoftAuth() {
         scopes: result.scopes || []
       });
     } catch (error) {
-      console.error('Failed to check Microsoft auth status:', error);
+      console.error('Failed to check Google auth status:', error);
       setStatus({ connected: false, expired: false, scopes: [] });
     } finally {
       setLoading(false);
@@ -59,7 +53,7 @@ export function useMicrosoftAuth() {
   const initiateAuth = useCallback(async () => {
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ms-auth?action=get-auth-url`,
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-auth?action=get-auth-url`,
         {
           headers: {
             'Content-Type': 'application/json',
@@ -74,15 +68,15 @@ export function useMicrosoftAuth() {
       }
 
       // Store current URL to redirect back after OAuth
-      sessionStorage.setItem('microsoft_oauth_redirect', window.location.pathname);
+      sessionStorage.setItem('google_oauth_redirect', window.location.pathname);
       
-      // Redirect to Microsoft OAuth
+      // Redirect to Google OAuth
       window.location.href = authUrl;
     } catch (error) {
-      console.error('Failed to initiate Microsoft auth:', error);
+      console.error('Failed to initiate Google auth:', error);
       toast({
         title: 'Connection Failed',
-        description: 'Could not connect to Microsoft. Please try again.',
+        description: 'Could not connect to Google. Please try again.',
         variant: 'destructive'
       });
     }
@@ -98,7 +92,7 @@ export function useMicrosoftAuth() {
       }
 
       const response = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ms-auth?action=exchange-code`,
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-auth?action=exchange-code`,
         {
           method: 'POST',
           headers: {
@@ -116,21 +110,21 @@ export function useMicrosoftAuth() {
       }
 
       toast({
-        title: 'Microsoft Connected',
-        description: 'Your Microsoft 365 account has been connected successfully.',
+        title: 'Google Connected',
+        description: 'Your Google account has been connected successfully.',
       });
 
       await checkStatus();
       
       // Redirect back to original page
-      const redirectPath = sessionStorage.getItem('microsoft_oauth_redirect') || '/';
-      sessionStorage.removeItem('microsoft_oauth_redirect');
+      const redirectPath = sessionStorage.getItem('google_oauth_redirect') || '/';
+      sessionStorage.removeItem('google_oauth_redirect');
       return redirectPath;
     } catch (error) {
-      console.error('Failed to complete Microsoft auth:', error);
+      console.error('Failed to complete Google auth:', error);
       toast({
         title: 'Connection Failed',
-        description: 'Could not complete Microsoft connection. Please try again.',
+        description: 'Could not complete Google connection. Please try again.',
         variant: 'destructive'
       });
       return '/';
@@ -145,7 +139,7 @@ export function useMicrosoftAuth() {
       if (!session?.session) return false;
 
       const response = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ms-auth?action=refresh-token`,
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-auth?action=refresh-token`,
         {
           method: 'POST',
           headers: {
@@ -164,7 +158,7 @@ export function useMicrosoftAuth() {
       await checkStatus();
       return true;
     } catch (error) {
-      console.error('Failed to refresh Microsoft token:', error);
+      console.error('Failed to refresh Google token:', error);
       return false;
     }
   }, [checkStatus]);
@@ -175,7 +169,7 @@ export function useMicrosoftAuth() {
       if (!session?.session) return;
 
       const response = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ms-auth?action=disconnect`,
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-auth?action=disconnect`,
         {
           method: 'POST',
           headers: {
@@ -192,16 +186,16 @@ export function useMicrosoftAuth() {
       }
 
       toast({
-        title: 'Microsoft Disconnected',
-        description: 'Your Microsoft 365 account has been disconnected.',
+        title: 'Google Disconnected',
+        description: 'Your Google account has been disconnected.',
       });
 
       setStatus({ connected: false, expired: false, scopes: [] });
     } catch (error) {
-      console.error('Failed to disconnect Microsoft:', error);
+      console.error('Failed to disconnect Google:', error);
       toast({
         title: 'Disconnect Failed',
-        description: 'Could not disconnect Microsoft account. Please try again.',
+        description: 'Could not disconnect Google account. Please try again.',
         variant: 'destructive'
       });
     }
