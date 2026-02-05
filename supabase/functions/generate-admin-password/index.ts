@@ -162,6 +162,31 @@ serve(async (req) => {
       // Don't fail the whole operation, password was already set
     }
 
+    // Log to admin audit log
+    const authHeader = req.headers.get('authorization');
+    let adminUserId = null;
+    if (authHeader) {
+      const token = authHeader.replace('Bearer ', '');
+      const { data: { user: adminUser } } = await supabaseAdmin.auth.getUser(token);
+      adminUserId = adminUser?.id;
+    }
+
+    if (adminUserId) {
+      await supabaseAdmin
+        .from('admin_audit_log')
+        .insert({
+          admin_id: adminUserId,
+          action_type: 'reset_admin_password',
+          target_type: 'user',
+          target_id: userId,
+          target_details: {
+            email: userEmail,
+            name: profileData?.name || 'Unknown',
+            crm_name: profileData?.crm_name || null
+          }
+        });
+    }
+
     console.log(`Generated temporary password for admin: ${userEmail} at ${new Date().toISOString()}`);
 
     return new Response(

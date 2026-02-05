@@ -130,6 +130,8 @@ export function TeamProfileManager() {
     if (!selectedTeam) return;
     
     setIsLoading(true);
+    const userToAdd = availableUsers.find(u => u.user_id === userId);
+    
     const { error } = await supabase
       .from('profiles')
       .update({ team_id: selectedTeam })
@@ -138,6 +140,22 @@ export function TeamProfileManager() {
     if (error) {
       toast.error('Failed to add member');
     } else {
+      // Log to audit
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('admin_audit_log').insert({
+          admin_id: user.id,
+          action_type: 'add_team_member',
+          target_type: 'team',
+          target_id: selectedTeam,
+          target_details: {
+            team_name: currentTeam?.name,
+            member_id: userId,
+            member_name: userToAdd?.name,
+            member_crm: userToAdd?.crm_name
+          }
+        });
+      }
       toast.success('Member added to team');
       fetchTeamMembers(selectedTeam);
       fetchAvailableUsers();
@@ -148,6 +166,8 @@ export function TeamProfileManager() {
 
   const handleRemoveMember = async (userId: string) => {
     setIsLoading(true);
+    const memberToRemove = teamMembers.find(m => m.user_id === userId);
+    
     const { error } = await supabase
       .from('profiles')
       .update({ team_id: null })
@@ -156,6 +176,22 @@ export function TeamProfileManager() {
     if (error) {
       toast.error('Failed to remove member');
     } else {
+      // Log to audit
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('admin_audit_log').insert({
+          admin_id: user.id,
+          action_type: 'remove_team_member',
+          target_type: 'team',
+          target_id: selectedTeam,
+          target_details: {
+            team_name: currentTeam?.name,
+            member_id: userId,
+            member_name: memberToRemove?.name,
+            member_crm: memberToRemove?.crm_name
+          }
+        });
+      }
       toast.success('Member removed from team');
       fetchTeamMembers(selectedTeam);
       fetchAvailableUsers();
@@ -167,6 +203,8 @@ export function TeamProfileManager() {
     if (!selectedTeam) return;
     
     setIsLoading(true);
+    const leaderMember = teamMembers.find(m => m.user_id === userId);
+    
     const { error } = await supabase
       .from('teams')
       .update({ leader_id: userId })
@@ -175,6 +213,22 @@ export function TeamProfileManager() {
     if (error) {
       toast.error('Failed to set team leader');
     } else {
+      // Log to audit
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('admin_audit_log').insert({
+          admin_id: user.id,
+          action_type: 'set_team_leader',
+          target_type: 'team',
+          target_id: selectedTeam,
+          target_details: {
+            team_name: currentTeam?.name,
+            leader_id: userId,
+            leader_name: leaderMember?.name,
+            leader_crm: leaderMember?.crm_name
+          }
+        });
+      }
       toast.success('Team leader updated');
       fetchTeams();
     }
@@ -185,13 +239,28 @@ export function TeamProfileManager() {
     if (!newTeamName.trim()) return;
     
     setIsLoading(true);
-    const { error } = await supabase
+    const { data: newTeam, error } = await supabase
       .from('teams')
-      .insert({ name: newTeamName.trim() });
+      .insert({ name: newTeamName.trim() })
+      .select()
+      .single();
 
     if (error) {
       toast.error('Failed to create team');
     } else {
+      // Log to audit
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('admin_audit_log').insert({
+          admin_id: user.id,
+          action_type: 'create_team',
+          target_type: 'team',
+          target_id: newTeam?.id,
+          target_details: {
+            team_name: newTeamName.trim()
+          }
+        });
+      }
       toast.success('Team created');
       setNewTeamName('');
       setIsCreateTeamOpen(false);
