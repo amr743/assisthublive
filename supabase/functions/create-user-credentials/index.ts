@@ -168,14 +168,54 @@ serve(async (req) => {
         throw updateError;
       }
 
-      // Update profile to require password reset
-      await supabaseAdmin
+      // Ensure profile exists for this user (might be missing due to old bug)
+      const { data: existingProfileData, error: profileCheckError } = await supabaseAdmin
         .from('profiles')
-        .update({ must_reset_password: true })
-        .eq('user_id', existingUser.id);
+        .select('id, crm_name')
+        .eq('user_id', existingUser.id)
+        .single();
 
-      // Get existing profile info
-      const { data: existingProfileData } = await supabaseAdmin
+      if (profileCheckError || !existingProfileData) {
+        // Profile doesn't exist - create it
+        console.log('Creating missing profile for existing user:', existingUser.id);
+        const { error: createProfileError } = await supabaseAdmin
+          .from('profiles')
+          .insert({
+            user_id: existingUser.id,
+            name: employeeName,
+            email: gmail,
+            crm_name: crmName,
+            position: position || null,
+            gmail_email: gmail,
+            phone_number: phoneNumber || null,
+            must_reset_password: true,
+            is_active: true
+          });
+
+        if (createProfileError) {
+          console.error('Error creating profile for existing user:', createProfileError);
+        }
+
+        // Also ensure role exists
+        const { error: roleInsertError } = await supabaseAdmin
+          .from('user_roles')
+          .insert({ user_id: existingUser.id, role: newUserRole })
+          .select()
+          .single();
+
+        if (roleInsertError && roleInsertError.code !== '23505') { // Ignore duplicate key
+          console.error('Error creating role for existing user:', roleInsertError);
+        }
+      } else {
+        // Profile exists - update it
+        await supabaseAdmin
+          .from('profiles')
+          .update({ must_reset_password: true })
+          .eq('user_id', existingUser.id);
+      }
+
+      // Get updated profile info
+      const { data: finalProfile } = await supabaseAdmin
         .from('profiles')
         .select('crm_name')
         .eq('user_id', existingUser.id)
@@ -202,7 +242,7 @@ serve(async (req) => {
                   <div style="background: #f8f9fa; border-radius: 8px; padding: 24px; margin: 0 0 24px 0;">
                     <div style="margin-bottom: 16px;">
                       <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">CRM Name</p>
-                      <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${existingProfileData?.crm_name || crmName}</p>
+                      <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${finalProfile?.crm_name || crmName}</p>
                     </div>
                     <div>
                       <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">New Temporary Password</p>
@@ -231,7 +271,7 @@ serve(async (req) => {
           emailSent,
           maskedEmail,
           temporaryPassword,
-          crmName: existingProfileData?.crm_name || crmName,
+          crmName: finalProfile?.crm_name || crmName,
           loginUrl: 'https://assisthubvo.lovable.app/auth',
           isReset: true
         }),
@@ -267,55 +307,119 @@ serve(async (req) => {
     const userId = newUser?.user?.id;
 
     if (!userId) {
-      throw new Error('Failed to create user');
+      throw new Error('Failed to create user - no user ID returned');
     }
 
-    // Update profile with additional fields - gmail_email is now the primary email
-    const { error: profileError } = await supabaseAdmin
+    console.log('Auth user created successfully:', { userId, email: gmail });
+
+    // CRITICAL FIX: Create profile with INSERT (not UPDATE)
+    // The trigger on auth.users doesn't work in Supabase Cloud, so we must create profile explicitly
+    console.log('Creating profile for new user:', userId);
+    
+    const { data: insertedProfile, error: profileInsertError } = await supabaseAdmin
       .from('profiles')
-      .update({
+      .insert({
+        user_id: userId,
         name: employeeName,
+        email: gmail,
         crm_name: crmName,
         position: position || null,
         gmail_email: gmail,
         phone_number: phoneNumber || null,
-        must_reset_password: true
+        must_reset_password: true,
+        is_active: true
       })
-      .eq('user_id', userId);
+      .select('id, crm_name')
+      .single();
 
-    if (profileError) {
-      console.error('Error updating profile:', profileError);
-      // If update fails, profile might not exist yet - wait and retry
-      await new Promise(resolve => setTimeout(resolve, 500));
-      const { error: retryError } = await supabaseAdmin
-        .from('profiles')
-        .upsert({
-          user_id: userId,
-          name: employeeName,
-          email: gmail,
-          crm_name: crmName,
-          position: position || null,
-          gmail_email: gmail,
-          phone_number: phoneNumber || null,
-          must_reset_password: true
-        }, { onConflict: 'user_id' });
+    if (profileInsertError) {
+      console.error('Profile INSERT failed:', profileInsertError);
       
-      if (retryError) {
-        console.error('Profile upsert retry failed:', retryError);
+      // If insert fails due to duplicate, try upsert
+      if (profileInsertError.code === '23505') {
+        console.log('Profile exists, updating instead...');
+        const { error: upsertError } = await supabaseAdmin
+          .from('profiles')
+          .upsert({
+            user_id: userId,
+            name: employeeName,
+            email: gmail,
+            crm_name: crmName,
+            position: position || null,
+            gmail_email: gmail,
+            phone_number: phoneNumber || null,
+            must_reset_password: true,
+            is_active: true
+          }, { onConflict: 'user_id' });
+        
+        if (upsertError) {
+          console.error('Profile UPSERT also failed:', upsertError);
+          throw new Error(`Failed to create profile: ${upsertError.message}`);
+        }
+      } else {
+        throw new Error(`Failed to create profile: ${profileInsertError.message}`);
       }
+    } else {
+      console.log('Profile created successfully:', insertedProfile);
     }
 
-    // Set user role
-    const { error: roleError } = await supabaseAdmin
+    // CRITICAL: Create user role with INSERT
+    console.log('Creating user role:', { userId, role: newUserRole });
+    
+    const { error: roleInsertError } = await supabaseAdmin
       .from('user_roles')
-      .update({ role: newUserRole })
-      .eq('user_id', userId);
+      .insert({ user_id: userId, role: newUserRole });
 
-    if (roleError) {
-      // Try insert if update fails (in case role doesn't exist yet)
-      await supabaseAdmin
-        .from('user_roles')
-        .upsert({ user_id: userId, role: newUserRole });
+    if (roleInsertError) {
+      console.error('Role INSERT failed:', roleInsertError);
+      
+      // If insert fails due to duplicate, try update
+      if (roleInsertError.code === '23505') {
+        console.log('Role exists, updating instead...');
+        const { error: roleUpdateError } = await supabaseAdmin
+          .from('user_roles')
+          .update({ role: newUserRole })
+          .eq('user_id', userId);
+        
+        if (roleUpdateError) {
+          console.error('Role UPDATE also failed:', roleUpdateError);
+        }
+      }
+    } else {
+      console.log('Role created successfully');
+    }
+
+    // VERIFICATION STEP: Confirm profile and role were created
+    console.log('Verifying profile and role creation...');
+    
+    const { data: verifyProfile, error: verifyProfileError } = await supabaseAdmin
+      .from('profiles')
+      .select('id, user_id, name, crm_name, email')
+      .eq('user_id', userId)
+      .single();
+
+    if (verifyProfileError || !verifyProfile) {
+      console.error('CRITICAL: Profile verification failed!', verifyProfileError);
+      throw new Error('Profile creation verification failed - profile not found after insert');
+    }
+
+    console.log('Profile verified:', { 
+      profileId: verifyProfile.id, 
+      userId: verifyProfile.user_id, 
+      crmName: verifyProfile.crm_name 
+    });
+
+    const { data: verifyRole, error: verifyRoleError } = await supabaseAdmin
+      .from('user_roles')
+      .select('user_id, role')
+      .eq('user_id', userId)
+      .single();
+
+    if (verifyRoleError || !verifyRole) {
+      console.error('WARNING: Role verification failed!', verifyRoleError);
+      // Don't fail the whole operation, but log it
+    } else {
+      console.log('Role verified:', verifyRole);
     }
 
     // Send welcome email with credentials using Resend
@@ -324,7 +428,6 @@ serve(async (req) => {
     
     if (resendApiKey) {
       const resend = new Resend(resendApiKey);
-      const loginUrl = Deno.env.get('SUPABASE_URL')?.replace('.supabase.co', '') || 'https://assisthubvo.lovable.app';
       
       try {
         const { error: emailError } = await resend.emails.send({
@@ -361,9 +464,7 @@ serve(async (req) => {
                 <ol style="color: #4a4a4a; margin: 0 0 24px 0; padding-left: 20px; font-size: 14px; line-height: 1.8;">
                   <li>Go to <a href="https://assisthubvo.lovable.app/auth" style="color: #f97316;">assisthubvo.lovable.app/auth</a></li>
                   <li>Enter your CRM Name and temporary password</li>
-                  <li>You will receive an OTP verification code at this email</li>
-                  <li>Enter the OTP to verify your identity</li>
-                  <li>Create your new permanent password</li>
+                  <li>Create your new permanent password on first login</li>
                 </ol>
 
                 <div style="background: #fef3cd; border-radius: 8px; padding: 16px; margin: 0 0 24px 0;">
@@ -413,7 +514,9 @@ serve(async (req) => {
           role: newUserRole,
           employee_name: employeeName,
           position: position || null,
-          created_new: true
+          created_new: true,
+          profile_verified: !!verifyProfile,
+          role_verified: !!verifyRole
         }
       });
 
@@ -426,7 +529,9 @@ serve(async (req) => {
       crmName, 
       role: newUserRole, 
       createdBy: auth.user?.id,
-      emailSent 
+      emailSent,
+      profileVerified: !!verifyProfile,
+      roleVerified: !!verifyRole
     });
 
     // Mask email for response

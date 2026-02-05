@@ -101,3 +101,6 @@ verify_jwt = false
 
 [functions.delete-user]
 verify_jwt = false
+
+[functions.sync-orphan-users]
+verify_jwt = false
