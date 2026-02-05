@@ -71,10 +71,23 @@ export default function AdminDashboard() {
       });
 
       if (profilesRes.data) {
-        const usersWithRoles = profilesRes.data.map(user => ({
-          ...user,
-          role: roleMap.get(user.id) || 'agent',
-        }));
+        // Fetch user_id mapping from profiles for role lookup
+        const { data: profileUserIds } = await supabase
+          .from('profiles')
+          .select('id, user_id');
+        
+        const profileToUserMap = new Map<string, string>();
+        profileUserIds?.forEach((p: { id: string; user_id: string }) => {
+          profileToUserMap.set(p.id, p.user_id);
+        });
+        
+        const usersWithRoles = profilesRes.data.map(user => {
+          const userId = profileToUserMap.get(user.id);
+          return {
+            ...user,
+            role: userId ? roleMap.get(userId) || 'agent' : 'agent',
+          };
+        });
         setRecentUsers(usersWithRoles.slice(0, 5));
       }
     } catch (error) {

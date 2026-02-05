@@ -44,8 +44,8 @@ export default function SystemSettings() {
   // AI Access Control only visible to Admin
   const canAccessAIControl = role === 'admin';
   
-  // System Architecture visible to: Admin, BLM, OM, TL, Quality, L&D, Reporting, RTA
-  const canAccessArchitecture = ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'quality', 'lnd_management', 'reporting_team', 'realtime_analyst'].includes(role);
+  // System Architecture visible to Admin only (deployment/connection details restricted)
+  const canAccessArchitecture = role === 'admin';
 
   useEffect(() => {
     fetchUserSettings();
