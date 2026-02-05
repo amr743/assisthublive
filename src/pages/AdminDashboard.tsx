@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Shield, Users, Building2, Cpu, UserPlus, Settings, Database, ChevronRight } from 'lucide-react';
+ import { useState, useEffect } from 'react';
+ import { useNavigate } from 'react-router-dom';
+ import { Shield, Users, Building2, Cpu, UserPlus, Settings, ChevronRight, UserCog } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { CreateCredentialsDialog } from '@/components/role-overview/CreateCredentialsDialog';
+ import { UserProfileEditor } from '@/components/admin/UserProfileEditor';
 import { formatDistanceToNow } from 'date-fns';
 
 interface SystemStats {
@@ -38,6 +39,7 @@ export default function AdminDashboard() {
   const [recentUsers, setRecentUsers] = useState<RecentUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
+   const [activeView, setActiveView] = useState<'overview' | 'users'>('overview');
 
   useEffect(() => {
     fetchDashboardData();
@@ -150,6 +152,12 @@ export default function AdminDashboard() {
       icon: Settings,
       onClick: () => navigate('/system-settings'),
     },
+     {
+       title: 'User Profiles',
+       description: 'Edit user profiles and roles',
+       icon: UserCog,
+       onClick: () => setActiveView('users'),
+     },
   ];
 
   const formatRole = (role: string) => {
@@ -169,6 +177,15 @@ export default function AdminDashboard() {
         </div>
       </div>
 
+       {activeView === 'users' ? (
+         <div className="space-y-4">
+           <Button variant="outline" onClick={() => setActiveView('overview')}>
+             ← Back to Overview
+           </Button>
+           <UserProfileEditor />
+         </div>
+       ) : (
+         <>
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((stat) => (
@@ -271,6 +288,8 @@ export default function AdminDashboard() {
         onSuccess={fetchDashboardData}
         triggerButton={false}
       />
+         </>
+       )}
     </div>
   );
 }
