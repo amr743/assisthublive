@@ -102,6 +102,27 @@ serve(async (req) => {
       // Don't throw here, password is already updated
     }
 
+    // Get user email for audit log
+    const { data: userEmail } = await supabaseAdmin
+      .from('profiles')
+      .select('email')
+      .eq('user_id', userId)
+      .single();
+
+    // Log to admin_audit_log (self-service password change)
+    await supabaseAdmin
+      .from('admin_audit_log')
+      .insert({
+        admin_id: userId,
+        action_type: 'update_user_password',
+        target_type: 'user',
+        target_id: userId,
+        target_details: {
+          self_service: true,
+          email: userEmail?.email || 'unknown'
+        }
+      });
+
     console.log('Password updated successfully for user:', userId);
 
     return new Response(

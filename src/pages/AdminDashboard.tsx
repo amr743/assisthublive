@@ -1,15 +1,19 @@
- import { useState, useEffect } from 'react';
- import { useNavigate } from 'react-router-dom';
- import { Shield, Users, Building2, Cpu, UserPlus, Settings, ChevronRight, UserCog } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Shield, Users, Building2, Cpu, UserPlus, Settings, ChevronRight, UserCog, History, Trash2, Eye } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { CreateCredentialsDialog } from '@/components/role-overview/CreateCredentialsDialog';
- import { UserProfileEditor } from '@/components/admin/UserProfileEditor';
-import { formatDistanceToNow } from 'date-fns';
+import { UserProfileEditor } from '@/components/admin/UserProfileEditor';
+import { AdminActivityHistory } from '@/components/admin/AdminActivityHistory';
+import { formatDistanceToNow, format } from 'date-fns';
+import { toast } from 'sonner';
 
 interface SystemStats {
   totalUsers: number;
@@ -20,16 +24,19 @@ interface SystemStats {
 
 interface RecentUser {
   id: string;
+  user_id: string;
   name: string;
   crm_name: string | null;
   email: string;
   created_at: string;
+  position: string | null;
+  team_id: string | null;
   role?: string;
 }
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const [stats, setStats] = useState<SystemStats>({
     totalUsers: 0,
     totalTeams: 0,
@@ -39,7 +46,15 @@ export default function AdminDashboard() {
   const [recentUsers, setRecentUsers] = useState<RecentUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-   const [activeView, setActiveView] = useState<'overview' | 'users'>('overview');
+  const [activeTab, setActiveTab] = useState<string>('overview');
+  
+  // User details dialog
+  const [selectedUser, setSelectedUser] = useState<RecentUser | null>(null);
+  const [showUserDetails, setShowUserDetails] = useState(false);
+  
+  // Delete confirmation
+  const [userToDelete, setUserToDelete] = useState<RecentUser | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     fetchDashboardData();
@@ -48,17 +63,15 @@ export default function AdminDashboard() {
   const fetchDashboardData = async () => {
     setIsLoading(true);
     try {
-      // Fetch all stats in parallel
       const [profilesCountRes, profilesRes, teamsRes, businessUnitsRes, aiSettingsRes, rolesRes] = await Promise.all([
         supabase.from('profiles').select('id', { count: 'exact', head: true }),
-        supabase.from('profiles').select('id, user_id, name, crm_name, email, created_at').order('created_at', { ascending: false }).limit(10),
+        supabase.from('profiles').select('id, user_id, name, crm_name, email, created_at, position, team_id').order('created_at', { ascending: false }).limit(20),
         supabase.from('teams').select('id', { count: 'exact' }),
         supabase.from('business_units').select('id', { count: 'exact' }),
         supabase.from('ai_access_settings').select('id', { count: 'exact' }).eq('ai_enabled', true),
         supabase.from('user_roles').select('user_id, role'),
       ]);
 
-      // Build a map of user_id to role
       const roleMap = new Map<string, string>();
       if (rolesRes.data) {
         rolesRes.data.forEach((r: { user_id: string; role: string }) => {
@@ -74,13 +87,11 @@ export default function AdminDashboard() {
       });
 
       if (profilesRes.data) {
-        const usersWithRoles = profilesRes.data.map((user: { id: string; user_id: string; name: string; crm_name: string | null; email: string; created_at: string }) => {
-          return {
-            ...user,
-            role: roleMap.get(user.user_id) || 'agent',
-          };
-        });
-        setRecentUsers(usersWithRoles.slice(0, 5));
+        const usersWithRoles = profilesRes.data.map((u: RecentUser) => ({
+          ...u,
+          role: roleMap.get(u.user_id) || 'agent',
+        }));
+        setRecentUsers(usersWithRoles);
       }
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
@@ -89,7 +100,43 @@ export default function AdminDashboard() {
     }
   };
 
-  // Redirect non-admin users
+  const handleDeleteUser = async () => {
+    if (!userToDelete) return;
+    
+    setIsDeleting(true);
+    try {
+      const { data: session } = await supabase.auth.getSession();
+      if (!session?.session?.access_token) {
+        toast.error('Session expired. Please log in again.');
+        return;
+      }
+
+      const { data, error } = await supabase.functions.invoke('delete-user', {
+        body: { targetUserId: userToDelete.user_id },
+        headers: { Authorization: `Bearer ${session.session.access_token}` },
+      });
+
+      if (error) {
+        console.error('Delete error:', error);
+        toast.error(error.message || 'Failed to delete user');
+        return;
+      }
+
+      if (data?.success) {
+        toast.success(data.message || 'User deleted successfully');
+        setUserToDelete(null);
+        fetchDashboardData();
+      } else {
+        toast.error(data?.message || 'Failed to delete user');
+      }
+    } catch (err) {
+      console.error('Delete error:', err);
+      toast.error('Failed to delete user');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   if (role !== 'admin') {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
@@ -97,9 +144,7 @@ export default function AdminDashboard() {
           <CardHeader className="text-center">
             <Shield className="h-12 w-12 mx-auto text-destructive mb-4" />
             <CardTitle>Access Denied</CardTitle>
-            <CardDescription>
-              You don't have permission to access the Admin Dashboard.
-            </CardDescription>
+            <CardDescription>You don't have permission to access the Admin Dashboard.</CardDescription>
           </CardHeader>
           <CardContent className="flex justify-center">
             <Button onClick={() => navigate('/')}>Go to Home</Button>
@@ -117,46 +162,18 @@ export default function AdminDashboard() {
   ];
 
   const quickActions = [
-    {
-      title: 'Create User Credentials',
-      description: 'Add new users to the system',
-      icon: UserPlus,
-      onClick: () => setShowCreateDialog(true),
-      primary: true,
-    },
-    {
-      title: 'Manage Roles',
-      description: 'View and manage user roles',
-      icon: Users,
-      onClick: () => navigate('/role-overview'),
-    },
-    {
-      title: 'AI Access Control',
-      description: 'Configure AI usage limits',
-      icon: Cpu,
-      onClick: () => navigate('/system-settings'),
-    },
-    {
-      title: 'System Settings',
-      description: 'Configure system preferences',
-      icon: Settings,
-      onClick: () => navigate('/system-settings'),
-    },
-     {
-       title: 'User Profiles',
-       description: 'Edit user profiles and roles',
-       icon: UserCog,
-       onClick: () => setActiveView('users'),
-     },
+    { title: 'Create User Credentials', description: 'Add new users to the system', icon: UserPlus, onClick: () => setShowCreateDialog(true), primary: true },
+    { title: 'Activity History', description: 'View all admin actions', icon: History, onClick: () => setActiveTab('activity') },
+    { title: 'User Profiles', description: 'Edit user profiles and roles', icon: UserCog, onClick: () => setActiveTab('users') },
+    { title: 'Manage Roles', description: 'View and manage user roles', icon: Users, onClick: () => navigate('/role-overview') },
+    { title: 'AI Access Control', description: 'Configure AI usage limits', icon: Cpu, onClick: () => navigate('/system-settings') },
+    { title: 'System Settings', description: 'Configure system preferences', icon: Settings, onClick: () => navigate('/system-settings') },
   ];
 
-  const formatRole = (role: string) => {
-    return role.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-  };
+  const formatRole = (r: string) => r.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center gap-3">
         <div className="p-2 rounded-lg bg-primary/10">
           <Shield className="h-6 w-6 text-primary" />
@@ -167,119 +184,174 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-       {activeView === 'users' ? (
-         <div className="space-y-4">
-           <Button variant="outline" onClick={() => setActiveView('overview')}>
-             ← Back to Overview
-           </Button>
-           <UserProfileEditor />
-         </div>
-       ) : (
-         <>
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCards.map((stat) => (
-          <Card key={stat.label}>
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">{stat.label}</p>
-                  <p className="text-3xl font-bold">{isLoading ? '...' : stat.value}</p>
-                </div>
-                <stat.icon className={`h-8 w-8 ${stat.color} opacity-80`} />
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="users">User Profiles</TabsTrigger>
+          <TabsTrigger value="activity">Activity History</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview" className="space-y-6">
+          {/* Stats Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {statCards.map((stat) => (
+              <Card key={stat.label}>
+                <CardContent className="pt-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm text-muted-foreground">{stat.label}</p>
+                      <p className="text-3xl font-bold">{isLoading ? '...' : stat.value}</p>
+                    </div>
+                    <stat.icon className={`h-8 w-8 ${stat.color} opacity-80`} />
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          {/* Quick Actions */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Quick Actions</CardTitle>
+              <CardDescription>Common administrative tasks</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {quickActions.map((action) => (
+                  <Button key={action.title} variant={action.primary ? 'default' : 'outline'} className="h-auto py-4 px-4 justify-start" onClick={action.onClick}>
+                    <action.icon className="h-5 w-5 mr-3 flex-shrink-0" />
+                    <div className="text-left">
+                      <p className="font-medium">{action.title}</p>
+                      <p className={`text-xs ${action.primary ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>{action.description}</p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 ml-auto opacity-50" />
+                  </Button>
+                ))}
               </div>
             </CardContent>
           </Card>
-        ))}
-      </div>
 
-      {/* Quick Actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Quick Actions</CardTitle>
-          <CardDescription>Common administrative tasks</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {quickActions.map((action) => (
-              <Button
-                key={action.title}
-                variant={action.primary ? 'default' : 'outline'}
-                className="h-auto py-4 px-4 justify-start"
-                onClick={action.onClick}
-              >
-                <action.icon className="h-5 w-5 mr-3 flex-shrink-0" />
-                <div className="text-left">
-                  <p className="font-medium">{action.title}</p>
-                  <p className={`text-xs ${action.primary ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
-                    {action.description}
-                  </p>
+          {/* Recent Users with Actions */}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle className="text-lg">Recent Users</CardTitle>
+                <CardDescription>Recently created user accounts</CardDescription>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setActiveTab('users')}>View All</Button>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <div className="text-center py-8 text-muted-foreground">Loading...</div>
+              ) : recentUsers.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">No users found</div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>CRM Name</TableHead>
+                      <TableHead>Role</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {recentUsers.slice(0, 5).map((u) => (
+                      <TableRow key={u.id}>
+                        <TableCell className="font-medium">{u.name}</TableCell>
+                        <TableCell><code className="text-xs bg-muted px-1.5 py-0.5 rounded">{u.crm_name || '-'}</code></TableCell>
+                        <TableCell><Badge variant="secondary">{formatRole(u.role || 'agent')}</Badge></TableCell>
+                        <TableCell className="text-muted-foreground">{formatDistanceToNow(new Date(u.created_at), { addSuffix: true })}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            <Button variant="ghost" size="sm" onClick={() => { setSelectedUser(u); setShowUserDetails(true); }}><Eye className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setUserToDelete(u)} disabled={u.user_id === user?.id}><Trash2 className="h-4 w-4" /></Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="users">
+          <UserProfileEditor />
+        </TabsContent>
+
+        <TabsContent value="activity">
+          <AdminActivityHistory />
+        </TabsContent>
+      </Tabs>
+
+      {/* User Details Dialog */}
+      <Dialog open={showUserDetails} onOpenChange={setShowUserDetails}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>User Details</DialogTitle>
+            <DialogDescription>Detailed information for {selectedUser?.name}</DialogDescription>
+          </DialogHeader>
+          {selectedUser && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">Name</p>
+                  <p className="font-medium">{selectedUser.name}</p>
                 </div>
-                <ChevronRight className="h-4 w-4 ml-auto opacity-50" />
-              </Button>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Recent Users */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-lg">Recent Users</CardTitle>
-            <CardDescription>Recently created user accounts</CardDescription>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => navigate('/role-overview')}>
-            View All
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="text-center py-8 text-muted-foreground">Loading...</div>
-          ) : recentUsers.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">No users found</div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>CRM Name</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Created</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {recentUsers.map((user) => (
-                  <TableRow key={user.id}>
-                    <TableCell className="font-medium">{user.name}</TableCell>
-                    <TableCell>
-                      <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
-                        {user.crm_name || '-'}
-                      </code>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{formatRole(user.role || 'agent')}</Badge>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {formatDistanceToNow(new Date(user.created_at), { addSuffix: true })}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                <div>
+                  <p className="text-sm text-muted-foreground">CRM Name</p>
+                  <p className="font-medium font-mono">{selectedUser.crm_name || '-'}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Email</p>
+                  <p className="font-medium">{selectedUser.email}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Role</p>
+                  <Badge>{formatRole(selectedUser.role || 'agent')}</Badge>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Position</p>
+                  <p className="font-medium">{selectedUser.position || '-'}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Created</p>
+                  <p className="font-medium">{format(new Date(selectedUser.created_at), 'MMM d, yyyy h:mm a')}</p>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setShowUserDetails(false)}>Close</Button>
+                <Button onClick={() => { setShowUserDetails(false); setActiveTab('users'); }}>Edit Profile</Button>
+              </DialogFooter>
+            </div>
           )}
-        </CardContent>
-      </Card>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={!!userToDelete} onOpenChange={(open) => !open && setUserToDelete(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete User</DialogTitle>
+            <DialogDescription>Are you sure you want to delete {userToDelete?.name}? This action cannot be undone.</DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            <p className="text-sm"><strong>Name:</strong> {userToDelete?.name}</p>
+            <p className="text-sm"><strong>CRM Name:</strong> {userToDelete?.crm_name}</p>
+            <p className="text-sm"><strong>Email:</strong> {userToDelete?.email}</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setUserToDelete(null)}>Cancel</Button>
+            <Button variant="destructive" onClick={handleDeleteUser} disabled={isDeleting}>{isDeleting ? 'Deleting...' : 'Delete User'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Create Credentials Dialog */}
-      <CreateCredentialsDialog
-        open={showCreateDialog}
-        onOpenChange={setShowCreateDialog}
-        onSuccess={fetchDashboardData}
-        triggerButton={false}
-      />
-         </>
-       )}
+      <CreateCredentialsDialog open={showCreateDialog} onOpenChange={setShowCreateDialog} onSuccess={fetchDashboardData} triggerButton={false} />
     </div>
   );
 }

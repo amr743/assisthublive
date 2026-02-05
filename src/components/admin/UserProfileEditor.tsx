@@ -159,50 +159,72 @@
      setIsEditDialogOpen(true);
    };
  
-   const handleSaveUser = async () => {
-     if (!selectedUser) return;
- 
-     setIsLoading(true);
-     try {
-       // Update profile
-       const { error: profileError } = await supabase
-         .from('profiles')
-         .update({
-           name: editForm.name,
-           crm_name: editForm.crm_name,
-           position: editForm.position,
-           team_id: editForm.team_id || null,
-           business_unit_id: editForm.business_unit_id || null,
-           gmail_email: editForm.gmail_email,
-           fiftyone_email: editForm.fiftyone_email,
-           recovery_email: editForm.recovery_email,
-           phone_number: editForm.phone_number,
-           is_active: editForm.is_active,
-         })
-         .eq('user_id', selectedUser.user_id);
- 
-       if (profileError) throw profileError;
- 
-       // Update role if changed
-       if (editRole !== selectedUser.role) {
-         const { error: roleError } = await supabase
-           .from('user_roles')
-           .update({ role: editRole })
-           .eq('user_id', selectedUser.user_id);
- 
-         if (roleError) throw roleError;
-       }
- 
-       toast.success('User profile updated successfully');
-       setIsEditDialogOpen(false);
-       fetchData();
-     } catch (error: any) {
-       console.error('Error updating user:', error);
-       toast.error(error.message || 'Failed to update user');
-     } finally {
-       setIsLoading(false);
-     }
-   };
+    const handleSaveUser = async () => {
+      if (!selectedUser) return;
+  
+      setIsLoading(true);
+      try {
+        // Update profile
+        const { error: profileError } = await supabase
+          .from('profiles')
+          .update({
+            name: editForm.name,
+            crm_name: editForm.crm_name,
+            position: editForm.position,
+            team_id: editForm.team_id || null,
+            business_unit_id: editForm.business_unit_id || null,
+            gmail_email: editForm.gmail_email,
+            fiftyone_email: editForm.fiftyone_email,
+            recovery_email: editForm.recovery_email,
+            phone_number: editForm.phone_number,
+            is_active: editForm.is_active,
+          })
+          .eq('user_id', selectedUser.user_id);
+  
+        if (profileError) throw profileError;
+  
+        // Update role if changed
+        if (editRole !== selectedUser.role) {
+          const { error: roleError } = await supabase
+            .from('user_roles')
+            .update({ role: editRole })
+            .eq('user_id', selectedUser.user_id);
+  
+          if (roleError) throw roleError;
+        }
+
+        // Log to audit
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          await supabase.from('admin_audit_log').insert({
+            admin_id: user.id,
+            action_type: 'update_user_profile',
+            target_type: 'user',
+            target_id: selectedUser.user_id,
+            target_details: {
+              user_name: editForm.name,
+              user_crm: editForm.crm_name,
+              old_role: selectedUser.role,
+              new_role: editRole,
+              changes: {
+                role_changed: editRole !== selectedUser.role,
+                team_changed: editForm.team_id !== selectedUser.team_id,
+                position_changed: editForm.position !== selectedUser.position
+              }
+            }
+          });
+        }
+  
+        toast.success('User profile updated successfully');
+        setIsEditDialogOpen(false);
+        fetchData();
+      } catch (error: any) {
+        console.error('Error updating user:', error);
+        toast.error(error.message || 'Failed to update user');
+      } finally {
+        setIsLoading(false);
+      }
+    };
  
    const handleDeleteUser = async () => {
      if (!selectedUser) return;

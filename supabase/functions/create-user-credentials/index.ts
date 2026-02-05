@@ -399,6 +399,28 @@ serve(async (req) => {
       console.warn('RESEND_API_KEY not configured - welcome email not sent');
     }
 
+    // Log to admin_audit_log table
+    const { error: auditError } = await supabaseAdmin
+      .from('admin_audit_log')
+      .insert({
+        admin_id: auth.user!.id,
+        action_type: 'create_user_credentials',
+        target_type: 'user',
+        target_id: userId,
+        target_details: {
+          email: gmail,
+          crm_name: crmName,
+          role: newUserRole,
+          employee_name: employeeName,
+          position: position || null,
+          created_new: true
+        }
+      });
+
+    if (auditError) {
+      console.error('Audit log error:', auditError);
+    }
+
     console.log('User created successfully:', { 
       email: gmail, 
       crmName, 
