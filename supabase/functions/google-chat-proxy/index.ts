@@ -7,8 +7,8 @@ const corsHeaders = {
 };
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('ghhhh') ?? '';
-const GRAPH_API_BASE = 'https://graph.microsoft.com/v1.0';
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+const CHAT_API_BASE = 'https://chat.googleapis.com/v1';
 
 async function getAccessToken(userId: string): Promise<string | null> {
   const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -16,20 +16,18 @@ async function getAccessToken(userId: string): Promise<string | null> {
   });
 
   const { data, error } = await adminClient
-    .from('user_microsoft_tokens')
-    .select('access_token, expires_at, refresh_token')
+    .from('user_google_tokens')
+    .select('access_token, expires_at')
     .eq('user_id', userId)
     .single();
 
   if (error || !data) {
-    console.error('No Microsoft tokens found for user:', userId);
+    console.error('No Google tokens found for user:', userId);
     return null;
   }
 
-  // Check if token is expired
   if (new Date(data.expires_at) < new Date()) {
     console.log('Token expired, needs refresh');
-    // Token refresh should be handled by ms-auth function
     return null;
   }
 
@@ -41,14 +39,14 @@ async function logActivity(userId: string, actionType: string, details: Record<s
     auth: { autoRefreshToken: false, persistSession: false }
   });
 
-  await adminClient.from('microsoft_activity_log').insert({
+  await adminClient.from('google_activity_log').insert({
     user_id: userId,
     action_type: actionType,
     target_details: details
   });
 }
 
-async function graphApiRequest(
+async function chatApiRequest(
   accessToken: string,
   endpoint: string,
   method: string = 'GET',
@@ -66,7 +64,7 @@ async function graphApiRequest(
     options.body = JSON.stringify(body);
   }
 
-  return fetch(`${GRAPH_API_BASE}${endpoint}`, options);
+  return fetch(`${CHAT_API_BASE}${endpoint}`, options);
 }
 
 serve(async (req) => {
@@ -75,7 +73,6 @@ serve(async (req) => {
   }
 
   try {
-    // Authenticate user
     const authHeader = req.headers.get('Authorization');
     if (!authHeader) {
       return new Response(JSON.stringify({ error: 'Authentication required' }), {
@@ -97,7 +94,7 @@ serve(async (req) => {
 
     const accessToken = await getAccessToken(user.id);
     if (!accessToken) {
-      return new Response(JSON.stringify({ error: 'Microsoft account not connected or token expired' }), {
+      return new Response(JSON.stringify({ error: 'Google account not connected or token expired' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
@@ -106,14 +103,14 @@ serve(async (req) => {
     const url = new URL(req.url);
     const action = url.searchParams.get('action');
 
-    // List user's chats
-    if (action === 'list-chats') {
-      const response = await graphApiRequest(accessToken, '/me/chats?$expand=members&$top=50');
+    // List spaces (chat rooms)
+    if (action === 'list-spaces') {
+      const response = await chatApiRequest(accessToken, '/spaces?filter=spaceType = "SPACE" OR spaceType = "DIRECT_MESSAGE"');
       const data = await response.json();
 
       if (!response.ok) {
-        console.error('Failed to list chats:', data);
-        return new Response(JSON.stringify({ error: 'Failed to fetch chats', details: data }), {
+        console.error('Failed to list spaces:', data);
+        return new Response(JSON.stringify({ error: 'Failed to fetch spaces', details: data }), {
           status: response.status,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
@@ -124,17 +121,18 @@ serve(async (req) => {
       });
     }
 
-    // Get messages from a chat
+    // Get messages from a space
     if (action === 'get-messages') {
-      const chatId = url.searchParams.get('chatId');
-      if (!chatId) {
-        return new Response(JSON.stringify({ error: 'Chat ID required' }), {
+      const spaceName = url.searchParams.get('spaceName');
+      if (!spaceName) {
+        return new Response(JSON.stringify({ error: 'Space name required' }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
 
-      const response = await graphApiRequest(accessToken, `/me/chats/${chatId}/messages?$top=50&$orderby=createdDateTime desc`);
+      const pageSize = url.searchParams.get('pageSize') || '25';
+      const response = await chatApiRequest(accessToken, `/${spaceName}/messages?pageSize=${pageSize}`);
       const data = await response.json();
 
       if (!response.ok) {
@@ -150,21 +148,21 @@ serve(async (req) => {
       });
     }
 
-    // Send message to a chat
+    // Send message to a space
     if (action === 'send-message') {
-      const { chatId, content } = await req.json();
-      if (!chatId || !content) {
-        return new Response(JSON.stringify({ error: 'Chat ID and content required' }), {
+      const { spaceName, text } = await req.json();
+      if (!spaceName || !text) {
+        return new Response(JSON.stringify({ error: 'Space name and text required' }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
 
-      const response = await graphApiRequest(
+      const response = await chatApiRequest(
         accessToken,
-        `/me/chats/${chatId}/messages`,
+        `/${spaceName}/messages`,
         'POST',
-        { body: { content } }
+        { text }
       );
       const data = await response.json();
 
@@ -176,47 +174,29 @@ serve(async (req) => {
         });
       }
 
-      await logActivity(user.id, 'teams_message_sent', { chatId, contentLength: content.length });
+      await logActivity(user.id, 'chat_message_sent', { spaceName, textLength: text.length });
 
       return new Response(JSON.stringify(data), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
 
-    // List joined teams
-    if (action === 'list-teams') {
-      const response = await graphApiRequest(accessToken, '/me/joinedTeams');
-      const data = await response.json();
-
-      if (!response.ok) {
-        console.error('Failed to list teams:', data);
-        return new Response(JSON.stringify({ error: 'Failed to fetch teams', details: data }), {
-          status: response.status,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
-      }
-
-      return new Response(JSON.stringify(data), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
-    }
-
-    // List team channels
-    if (action === 'list-channels') {
-      const teamId = url.searchParams.get('teamId');
-      if (!teamId) {
-        return new Response(JSON.stringify({ error: 'Team ID required' }), {
+    // Get space details
+    if (action === 'get-space') {
+      const spaceName = url.searchParams.get('spaceName');
+      if (!spaceName) {
+        return new Response(JSON.stringify({ error: 'Space name required' }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
 
-      const response = await graphApiRequest(accessToken, `/teams/${teamId}/channels`);
+      const response = await chatApiRequest(accessToken, `/${spaceName}`);
       const data = await response.json();
 
       if (!response.ok) {
-        console.error('Failed to list channels:', data);
-        return new Response(JSON.stringify({ error: 'Failed to fetch channels', details: data }), {
+        console.error('Failed to get space:', data);
+        return new Response(JSON.stringify({ error: 'Failed to fetch space', details: data }), {
           status: response.status,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
@@ -227,33 +207,26 @@ serve(async (req) => {
       });
     }
 
-    // Post to channel
-    if (action === 'post-to-channel') {
-      const { teamId, channelId, content } = await req.json();
-      if (!teamId || !channelId || !content) {
-        return new Response(JSON.stringify({ error: 'Team ID, Channel ID, and content required' }), {
+    // List members of a space
+    if (action === 'list-members') {
+      const spaceName = url.searchParams.get('spaceName');
+      if (!spaceName) {
+        return new Response(JSON.stringify({ error: 'Space name required' }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
 
-      const response = await graphApiRequest(
-        accessToken,
-        `/teams/${teamId}/channels/${channelId}/messages`,
-        'POST',
-        { body: { content } }
-      );
+      const response = await chatApiRequest(accessToken, `/${spaceName}/members`);
       const data = await response.json();
 
       if (!response.ok) {
-        console.error('Failed to post to channel:', data);
-        return new Response(JSON.stringify({ error: 'Failed to post to channel', details: data }), {
+        console.error('Failed to list members:', data);
+        return new Response(JSON.stringify({ error: 'Failed to fetch members', details: data }), {
           status: response.status,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
-
-      await logActivity(user.id, 'teams_channel_message_sent', { teamId, channelId, contentLength: content.length });
 
       return new Response(JSON.stringify(data), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
@@ -266,7 +239,7 @@ serve(async (req) => {
     });
 
   } catch (error) {
-    console.error('Teams proxy error:', error);
+    console.error('Google Chat proxy error:', error);
     return new Response(JSON.stringify({ error: error.message }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }

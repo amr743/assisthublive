@@ -84,17 +84,11 @@ verify_jwt = false
 [functions.process-daily-tasks]
 verify_jwt = false
 
-[functions.ms-auth]
+[functions.google-auth]
 verify_jwt = false
 
-[functions.ms-teams-proxy]
+[functions.google-mail-proxy]
 verify_jwt = false
 
-[functions.ms-teams-meetings]
-verify_jwt = false
-
-[functions.ms-outlook-proxy]
-verify_jwt = false
-
-[functions.ms-calendar-proxy]
+[functions.google-chat-proxy]
 verify_jwt = false
