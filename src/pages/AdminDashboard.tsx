@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Shield, Users, Building2, Cpu, UserPlus, Settings, ChevronRight, UserCog, History, Trash2, Eye } from 'lucide-react';
+import { Shield, Users, Building2, Cpu, UserPlus, Settings, ChevronRight, UserCog, History, Trash2, Eye, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +55,9 @@ export default function AdminDashboard() {
   // Delete confirmation
   const [userToDelete, setUserToDelete] = useState<RecentUser | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  
+  // Sync orphan users
+  const [isSyncing, setIsSyncing] = useState(false);
 
   useEffect(() => {
     fetchDashboardData();
@@ -137,6 +140,43 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleSyncOrphanUsers = async () => {
+    setIsSyncing(true);
+    try {
+      const { data: session } = await supabase.auth.getSession();
+      if (!session?.session?.access_token) {
+        toast.error('Session expired. Please log in again.');
+        return;
+      }
+
+      const { data, error } = await supabase.functions.invoke('sync-orphan-users', {
+        headers: { Authorization: `Bearer ${session.session.access_token}` },
+      });
+
+      if (error) {
+        console.error('Sync error:', error);
+        toast.error(error.message || 'Failed to sync users');
+        return;
+      }
+
+      if (data?.success) {
+        if (data.synced > 0) {
+          toast.success(`Synced ${data.synced} orphan user(s) successfully`);
+          fetchDashboardData(); // Refresh the data
+        } else {
+          toast.info(data.message || 'No orphan users found');
+        }
+      } else {
+        toast.error(data?.message || 'Failed to sync users');
+      }
+    } catch (err) {
+      console.error('Sync error:', err);
+      toast.error('Failed to sync orphan users');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   if (role !== 'admin') {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
@@ -163,6 +203,7 @@ export default function AdminDashboard() {
 
   const quickActions = [
     { title: 'Create User Credentials', description: 'Add new users to the system', icon: UserPlus, onClick: () => setShowCreateDialog(true), primary: true },
+    { title: 'Sync Orphan Users', description: 'Fix users missing profiles', icon: RefreshCw, onClick: handleSyncOrphanUsers, loading: isSyncing },
     { title: 'Activity History', description: 'View all admin actions', icon: History, onClick: () => setActiveTab('activity') },
     { title: 'User Profiles', description: 'Edit user profiles and roles', icon: UserCog, onClick: () => setActiveTab('users') },
     { title: 'Manage Roles', description: 'View and manage user roles', icon: Users, onClick: () => navigate('/role-overview') },
@@ -218,10 +259,16 @@ export default function AdminDashboard() {
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {quickActions.map((action) => (
-                  <Button key={action.title} variant={action.primary ? 'default' : 'outline'} className="h-auto py-4 px-4 justify-start" onClick={action.onClick}>
-                    <action.icon className="h-5 w-5 mr-3 flex-shrink-0" />
+                  <Button 
+                    key={action.title} 
+                    variant={action.primary ? 'default' : 'outline'} 
+                    className="h-auto py-4 px-4 justify-start" 
+                    onClick={action.onClick}
+                    disabled={'loading' in action && action.loading}
+                  >
+                    <action.icon className={`h-5 w-5 mr-3 flex-shrink-0 ${'loading' in action && action.loading ? 'animate-spin' : ''}`} />
                     <div className="text-left">
-                      <p className="font-medium">{action.title}</p>
+                      <p className="font-medium">{'loading' in action && action.loading ? 'Syncing...' : action.title}</p>
                       <p className={`text-xs ${action.primary ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>{action.description}</p>
                     </div>
                     <ChevronRight className="h-4 w-4 ml-auto opacity-50" />
