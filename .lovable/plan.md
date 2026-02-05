@@ -1,180 +1,174 @@
 
-# Fix: Create Credentials Button - Profile Creation Issue
 
-## Problem Analysis
+# Transfer AssistHub to Netlify Deployment
 
-### Root Cause
-The "Create Credentials" button successfully creates users in the authentication system, but **profiles and user_roles records are not being created**. This causes:
-1. New users cannot log in (CRM name lookup fails - "CRM Name not found")
-2. Newly created users are invisible in the system
-3. The profile data (role, team assignment, etc.) is lost
-
-### Why This Happens
-1. **Missing Trigger**: The `on_auth_user_created` trigger that should auto-create profiles doesn't exist
-   - The migration defines it, but Supabase Cloud **doesn't allow triggers on `auth.users`** (protected schema)
-   - The `handle_new_user()` function exists but is never called
-
-2. **Edge Function Logic Flaw**: The `create-user-credentials` function:
-   - Creates user in `auth.users` ✅
-   - Tries to UPDATE `profiles` (fails - no profile exists)
-   - Retry with UPSERT silently fails or creates incomplete records
-
-### Evidence from Logs
-```
-User created successfully: { email: "amrwael7500@gmail.com", crmName: "EGLP-AmrWael", role: "team_leader" }
-```
-Yet profiles table only has 1 record (the admin user).
+## Overview
+This plan covers exporting your Lovable project to GitHub and deploying it on Netlify with your custom domain (assistlive). Since Lovable is a React/Vite application, it deploys seamlessly to Netlify.
 
 ---
 
-## Solution
-
-### Phase 1: Fix Edge Function to Create Profiles Directly
-
-**File: `supabase/functions/create-user-credentials/index.ts`**
-
-Replace the UPDATE + retry UPSERT logic with a robust INSERT approach:
+## Architecture After Transfer
 
 ```text
-Current Flow (Broken):
-1. createUser() in auth.users
-2. UPDATE profiles WHERE user_id = X (fails - no row)
-3. retry with UPSERT (may fail silently)
-
-Fixed Flow:
-1. createUser() in auth.users
-2. Wait briefly for any async operations
-3. INSERT profile with ON CONFLICT DO UPDATE
-4. INSERT user_role with ON CONFLICT DO UPDATE
-5. Verify both records exist before returning success
+┌─────────────────────────────────────────────────────────────────┐
+│                        Your Setup                                │
+│                                                                  │
+│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────┐   │
+│  │   Lovable    │───▶│   GitHub     │───▶│     Netlify      │   │
+│  │   Editor     │    │   Repo       │    │   (Frontend)     │   │
+│  └──────────────┘    └──────────────┘    └──────────────────┘   │
+│                                                   │              │
+│                                                   ▼              │
+│                                          assistlive domain       │
+│                                                                  │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │              Lovable Cloud (Backend)                      │   │
+│  │  • Edge Functions (still hosted on Lovable Cloud)        │   │
+│  │  • Database (Supabase)                                    │   │
+│  │  • Authentication                                         │   │
+│  └──────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
-**Key Changes:**
-- Use INSERT with explicit conflict handling instead of UPDATE
-- Add verification step to confirm profile was created
-- Improve error logging for debugging
-- Return detailed error if profile creation fails
-
-### Phase 2: Sync Existing Orphan Users
-
-Create a utility to fix users who were created but missing profiles:
-
-**New Edge Function: `supabase/functions/sync-orphan-users/index.ts`**
-
-This admin-only function will:
-1. List all users from `auth.users`
-2. Find users without matching profiles
-3. Create missing profile records
-4. Create missing user_roles records (default: agent)
-
-### Phase 3: Database Migration - Remove Unused Trigger
-
-Clean up the non-functional trigger definition since it cannot work in Supabase Cloud:
-
-**Migration Changes:**
-- Drop the `on_auth_user_created` trigger (if somehow exists)
-- Add comment explaining why profile creation is handled in edge functions
+**Important**: Only the frontend (React app) moves to Netlify. The backend (database, edge functions, authentication) remains on Lovable Cloud/Supabase.
 
 ---
 
-## Implementation Details
+## Step-by-Step Transfer Process
 
-### Updated create-user-credentials Logic
+### Step 1: Connect GitHub Repository
 
-```text
-// After creating auth user:
-const userId = newUser.user.id;
+1. In Lovable, click **Settings** (gear icon)
+2. Navigate to **Connectors** → **GitHub**
+3. Click **Connect GitHub Account**
+4. Authorize Lovable to access your GitHub
+5. Choose **Create new repository** or select existing
+6. Click **Transfer** - all code will be pushed to GitHub
 
-// Step 1: Create profile with INSERT + ON CONFLICT
-const { error: profileError } = await supabaseAdmin
-  .from('profiles')
-  .insert({
-    user_id: userId,
-    name: employeeName,
-    email: gmail,
-    crm_name: crmName,
-    position: position || null,
-    gmail_email: gmail,
-    phone_number: phoneNumber || null,
-    must_reset_password: true
-  })
-  .onConflict('user_id')
-  .merge(); // or: ignore()
+### Step 2: Create Netlify Site
 
-// Step 2: Create/update user role
-const { error: roleError } = await supabaseAdmin
-  .from('user_roles')
-  .insert({
-    user_id: userId,
-    role: newUserRole
-  })
-  .onConflict('user_id')
-  .merge();
+1. Go to [netlify.com](https://netlify.com) and sign in
+2. Click **Add new site** → **Import an existing project**
+3. Select **GitHub** and authorize access
+4. Choose your repository (the one from Step 1)
+5. Configure build settings:
+   - **Build command**: `npm run build`
+   - **Publish directory**: `dist`
+   - **Node version**: `18` or higher
 
-// Step 3: Verify profile exists
-const { data: verifyProfile } = await supabaseAdmin
-  .from('profiles')
-  .select('id, crm_name')
-  .eq('user_id', userId)
-  .single();
+### Step 3: Configure Environment Variables in Netlify
 
-if (!verifyProfile) {
-  throw new Error('Profile creation failed - verification check');
-}
+Go to **Site settings** → **Environment variables** and add:
+
+| Variable | Value |
+|----------|-------|
+| `VITE_SUPABASE_URL` | `https://pqbnkujddktdwjcszpep.supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBxYm5rdWpkZGt0ZHdqY3N6cGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk5ODY4MTEsImV4cCI6MjA4NTU2MjgxMX0.OlDVG0B4a9LnUwDuDk-xhV2Tr0aUlG02i3pJL4py7tc` |
+| `VITE_SUPABASE_PROJECT_ID` | `pqbnkujddktdwjcszpep` |
+
+### Step 4: Connect Custom Domain
+
+1. In Netlify dashboard, go to **Site settings** → **Domain management**
+2. Click **Add custom domain**
+3. Enter your domain (e.g., `assistlive.com` or `app.assistlive.com`)
+4. Follow DNS configuration instructions:
+   - **For root domain**: Add A record pointing to Netlify's load balancer IP
+   - **For subdomain**: Add CNAME record pointing to your Netlify site
+5. Enable **HTTPS** (automatic with Let's Encrypt)
+
+### Step 5: Update OAuth Redirect URIs
+
+Since the domain is changing, update allowed redirect URIs:
+
+**Google OAuth Console** (for Google Sign-In):
+1. Go to [Google Cloud Console](https://console.cloud.google.com)
+2. Navigate to **APIs & Services** → **Credentials**
+3. Edit your OAuth 2.0 Client ID
+4. Add your new domain to **Authorized redirect URIs**:
+   - `https://assistlive.com` (or your domain)
+   - `https://www.assistlive.com`
+
+**Lovable Cloud Auth Settings**:
+- Update `redirect_uri` in your OAuth flow to point to the new domain
+
+---
+
+## Security Hardening for Production
+
+### Netlify Security Headers
+
+Create `netlify.toml` in your project root:
+
+```toml
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    X-XSS-Protection = "1; mode=block"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://*.lovable.app wss://*.supabase.co;"
+    Permissions-Policy = "camera=(), microphone=(self), geolocation=()"
 ```
 
-### Sync Orphan Users Function
+### Redirect Rules
 
-Admin-only endpoint to fix existing orphaned auth users:
+Add to `netlify.toml` to handle SPA routing:
 
-```text
-POST /sync-orphan-users
-
-Response:
-{
-  success: true,
-  synced: 3,
-  users: [
-    { email: "amrwael7500@gmail.com", profileCreated: true, roleCreated: true }
-  ]
-}
+```toml
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
 ```
 
 ---
 
-## Files to Modify
+## Workflow After Transfer
 
-| File | Change |
-|------|--------|
-| `supabase/functions/create-user-credentials/index.ts` | Replace UPDATE logic with INSERT + ON CONFLICT, add verification |
-| `supabase/functions/sync-orphan-users/index.ts` | **NEW** - Admin utility to fix orphan users |
-| `supabase/config.toml` | Add new edge function entry |
-| `src/pages/AdminDashboard.tsx` | Add "Sync Users" button for orphan recovery |
-
----
-
-## Testing Plan
-
-After implementation:
-1. **Test new user creation**: Create a test user via "Create Credentials" button
-2. **Verify login**: Log in with the new CRM name and temporary password
-3. **Check profile**: Confirm profile appears in User Profile Editor
-4. **Check role**: Verify role is correctly assigned
-5. **Run sync**: Test "Sync Orphan Users" to fix any existing broken users
-6. **Multi-user test**: Create 3-4 users to verify system handles multiple users
+| Action | Where |
+|--------|-------|
+| Edit code via AI | Lovable Editor |
+| Edit code manually | GitHub / VS Code |
+| Deploy frontend | Automatic via GitHub → Netlify |
+| Manage database | Lovable Cloud UI |
+| View logs | Lovable Cloud (edge functions) |
+| Manage domain/SSL | Netlify Dashboard |
 
 ---
 
-## Summary
+## Files to Create
 
-The fix involves:
-1. **Edge function rewrite** - Reliable INSERT-based profile creation with verification
-2. **Orphan user recovery** - Utility to fix existing users missing profiles
-3. **No trigger dependency** - Works correctly in Supabase Cloud environment
+| File | Purpose |
+|------|---------|
+| `netlify.toml` | Build config, security headers, redirects |
 
-After this fix, the Create Credentials button will:
-- Create user in authentication ✓
-- Create profile with all metadata ✓
-- Assign correct role ✓
-- Allow immediate login ✓
-- Support 18-20+ users ✓
+---
+
+## Checklist Before Go-Live
+
+- [ ] GitHub repository connected and code synced
+- [ ] Netlify site created with correct build settings
+- [ ] Environment variables configured in Netlify
+- [ ] Custom domain connected with SSL enabled
+- [ ] Google OAuth redirect URIs updated
+- [ ] Test login flow on new domain
+- [ ] Test Create Credentials flow
+- [ ] Verify edge functions still work (they call Lovable Cloud)
+
+---
+
+## Important Notes
+
+1. **Backend stays on Lovable Cloud**: Edge functions, database, and auth remain hosted on Lovable Cloud. Only the frontend React app moves to Netlify.
+
+2. **Continuous deployment**: After setup, every push to GitHub automatically deploys to Netlify.
+
+3. **Can still use Lovable Editor**: You can continue using Lovable's AI editor - it will push changes to GitHub, which triggers Netlify deployment.
+
+4. **Cost**: Netlify has a free tier that includes custom domains and SSL. Your Lovable Cloud backend costs remain separate.
+
