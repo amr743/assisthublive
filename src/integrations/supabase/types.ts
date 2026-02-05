@@ -2076,6 +2076,21 @@ export type Database = {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
         Returns: number
       }
+      search_lead_by_student_id: {
+        Args: { _student_id: string }
+        Returns: {
+          class_consumption_this_month: number
+          class_consumption_total: number
+          cm_name: string
+          follow_up_status: string
+          id: string
+          last_contact_date: string
+          pool_category: string
+          student_id: string
+          student_name: string
+          team_name: string
+        }[]
+      }
     }
     Enums: {
       app_role:
