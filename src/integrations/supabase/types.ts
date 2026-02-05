@@ -1334,6 +1334,30 @@ export type Database = {
         }
         Relationships: []
       }
+      microsoft_activity_log: {
+        Row: {
+          action_type: string
+          created_at: string
+          id: string
+          target_details: Json | null
+          user_id: string
+        }
+        Insert: {
+          action_type: string
+          created_at?: string
+          id?: string
+          target_details?: Json | null
+          user_id: string
+        }
+        Update: {
+          action_type?: string
+          created_at?: string
+          id?: string
+          target_details?: Json | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       password_reset_otp: {
         Row: {
           attempts: number
@@ -1817,6 +1841,39 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      user_microsoft_tokens: {
+        Row: {
+          access_token: string
+          created_at: string
+          expires_at: string
+          id: string
+          refresh_token: string
+          scopes: Json
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          access_token: string
+          created_at?: string
+          expires_at: string
+          id?: string
+          refresh_token: string
+          scopes?: Json
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          access_token?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          refresh_token?: string
+          scopes?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       user_roles: {
         Row: {
