@@ -474,6 +474,42 @@ export type Database = {
           },
         ]
       }
+      backend_metrics: {
+        Row: {
+          created_at: string | null
+          data_size_bytes: number | null
+          id: string
+          last_sync_at: string | null
+          metric_date: string
+          sync_operations_count: number | null
+          table_name: string
+          total_records: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          data_size_bytes?: number | null
+          id?: string
+          last_sync_at?: string | null
+          metric_date?: string
+          sync_operations_count?: number | null
+          table_name: string
+          total_records?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          data_size_bytes?: number | null
+          id?: string
+          last_sync_at?: string | null
+          metric_date?: string
+          sync_operations_count?: number | null
+          table_name?: string
+          total_records?: number | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       business_units: {
         Row: {
           created_at: string | null
@@ -938,6 +974,48 @@ export type Database = {
           target_user_crm_name?: string | null
           updated_at?: string | null
           user_id?: string
+        }
+        Relationships: []
+      }
+      data_flow_logs: {
+        Row: {
+          created_at: string | null
+          destination_table: string
+          error_message: string | null
+          flow_name: string
+          id: string
+          payload_hash: string | null
+          processing_time_ms: number | null
+          records_count: number | null
+          source_endpoint: string | null
+          status: string | null
+          triggered_by: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          destination_table: string
+          error_message?: string | null
+          flow_name: string
+          id?: string
+          payload_hash?: string | null
+          processing_time_ms?: number | null
+          records_count?: number | null
+          source_endpoint?: string | null
+          status?: string | null
+          triggered_by?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          destination_table?: string
+          error_message?: string | null
+          flow_name?: string
+          id?: string
+          payload_hash?: string | null
+          processing_time_ms?: number | null
+          records_count?: number | null
+          source_endpoint?: string | null
+          status?: string | null
+          triggered_by?: string | null
         }
         Relationships: []
       }
@@ -1610,6 +1688,54 @@ export type Database = {
         }
         Relationships: []
       }
+      sync_operations: {
+        Row: {
+          completed_at: string | null
+          created_at: string | null
+          error_details: Json | null
+          id: string
+          metadata: Json | null
+          operation_type: Database["public"]["Enums"]["sync_operation_type"]
+          records_failed: number | null
+          records_processed: number | null
+          source_system: string
+          started_at: string | null
+          status: Database["public"]["Enums"]["sync_operation_status"]
+          target_table: string
+          triggered_by: string | null
+        }
+        Insert: {
+          completed_at?: string | null
+          created_at?: string | null
+          error_details?: Json | null
+          id?: string
+          metadata?: Json | null
+          operation_type: Database["public"]["Enums"]["sync_operation_type"]
+          records_failed?: number | null
+          records_processed?: number | null
+          source_system: string
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["sync_operation_status"]
+          target_table: string
+          triggered_by?: string | null
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string | null
+          error_details?: Json | null
+          id?: string
+          metadata?: Json | null
+          operation_type?: Database["public"]["Enums"]["sync_operation_type"]
+          records_failed?: number | null
+          records_processed?: number | null
+          source_system?: string
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["sync_operation_status"]
+          target_table?: string
+          triggered_by?: string | null
+        }
+        Relationships: []
+      }
       system_tabs: {
         Row: {
           created_at: string | null
@@ -2186,6 +2312,14 @@ export type Database = {
       report_type: "excel" | "powerpoint"
       sla_breach_type: "hard" | "soft"
       sop_rule_type: "common_concern" | "soft_skill" | "sla"
+      sync_operation_status: "pending" | "in_progress" | "completed" | "failed"
+      sync_operation_type:
+        | "import"
+        | "export"
+        | "backup"
+        | "sync"
+        | "delete"
+        | "restore"
       ticket_priority: "low" | "medium" | "high" | "urgent" | "critical"
       ticket_status: "open" | "in_progress" | "resolved" | "closed"
       user_status_type:
@@ -2360,6 +2494,15 @@ export const Constants = {
       report_type: ["excel", "powerpoint"],
       sla_breach_type: ["hard", "soft"],
       sop_rule_type: ["common_concern", "soft_skill", "sla"],
+      sync_operation_status: ["pending", "in_progress", "completed", "failed"],
+      sync_operation_type: [
+        "import",
+        "export",
+        "backup",
+        "sync",
+        "delete",
+        "restore",
+      ],
       ticket_priority: ["low", "medium", "high", "urgent", "critical"],
       ticket_status: ["open", "in_progress", "resolved", "closed"],
       user_status_type: [
