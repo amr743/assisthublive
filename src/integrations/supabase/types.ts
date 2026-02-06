@@ -738,6 +738,45 @@ export type Database = {
           },
         ]
       }
+      credential_logs: {
+        Row: {
+          action_type: string
+          created_at: string | null
+          details: Json | null
+          id: string
+          ip_address: string | null
+          performed_by: string
+          target_crm_name: string | null
+          target_email: string
+          target_role: string | null
+          user_id: string | null
+        }
+        Insert: {
+          action_type: string
+          created_at?: string | null
+          details?: Json | null
+          id?: string
+          ip_address?: string | null
+          performed_by: string
+          target_crm_name?: string | null
+          target_email: string
+          target_role?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          action_type?: string
+          created_at?: string | null
+          details?: Json | null
+          id?: string
+          ip_address?: string | null
+          performed_by?: string
+          target_crm_name?: string | null
+          target_email?: string
+          target_role?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       customer_feedback: {
         Row: {
           agent_id: string
