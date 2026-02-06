@@ -308,6 +308,7 @@ export const ActionCodes = {
   CREDENTIALS_REACTIVATE: 'credentials.reactivate',
   CREDENTIALS_VIEW_LOGS: 'credentials.view_logs',
   CREDENTIALS_BULK_CREATE: 'credentials.bulk_create',
+  CREDENTIALS_APPROVE_RESET: 'credentials.approve_reset',
 } as const;
 
 export type ActionCode = typeof ActionCodes[keyof typeof ActionCodes];

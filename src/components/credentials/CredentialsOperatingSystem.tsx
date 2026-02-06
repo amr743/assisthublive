@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Key, UserPlus, RefreshCw, ShieldOff, History, FileSpreadsheet, Shield, Upload } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Key, UserPlus, RefreshCw, ShieldOff, History, FileSpreadsheet, Shield, Upload, KeyRound } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
@@ -9,10 +9,13 @@ import { PasswordResetPanel } from './PasswordResetPanel';
 import { CredentialLogsViewer } from './CredentialLogsViewer';
 import { AccessControlPanel } from './AccessControlPanel';
 import { BulkCredentialImport } from './BulkCredentialImport';
+import { PasswordResetRequestsPanel } from './PasswordResetRequestsPanel';
 import { useActionAccess, ActionCodes } from '@/hooks/useActionAccess';
+import { supabase } from '@/integrations/supabase/client';
 
 export function CredentialsOperatingSystem() {
   const [activeTab, setActiveTab] = useState('create');
+  const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
   
   const { canDo, loading: permissionsLoading } = useActionAccess([
     ActionCodes.CREDENTIALS_CREATE,
@@ -21,7 +24,36 @@ export function CredentialsOperatingSystem() {
     ActionCodes.CREDENTIALS_REACTIVATE,
     ActionCodes.CREDENTIALS_VIEW_LOGS,
     ActionCodes.CREDENTIALS_BULK_CREATE,
+    ActionCodes.CREDENTIALS_APPROVE_RESET,
   ]);
+
+  // Fetch pending requests count
+  useEffect(() => {
+    const fetchPendingCount = async () => {
+      const { count } = await supabase
+        .from('password_reset_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending');
+      
+      setPendingRequestsCount(count || 0);
+    };
+
+    fetchPendingCount();
+
+    // Subscribe to changes
+    const channel = supabase
+      .channel('password_reset_requests_changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'password_reset_requests' },
+        () => fetchPendingCount()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const hasAnyPermission = canDo(ActionCodes.CREDENTIALS_CREATE) || 
     canDo(ActionCodes.CREDENTIALS_RESET_PASSWORD) ||
@@ -81,7 +113,7 @@ export function CredentialsOperatingSystem() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-5">
+        <TabsList className="grid w-full grid-cols-6">
           {canDo(ActionCodes.CREDENTIALS_CREATE) && (
             <TabsTrigger value="create" className="flex items-center gap-2">
               <UserPlus className="h-4 w-4" />
@@ -98,6 +130,17 @@ export function CredentialsOperatingSystem() {
             <TabsTrigger value="reset" className="flex items-center gap-2">
               <RefreshCw className="h-4 w-4" />
               Password Reset
+            </TabsTrigger>
+          )}
+          {(canDo(ActionCodes.CREDENTIALS_APPROVE_RESET) || canDo(ActionCodes.CREDENTIALS_RESET_PASSWORD)) && (
+            <TabsTrigger value="requests" className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4" />
+              Requests
+              {pendingRequestsCount > 0 && (
+                <Badge variant="destructive" className="ml-1 h-5 w-5 p-0 flex items-center justify-center text-xs">
+                  {pendingRequestsCount}
+                </Badge>
+              )}
             </TabsTrigger>
           )}
           {(canDo(ActionCodes.CREDENTIALS_REVOKE) || canDo(ActionCodes.CREDENTIALS_REACTIVATE)) && (
@@ -129,6 +172,12 @@ export function CredentialsOperatingSystem() {
         {canDo(ActionCodes.CREDENTIALS_RESET_PASSWORD) && (
           <TabsContent value="reset">
             <PasswordResetPanel />
+          </TabsContent>
+        )}
+
+        {(canDo(ActionCodes.CREDENTIALS_APPROVE_RESET) || canDo(ActionCodes.CREDENTIALS_RESET_PASSWORD)) && (
+          <TabsContent value="requests">
+            <PasswordResetRequestsPanel />
           </TabsContent>
         )}
 
