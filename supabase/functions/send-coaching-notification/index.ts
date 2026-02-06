@@ -344,7 +344,7 @@ const handler = async (req: Request): Promise<Response> => {
     console.log(`Sending coaching notification to ${agent_email} for score ${overall_score}%`);
 
     const emailResponse = await resend.emails.send({
-      from: "51Talk QA <noreply@resend.dev>",
+      from: "51Talk AssistHub <noreply@assisthub.live>",
       to: [agent_email],
       subject: `${urgencyLabel}Coaching Ticket Assigned - Quality Score: ${overall_score}%`,
       html: emailHtml,
