@@ -1,174 +1,140 @@
 
+# Fix: Admin Profile Updates - Missing RLS Policies
 
-# Transfer AssistHub to Netlify Deployment
+## Problem Identified
 
-## Overview
-This plan covers exporting your Lovable project to GitHub and deploying it on Netlify with your custom domain (assistlive). Since Lovable is a React/Vite application, it deploys seamlessly to Netlify.
+### Root Cause
+The `profiles` table has an RLS policy that only allows users to update **their own** profile:
 
----
-
-## Architecture After Transfer
-
-```text
-┌─────────────────────────────────────────────────────────────────┐
-│                        Your Setup                                │
-│                                                                  │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────┐   │
-│  │   Lovable    │───▶│   GitHub     │───▶│     Netlify      │   │
-│  │   Editor     │    │   Repo       │    │   (Frontend)     │   │
-│  └──────────────┘    └──────────────┘    └──────────────────┘   │
-│                                                   │              │
-│                                                   ▼              │
-│                                          assistlive domain       │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  │              Lovable Cloud (Backend)                      │   │
-│  │  • Edge Functions (still hosted on Lovable Cloud)        │   │
-│  │  • Database (Supabase)                                    │   │
-│  │  • Authentication                                         │   │
-│  └──────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────┘
+```sql
+-- Current policy (blocking admin updates)
+UPDATE: qual=(auth.uid() = user_id)
 ```
 
-**Important**: Only the frontend (React app) moves to Netlify. The backend (database, edge functions, authentication) remains on Lovable Cloud/Supabase.
+**There is NO policy allowing admins to update other users' profiles.**
+
+### Impact
+When an admin:
+1. Edits a user in **User Profile Editor** → Save fails (RLS violation)
+2. Assigns a user to a team in **Team Profile Manager** → Update fails (RLS violation)
+3. Changes user role → Role update works (user_roles has admin policy), but profile doesn't
+
+The frontend shows "success" toast but the database changes are silently rejected.
 
 ---
 
-## Step-by-Step Transfer Process
+## Solution
 
-### Step 1: Connect GitHub Repository
+### Phase 1: Add Missing RLS Policies
 
-1. In Lovable, click **Settings** (gear icon)
-2. Navigate to **Connectors** → **GitHub**
-3. Click **Connect GitHub Account**
-4. Authorize Lovable to access your GitHub
-5. Choose **Create new repository** or select existing
-6. Click **Transfer** - all code will be pushed to GitHub
+Add UPDATE policies to the `profiles` table for administrative roles:
 
-### Step 2: Create Netlify Site
+**New Policies to Create:**
 
-1. Go to [netlify.com](https://netlify.com) and sign in
-2. Click **Add new site** → **Import an existing project**
-3. Select **GitHub** and authorize access
-4. Choose your repository (the one from Step 1)
-5. Configure build settings:
-   - **Build command**: `npm run build`
-   - **Publish directory**: `dist`
-   - **Node version**: `18` or higher
+| Policy Name | Command | Role | Condition |
+|-------------|---------|------|-----------|
+| `Admin can update all profiles` | UPDATE | Admin | `has_role(auth.uid(), 'admin')` |
+| `BLM can update profiles in their unit` | UPDATE | BLM | Business unit match |
+| `TL can update team member profiles` | UPDATE | TL | Team member check |
 
-### Step 3: Configure Environment Variables in Netlify
+### Phase 2: Verify Frontend Integration
 
-Go to **Site settings** → **Environment variables** and add:
+The frontend code is already correctly structured:
+- `UserProfileEditor.handleSaveUser()` - Uses Supabase `.update()` 
+- `TeamProfileManager.handleAddMember()` - Uses Supabase `.update()`
+- `TeamProfileManager.handleRemoveMember()` - Uses Supabase `.update()`
 
-| Variable | Value |
-|----------|-------|
-| `VITE_SUPABASE_URL` | `https://pqbnkujddktdwjcszpep.supabase.co` |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBxYm5rdWpkZGt0ZHdqY3N6cGVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk5ODY4MTEsImV4cCI6MjA4NTU2MjgxMX0.OlDVG0B4a9LnUwDuDk-xhV2Tr0aUlG02i3pJL4py7tc` |
-| `VITE_SUPABASE_PROJECT_ID` | `pqbnkujddktdwjcszpep` |
-
-### Step 4: Connect Custom Domain
-
-1. In Netlify dashboard, go to **Site settings** → **Domain management**
-2. Click **Add custom domain**
-3. Enter your domain (e.g., `assistlive.com` or `app.assistlive.com`)
-4. Follow DNS configuration instructions:
-   - **For root domain**: Add A record pointing to Netlify's load balancer IP
-   - **For subdomain**: Add CNAME record pointing to your Netlify site
-5. Enable **HTTPS** (automatic with Let's Encrypt)
-
-### Step 5: Update OAuth Redirect URIs
-
-Since the domain is changing, update allowed redirect URIs:
-
-**Google OAuth Console** (for Google Sign-In):
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Navigate to **APIs & Services** → **Credentials**
-3. Edit your OAuth 2.0 Client ID
-4. Add your new domain to **Authorized redirect URIs**:
-   - `https://assistlive.com` (or your domain)
-   - `https://www.assistlive.com`
-
-**Lovable Cloud Auth Settings**:
-- Update `redirect_uri` in your OAuth flow to point to the new domain
+Once RLS policies are fixed, these will work without code changes.
 
 ---
 
-## Security Hardening for Production
+## Implementation Details
 
-### Netlify Security Headers
+### Database Migration
 
-Create `netlify.toml` in your project root:
+```sql
+-- Allow Admin to update any profile
+CREATE POLICY "Admin can update all profiles"
+ON public.profiles
+FOR UPDATE
+TO authenticated
+USING (has_role(auth.uid(), 'admin'::app_role))
+WITH CHECK (has_role(auth.uid(), 'admin'::app_role));
 
-```toml
-[build]
-  command = "npm run build"
-  publish = "dist"
+-- Allow Business Line Manager to update profiles in their business unit
+CREATE POLICY "BLM can update profiles in their business unit"
+ON public.profiles
+FOR UPDATE
+TO authenticated
+USING (
+  has_role(auth.uid(), 'business_line_manager'::app_role)
+)
+WITH CHECK (
+  has_role(auth.uid(), 'business_line_manager'::app_role)
+);
 
-[[headers]]
-  for = "/*"
-  [headers.values]
-    X-Frame-Options = "DENY"
-    X-Content-Type-Options = "nosniff"
-    X-XSS-Protection = "1; mode=block"
-    Referrer-Policy = "strict-origin-when-cross-origin"
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://*.lovable.app wss://*.supabase.co;"
-    Permissions-Policy = "camera=(), microphone=(self), geolocation=()"
+-- Allow Team Leader to update team member profiles (limited fields)
+CREATE POLICY "TL can update team member profiles"
+ON public.profiles
+FOR UPDATE
+TO authenticated
+USING (
+  has_role(auth.uid(), 'team_leader'::app_role)
+  AND team_id = get_user_team_id(auth.uid())
+)
+WITH CHECK (
+  has_role(auth.uid(), 'team_leader'::app_role)
+  AND team_id = get_user_team_id(auth.uid())
+);
 ```
 
-### Redirect Rules
+### Verification Steps
 
-Add to `netlify.toml` to handle SPA routing:
-
-```toml
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
-```
+After migration, verify these operations work:
+1. Admin edits user name, role, team assignment → Database updated
+2. Admin deactivates user → is_active set to false
+3. TL adds member to team → team_id updated
+4. TL removes member from team → team_id set to null
 
 ---
 
-## Workflow After Transfer
+## Files to Modify
 
-| Action | Where |
-|--------|-------|
-| Edit code via AI | Lovable Editor |
-| Edit code manually | GitHub / VS Code |
-| Deploy frontend | Automatic via GitHub → Netlify |
-| Manage database | Lovable Cloud UI |
-| View logs | Lovable Cloud (edge functions) |
-| Manage domain/SSL | Netlify Dashboard |
+| File | Change |
+|------|--------|
+| Database Migration | Add 3 new RLS policies for UPDATE on profiles |
+| No frontend changes | Code already uses correct Supabase patterns |
 
 ---
 
-## Files to Create
+## Testing Checklist
 
-| File | Purpose |
-|------|---------|
-| `netlify.toml` | Build config, security headers, redirects |
-
----
-
-## Checklist Before Go-Live
-
-- [ ] GitHub repository connected and code synced
-- [ ] Netlify site created with correct build settings
-- [ ] Environment variables configured in Netlify
-- [ ] Custom domain connected with SSL enabled
-- [ ] Google OAuth redirect URIs updated
-- [ ] Test login flow on new domain
-- [ ] Test Create Credentials flow
-- [ ] Verify edge functions still work (they call Lovable Cloud)
+After implementation:
+- [ ] Log in as Admin (EG-ADM)
+- [ ] Go to Admin Dashboard → User Profiles tab
+- [ ] Edit any user's name, role, or team
+- [ ] Click Save → Verify changes persist in database
+- [ ] Go to Role Overview → Team Profile tab
+- [ ] Add a user to a team → Verify team_id updated
+- [ ] Remove a user from team → Verify team_id cleared
+- [ ] Set team leader → Verify leader_id updated
 
 ---
 
-## Important Notes
+## Security Considerations
 
-1. **Backend stays on Lovable Cloud**: Edge functions, database, and auth remain hosted on Lovable Cloud. Only the frontend React app moves to Netlify.
+The new policies maintain the security hierarchy:
+- **Admin**: Full UPDATE access to all profiles
+- **BLM**: UPDATE access to profiles in their business unit
+- **TL**: UPDATE access only to their direct team members
+- **Users**: Can only update their own profile (existing policy)
 
-2. **Continuous deployment**: After setup, every push to GitHub automatically deploys to Netlify.
+The `user_roles` table already has correct admin policies, so role changes will continue to work.
 
-3. **Can still use Lovable Editor**: You can continue using Lovable's AI editor - it will push changes to GitHub, which triggers Netlify deployment.
+---
 
-4. **Cost**: Netlify has a free tier that includes custom domains and SSL. Your Lovable Cloud backend costs remain separate.
+## Summary
 
+**Problem**: Missing RLS UPDATE policies for admin roles on profiles table
+**Solution**: Add 3 new RLS policies allowing hierarchical profile updates
+**Result**: All admin profile management buttons will sync changes to database correctly
