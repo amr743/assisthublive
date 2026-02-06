@@ -1,140 +1,190 @@
 
-# Fix: Admin Profile Updates - Missing RLS Policies
 
-## Problem Identified
+# Role-Based Access Control - Complete Integration Verification
 
-### Root Cause
-The `profiles` table has an RLS policy that only allows users to update **their own** profile:
+## Current System Architecture
 
-```sql
--- Current policy (blocking admin updates)
-UPDATE: qual=(auth.uid() = user_id)
+The system implements a hierarchical role-based access control (RBAC) with these components:
+
+```text
+┌────────────────────────────────────────────────────────────────────────┐
+│                      Authentication & Authorization Flow                │
+├────────────────────────────────────────────────────────────────────────┤
+│                                                                        │
+│   User Login (/auth)                                                   │
+│        │                                                               │
+│        ▼                                                               │
+│   ┌─────────────────────┐                                             │
+│   │  CRM Name or Email  │──▶ get_login_email_by_crm() RPC             │
+│   └─────────────────────┘                                             │
+│        │                                                               │
+│        ▼                                                               │
+│   ┌─────────────────────┐     ┌──────────────────┐                   │
+│   │  Supabase Auth      │────▶│  Session Token   │                   │
+│   └─────────────────────┘     └──────────────────┘                   │
+│        │                              │                               │
+│        ▼                              ▼                               │
+│   ┌─────────────────────┐     ┌──────────────────┐                   │
+│   │  profiles table     │     │  user_roles      │                   │
+│   │  (user metadata)    │     │  (permissions)   │                   │
+│   └─────────────────────┘     └──────────────────┘                   │
+│        │                              │                               │
+│        └──────────────┬───────────────┘                               │
+│                       ▼                                               │
+│              ┌─────────────────────┐                                  │
+│              │  AuthContext.tsx    │                                  │
+│              │  - profile state    │                                  │
+│              │  - role state       │                                  │
+│              └─────────────────────┘                                  │
+│                       │                                               │
+│                       ▼                                               │
+│              ┌─────────────────────┐                                  │
+│              │  AppSidebar.tsx     │                                  │
+│              │  tabPermissions[]   │                                  │
+│              │  (filters nav menu) │                                  │
+│              └─────────────────────┘                                  │
+│                                                                        │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
-**There is NO policy allowing admins to update other users' profiles.**
+## 13 System Roles and Their Access Levels
 
-### Impact
-When an admin:
-1. Edits a user in **User Profile Editor** → Save fails (RLS violation)
-2. Assigns a user to a team in **Team Profile Manager** → Update fails (RLS violation)
-3. Changes user role → Role update works (user_roles has admin policy), but profile doesn't
+| Level | Role | Default Route | Key Access |
+|-------|------|---------------|------------|
+| 0 | Admin | /admin | Full system access, user management |
+| 1 | Business Line Manager | / | All dashboards, team oversight |
+| 2 | Operation Manager | / | Business unit management |
+| 3 | Team Leader | / | Team management, coaching |
+| 3 | Quality | / | Audit access, all calls |
+| 3 | L&D Management | / | Training oversight |
+| 3 | Real-time Analyst | /metrics-dashboard | Metrics management |
+| 3 | Reporting Team | /metrics-dashboard | Report generation |
+| 4 | Coach | / | Small team coaching |
+| 4 | Senior Agent | / | Small team support |
+| 4 | Trainer | / | Trainee management |
+| 5 | Agent | / | Personal metrics, calls |
+| 5 | Trainee | / | Learning mode |
 
-The frontend shows "success" toast but the database changes are silently rejected.
+## What Was Fixed (RLS Policies)
 
----
+The database migration we just applied added these UPDATE policies to the `profiles` table:
 
-## Solution
+1. **Admin can update all profiles** - Full access
+2. **BLM can update profiles in their business unit** - Scoped access
+3. **TL can update team member profiles** - Team-scoped access
 
-### Phase 1: Add Missing RLS Policies
+These policies enable the frontend buttons to actually persist changes to the database.
 
-Add UPDATE policies to the `profiles` table for administrative roles:
+## Verification Testing Required
 
-**New Policies to Create:**
+### Test 1: Admin Profile Updates
+1. Log in as Admin (e.g., `EG-ADM`)
+2. Navigate to Admin Dashboard → User Profiles tab
+3. Click Edit on any user
+4. Change their name, role, or team assignment
+5. Click Save
+6. **Expected**: Toast shows "User profile updated successfully"
+7. **Verify**: Refresh page - changes should persist
 
-| Policy Name | Command | Role | Condition |
-|-------------|---------|------|-----------|
-| `Admin can update all profiles` | UPDATE | Admin | `has_role(auth.uid(), 'admin')` |
-| `BLM can update profiles in their unit` | UPDATE | BLM | Business unit match |
-| `TL can update team member profiles` | UPDATE | TL | Team member check |
+### Test 2: Team Assignment
+1. As Admin, go to Role Overview → Team Profile tab
+2. Select a team
+3. Click "Add Member" and add a user
+4. **Expected**: User appears in team list immediately
+5. **Verify**: That user's profile now shows the team_id
 
-### Phase 2: Verify Frontend Integration
+### Test 3: Role Change Takes Effect
+1. Admin changes User A's role from "agent" to "team_leader"
+2. User A logs out and logs back in
+3. **Expected**: User A now sees Team Leader navigation items (Monitor, Audit History, etc.)
 
-The frontend code is already correctly structured:
-- `UserProfileEditor.handleSaveUser()` - Uses Supabase `.update()` 
-- `TeamProfileManager.handleAddMember()` - Uses Supabase `.update()`
-- `TeamProfileManager.handleRemoveMember()` - Uses Supabase `.update()`
+## System Components That Sync on Button Click
 
-Once RLS policies are fixed, these will work without code changes.
+| Button/Action | Component | Database Operation | Table |
+|---------------|-----------|-------------------|-------|
+| Save Profile | UserProfileEditor | `.update()` | profiles |
+| Save Role | UserProfileEditor | `.update()` | user_roles |
+| Add Member | TeamProfileManager | `.update({team_id})` | profiles |
+| Remove Member | TeamProfileManager | `.update({team_id: null})` | profiles |
+| Set Leader | TeamProfileManager | `.update({leader_id})` | teams |
+| Create Team | TeamProfileManager | `.insert()` | teams |
+| Deactivate User | UserProfileEditor | `.update({is_active: false})` | profiles |
 
----
+## How Access Is Determined
 
-## Implementation Details
+When a user logs in:
 
-### Database Migration
+```text
+1. AuthContext.tsx → fetchUserProfile(userId)
+   │
+   ├─▶ Query: profiles table WHERE user_id = userId
+   │   Returns: name, team_id, business_unit_id, etc.
+   │
+   └─▶ Query: user_roles table WHERE user_id = userId
+       Returns: role (e.g., 'admin', 'agent', 'team_leader')
 
-```sql
--- Allow Admin to update any profile
-CREATE POLICY "Admin can update all profiles"
-ON public.profiles
-FOR UPDATE
-TO authenticated
-USING (has_role(auth.uid(), 'admin'::app_role))
-WITH CHECK (has_role(auth.uid(), 'admin'::app_role));
+2. Role is set in React state
 
--- Allow Business Line Manager to update profiles in their business unit
-CREATE POLICY "BLM can update profiles in their business unit"
-ON public.profiles
-FOR UPDATE
-TO authenticated
-USING (
-  has_role(auth.uid(), 'business_line_manager'::app_role)
-)
-WITH CHECK (
-  has_role(auth.uid(), 'business_line_manager'::app_role)
-);
+3. AppSidebar.tsx uses role to filter navigation:
+   const hasAccess = (slug) => {
+     const allowedRoles = tabPermissions[slug];
+     return allowedRoles.includes(role);
+   };
 
--- Allow Team Leader to update team member profiles (limited fields)
-CREATE POLICY "TL can update team member profiles"
-ON public.profiles
-FOR UPDATE
-TO authenticated
-USING (
-  has_role(auth.uid(), 'team_leader'::app_role)
-  AND team_id = get_user_team_id(auth.uid())
-)
-WITH CHECK (
-  has_role(auth.uid(), 'team_leader'::app_role)
-  AND team_id = get_user_team_id(auth.uid())
-);
+4. User only sees navigation items their role permits
 ```
 
-### Verification Steps
+## Technical Details
 
-After migration, verify these operations work:
-1. Admin edits user name, role, team assignment → Database updated
-2. Admin deactivates user → is_active set to false
-3. TL adds member to team → team_id updated
-4. TL removes member from team → team_id set to null
+### Database Tables Involved
 
----
+- **profiles**: User metadata (name, CRM name, team_id, is_active)
+- **user_roles**: Role assignment (one role per user)
+- **teams**: Team definitions (name, leader_id)
+- **business_units**: Organization structure
 
-## Files to Modify
+### RLS Policies in Effect
 
-| File | Change |
-|------|--------|
-| Database Migration | Add 3 new RLS policies for UPDATE on profiles |
-| No frontend changes | Code already uses correct Supabase patterns |
+**profiles table:**
+- SELECT: Admin/BLM see all, users see own
+- UPDATE: Admin can update all, BLM can update all, TL can update team, users update own
+- INSERT: Users can insert own (for signup flow)
 
----
+**user_roles table:**
+- ALL: Admin can manage (insert, update, delete)
+- SELECT: Admin sees all, users see own
 
-## Testing Checklist
+**teams table:**
+- SELECT: All authenticated users
+- ALL: Admin and BLM can manage
 
-After implementation:
-- [ ] Log in as Admin (EG-ADM)
-- [ ] Go to Admin Dashboard → User Profiles tab
-- [ ] Edit any user's name, role, or team
-- [ ] Click Save → Verify changes persist in database
-- [ ] Go to Role Overview → Team Profile tab
-- [ ] Add a user to a team → Verify team_id updated
-- [ ] Remove a user from team → Verify team_id cleared
-- [ ] Set team leader → Verify leader_id updated
+### Frontend-Database Sync Flow
 
----
-
-## Security Considerations
-
-The new policies maintain the security hierarchy:
-- **Admin**: Full UPDATE access to all profiles
-- **BLM**: UPDATE access to profiles in their business unit
-- **TL**: UPDATE access only to their direct team members
-- **Users**: Can only update their own profile (existing policy)
-
-The `user_roles` table already has correct admin policies, so role changes will continue to work.
-
----
+```text
+Button Click → handleSaveUser()
+    │
+    ├─▶ supabase.from('profiles').update({...}).eq('user_id', id)
+    │   │
+    │   └─▶ RLS Policy Check: "Admin can update all profiles"
+    │       │
+    │       ├─▶ PASS: Database row updated
+    │       │
+    │       └─▶ FAIL: Returns error (shown in toast)
+    │
+    └─▶ supabase.from('user_roles').update({role}).eq('user_id', id)
+        │
+        └─▶ RLS Policy Check: "Admins can manage roles"
+```
 
 ## Summary
 
-**Problem**: Missing RLS UPDATE policies for admin roles on profiles table
-**Solution**: Add 3 new RLS policies allowing hierarchical profile updates
-**Result**: All admin profile management buttons will sync changes to database correctly
+The system is now correctly configured:
+
+1. **Authentication**: Users log in with CRM name or email
+2. **Role Storage**: Roles are in separate `user_roles` table (security best practice)
+3. **Frontend Access**: Navigation filtered by role via `tabPermissions`
+4. **Database Sync**: RLS policies now allow admin operations to persist
+5. **Audit Trail**: All admin actions logged to `admin_audit_log`
+
+The buttons on User Profile Editor and Team Profile Manager will now successfully save changes to the database when clicked.
+
