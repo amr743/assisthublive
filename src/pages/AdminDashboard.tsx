@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CredentialsOperatingSystem } from '@/components/credentials/CredentialsOperatingSystem';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { CreateCredentialsDialog } from '@/components/role-overview/CreateCredentialsDialog';
@@ -228,6 +229,7 @@ export default function AdminDashboard() {
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="credentials">Credentials</TabsTrigger>
           <TabsTrigger value="users">User Profiles</TabsTrigger>
           <TabsTrigger value="activity">Activity History</TabsTrigger>
         </TabsList>
@@ -323,6 +325,10 @@ export default function AdminDashboard() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="credentials">
+          <CredentialsOperatingSystem />
         </TabsContent>
 
         <TabsContent value="users">

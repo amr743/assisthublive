@@ -300,6 +300,14 @@ export const ActionCodes = {
   ANNOUNCEMENT_CREATE: 'announcement.create',
   ANNOUNCEMENT_EDIT: 'announcement.edit',
   ANNOUNCEMENT_DELETE: 'announcement.delete',
+
+  // Credentials Management
+  CREDENTIALS_CREATE: 'credentials.create',
+  CREDENTIALS_RESET_PASSWORD: 'credentials.reset_password',
+  CREDENTIALS_REVOKE: 'credentials.revoke',
+  CREDENTIALS_REACTIVATE: 'credentials.reactivate',
+  CREDENTIALS_VIEW_LOGS: 'credentials.view_logs',
+  CREDENTIALS_BULK_CREATE: 'credentials.bulk_create',
 } as const;
 
 export type ActionCode = typeof ActionCodes[keyof typeof ActionCodes];

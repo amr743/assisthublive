@@ -9,6 +9,10 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
 };
 
+// Domain configuration - @assisthub.live
+const SYSTEM_DOMAIN = '@assisthub.live';
+const LOGIN_URL = 'https://assisthublive.lovable.app/auth';
+
 function generatePassword(length = 16): string {
   const lowercase = 'abcdefghijklmnopqrstuvwxyz';
   const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -40,9 +44,53 @@ function generatePassword(length = 16): string {
   return password.join('');
 }
 
-// Validate Gmail domain
-function isValidGmail(email: string): boolean {
-  return !!email && email.toLowerCase().endsWith('@gmail.com');
+// Generate system email from CRM name
+function generateSystemEmail(crmName: string): string {
+  // Remove prefix patterns like EGLP-, EGSS-, EG-, etc.
+  const prefixPattern = /^[A-Z]{2,4}-/i;
+  const username = crmName.replace(prefixPattern, '').toLowerCase();
+  
+  // Sanitize: remove special chars except dots and hyphens
+  const sanitized = username
+    .replace(/[^a-z0-9.-]/g, '')
+    .replace(/\.+/g, '.')
+    .replace(/^\.+|\.+$/g, ''); // Remove leading/trailing dots
+  
+  return `${sanitized}${SYSTEM_DOMAIN}`;
+}
+
+// Validate system email domain
+function isValidSystemEmail(email: string): boolean {
+  return !!email && email.toLowerCase().endsWith(SYSTEM_DOMAIN);
+}
+
+// Log credential operation
+async function logCredentialOperation(
+  supabaseAdmin: any,
+  actionType: 'create' | 'reset' | 'revoke' | 'reactivate',
+  performedBy: string,
+  targetEmail: string,
+  targetCrmName: string | null,
+  targetRole: string | null,
+  userId: string | null,
+  details: Record<string, any> = {}
+) {
+  try {
+    await supabaseAdmin
+      .from('credential_logs')
+      .insert({
+        user_id: userId,
+        action_type: actionType,
+        performed_by: performedBy,
+        target_email: targetEmail,
+        target_crm_name: targetCrmName,
+        target_role: targetRole,
+        details: details
+      });
+    console.log(`Credential operation logged: ${actionType} for ${targetEmail}`);
+  } catch (error) {
+    console.error('Failed to log credential operation:', error);
+  }
 }
 
 serve(async (req) => {
@@ -104,18 +152,20 @@ serve(async (req) => {
       errors.push('Invalid role specified. Must be one of: ' + VALID_USER_ROLES.join(', '));
     }
 
-    // Gmail validation (required)
-    if (!gmail || !validators.email(gmail)) {
-      errors.push('Valid Gmail address is required');
-    } else if (!isValidGmail(gmail)) {
-      errors.push('Email must be a Gmail address (@gmail.com)');
+    // Gmail is now optional - for notifications only
+    if (gmail && !validators.email(gmail)) {
+      errors.push('Invalid Gmail address format');
     }
 
     if (errors.length > 0) {
       return validationErrorResponse(errors);
     }
 
-    // Get admin client using admin service token (ghhhh with fallback)
+    // Generate system email from CRM name
+    const systemEmail = generateSystemEmail(crmName);
+    console.log('Generated system email:', { crmName, systemEmail });
+
+    // Get admin client using admin service token
     const { client: supabaseAdmin, error: adminError, tokenSource } = getAdminClient();
     
     if (adminError || !supabaseAdmin) {
@@ -127,7 +177,7 @@ serve(async (req) => {
     }
     
     logAdminOperation('create_user_credentials', auth.user!.id, { 
-      newUserEmail: gmail, 
+      newUserEmail: systemEmail, 
       newUserRole,
       tokenSource 
     });
@@ -146,16 +196,16 @@ serve(async (req) => {
       );
     }
 
-    // Check if email already exists - if so, reset their password
+    // Check if system email already exists - if so, reset their password
     const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
-    const existingUser = existingUsers?.users?.find(u => u.email === gmail);
+    const existingUser = existingUsers?.users?.find(u => u.email === systemEmail);
 
     // Generate temporary password
     const temporaryPassword = generatePassword();
 
     // If user exists, reset their password and return new credentials
     if (existingUser) {
-      console.log('User exists, resetting password:', { email: gmail, userId: existingUser.id });
+      console.log('User exists, resetting password:', { email: systemEmail, userId: existingUser.id });
       
       // Update password
       const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
@@ -183,10 +233,10 @@ serve(async (req) => {
           .insert({
             user_id: existingUser.id,
             name: employeeName,
-            email: gmail,
+            email: systemEmail,
             crm_name: crmName,
             position: position || null,
-            gmail_email: gmail,
+            gmail_email: gmail || null,
             phone_number: phoneNumber || null,
             must_reset_password: true,
             is_active: true
@@ -221,17 +271,29 @@ serve(async (req) => {
         .eq('user_id', existingUser.id)
         .single();
 
-      // Send reset email
+      // Log credential reset operation
+      await logCredentialOperation(
+        supabaseAdmin,
+        'reset',
+        auth.user!.id,
+        systemEmail,
+        finalProfile?.crm_name || crmName,
+        newUserRole,
+        existingUser.id,
+        { isPasswordReset: true }
+      );
+
+      // Send reset email if Gmail provided
       const resendApiKey = Deno.env.get('RESEND_API_KEY');
       let emailSent = false;
       
-      if (resendApiKey) {
+      if (resendApiKey && gmail) {
         const resend = new Resend(resendApiKey);
         try {
           const { error: emailError } = await resend.emails.send({
-            from: '51Talk AssistHub <onboarding@resend.dev>',
+            from: 'AssistHub <onboarding@resend.dev>',
             to: [gmail],
-            subject: '51Talk AssistHub - Password Reset',
+            subject: 'AssistHub - Password Reset',
             html: `
               <!DOCTYPE html>
               <html>
@@ -241,6 +303,10 @@ serve(async (req) => {
                   <p style="color: #4a4a4a; margin: 0 0 24px 0; font-size: 16px;">Your password has been reset by an administrator.</p>
                   <div style="background: #f8f9fa; border-radius: 8px; padding: 24px; margin: 0 0 24px 0;">
                     <div style="margin-bottom: 16px;">
+                      <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">System Email</p>
+                      <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${systemEmail}</p>
+                    </div>
+                    <div style="margin-bottom: 16px;">
                       <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">CRM Name</p>
                       <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${finalProfile?.crm_name || crmName}</p>
                     </div>
@@ -249,7 +315,7 @@ serve(async (req) => {
                       <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${temporaryPassword}</p>
                     </div>
                   </div>
-                  <p style="color: #4a4a4a; margin: 0; font-size: 14px;">Login at <a href="https://assisthubvo.lovable.app/auth" style="color: #f97316;">assisthubvo.lovable.app/auth</a></p>
+                  <p style="color: #4a4a4a; margin: 0; font-size: 14px;">Login at <a href="${LOGIN_URL}" style="color: #f97316;">${LOGIN_URL}</a></p>
                 </div>
               </body>
               </html>
@@ -261,7 +327,7 @@ serve(async (req) => {
         }
       }
 
-      const emailParts = gmail.split('@');
+      const emailParts = systemEmail.split('@');
       const maskedEmail = emailParts[0].substring(0, 2) + '****@' + emailParts[1];
 
       return new Response(
@@ -270,9 +336,10 @@ serve(async (req) => {
           message: `Password reset for existing user`,
           emailSent,
           maskedEmail,
+          systemEmail,
           temporaryPassword,
           crmName: finalProfile?.crm_name || crmName,
-          loginUrl: 'https://assisthubvo.lovable.app/auth',
+          loginUrl: LOGIN_URL,
           isReset: true
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -283,14 +350,14 @@ serve(async (req) => {
     console.log('Admin creating user:', {
       admin_id: auth.user?.id,
       admin_email: auth.user?.email,
-      new_user_email: gmail,
+      new_user_email: systemEmail,
       new_user_role: newUserRole,
       timestamp: new Date().toISOString()
     });
 
-    // Create user in Supabase Auth with Gmail as primary email
+    // Create user in Supabase Auth with system email (@assisthub.live)
     const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
-      email: gmail,
+      email: systemEmail,
       password: temporaryPassword,
       email_confirm: true,
       user_metadata: { 
@@ -310,10 +377,9 @@ serve(async (req) => {
       throw new Error('Failed to create user - no user ID returned');
     }
 
-    console.log('Auth user created successfully:', { userId, email: gmail });
+    console.log('Auth user created successfully:', { userId, email: systemEmail });
 
-    // CRITICAL FIX: Create profile with INSERT (not UPDATE)
-    // The trigger on auth.users doesn't work in Supabase Cloud, so we must create profile explicitly
+    // Create profile with system email
     console.log('Creating profile for new user:', userId);
     
     const { data: insertedProfile, error: profileInsertError } = await supabaseAdmin
@@ -321,10 +387,10 @@ serve(async (req) => {
       .insert({
         user_id: userId,
         name: employeeName,
-        email: gmail,
+        email: systemEmail,
         crm_name: crmName,
         position: position || null,
-        gmail_email: gmail,
+        gmail_email: gmail || null,
         phone_number: phoneNumber || null,
         must_reset_password: true,
         is_active: true
@@ -343,10 +409,10 @@ serve(async (req) => {
           .upsert({
             user_id: userId,
             name: employeeName,
-            email: gmail,
+            email: systemEmail,
             crm_name: crmName,
             position: position || null,
-            gmail_email: gmail,
+            gmail_email: gmail || null,
             phone_number: phoneNumber || null,
             must_reset_password: true,
             is_active: true
@@ -363,7 +429,7 @@ serve(async (req) => {
       console.log('Profile created successfully:', insertedProfile);
     }
 
-    // CRITICAL: Create user role with INSERT
+    // Create user role
     console.log('Creating user role:', { userId, role: newUserRole });
     
     const { error: roleInsertError } = await supabaseAdmin
@@ -373,7 +439,6 @@ serve(async (req) => {
     if (roleInsertError) {
       console.error('Role INSERT failed:', roleInsertError);
       
-      // If insert fails due to duplicate, try update
       if (roleInsertError.code === '23505') {
         console.log('Role exists, updating instead...');
         const { error: roleUpdateError } = await supabaseAdmin
@@ -389,7 +454,7 @@ serve(async (req) => {
       console.log('Role created successfully');
     }
 
-    // VERIFICATION STEP: Confirm profile and role were created
+    // VERIFICATION STEP
     console.log('Verifying profile and role creation...');
     
     const { data: verifyProfile, error: verifyProfileError } = await supabaseAdmin
@@ -417,23 +482,34 @@ serve(async (req) => {
 
     if (verifyRoleError || !verifyRole) {
       console.error('WARNING: Role verification failed!', verifyRoleError);
-      // Don't fail the whole operation, but log it
     } else {
       console.log('Role verified:', verifyRole);
     }
 
-    // Send welcome email with credentials using Resend
+    // Log credential creation
+    await logCredentialOperation(
+      supabaseAdmin,
+      'create',
+      auth.user!.id,
+      systemEmail,
+      crmName,
+      newUserRole,
+      userId,
+      { isNewUser: true }
+    );
+
+    // Send welcome email with credentials if Gmail provided
     const resendApiKey = Deno.env.get('RESEND_API_KEY');
     let emailSent = false;
     
-    if (resendApiKey) {
+    if (resendApiKey && gmail) {
       const resend = new Resend(resendApiKey);
       
       try {
         const { error: emailError } = await resend.emails.send({
-          from: '51Talk AssistHub <onboarding@resend.dev>',
+          from: 'AssistHub <onboarding@resend.dev>',
           to: [gmail],
-          subject: 'Welcome to 51Talk AssistHub - Your Login Credentials',
+          subject: 'Welcome to AssistHub - Your Login Credentials',
           html: `
             <!DOCTYPE html>
             <html>
@@ -443,13 +519,17 @@ serve(async (req) => {
             </head>
             <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 40px 20px; background-color: #f5f5f5;">
               <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; padding: 40px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                <h1 style="color: #f97316; margin: 0 0 20px 0; font-size: 24px;">Welcome to 51Talk AssistHub!</h1>
+                <h1 style="color: #f97316; margin: 0 0 20px 0; font-size: 24px;">Welcome to AssistHub!</h1>
                 <p style="color: #4a4a4a; margin: 0 0 24px 0; font-size: 16px; line-height: 1.5;">
                   Hello ${employeeName},<br><br>
                   Your account has been created. Here are your login credentials:
                 </p>
                 
                 <div style="background: #f8f9fa; border-radius: 8px; padding: 24px; margin: 0 0 24px 0;">
+                  <div style="margin-bottom: 16px;">
+                    <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">System Email</p>
+                    <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${systemEmail}</p>
+                  </div>
                   <div style="margin-bottom: 16px;">
                     <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">Username (CRM Name)</p>
                     <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${crmName}</p>
@@ -459,27 +539,17 @@ serve(async (req) => {
                     <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${temporaryPassword}</p>
                   </div>
                 </div>
-
-                <h3 style="color: #1a1a1a; margin: 0 0 12px 0; font-size: 16px;">First Login Instructions:</h3>
-                <ol style="color: #4a4a4a; margin: 0 0 24px 0; padding-left: 20px; font-size: 14px; line-height: 1.8;">
-                  <li>Go to <a href="https://assisthubvo.lovable.app/auth" style="color: #f97316;">assisthubvo.lovable.app/auth</a></li>
-                  <li>Enter your CRM Name and temporary password</li>
-                  <li>Create your new permanent password on first login</li>
-                </ol>
-
-                <div style="background: #fef3cd; border-radius: 8px; padding: 16px; margin: 0 0 24px 0;">
-                  <p style="color: #856404; margin: 0; font-size: 14px;">
-                    <strong>Password Requirements:</strong><br>
-                    • At least 8 characters<br>
-                    • One uppercase letter (A-Z)<br>
-                    • One lowercase letter (a-z)<br>
-                    • One number (0-9)<br>
-                    • One special character (!@#$%^&*...)
+                
+                <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin: 0 0 24px 0;">
+                  <p style="color: #92400e; margin: 0; font-size: 14px;">
+                    ⚠️ Please change your password after your first login for security.
                   </p>
                 </div>
-
-                <p style="color: #999; margin: 0; font-size: 12px; line-height: 1.5;">
-                  If you did not expect this email or have questions, please contact your administrator.
+                
+                <a href="${LOGIN_URL}" style="display: inline-block; background: #f97316; color: white; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600;">Login to AssistHub</a>
+                
+                <p style="color: #999; margin: 24px 0 0 0; font-size: 12px;">
+                  If you have any issues logging in, please contact your administrator.
                 </p>
               </div>
             </body>
@@ -488,76 +558,50 @@ serve(async (req) => {
         });
 
         if (emailError) {
-          console.error('Welcome email send error:', emailError);
+          console.error('Error sending welcome email:', emailError);
         } else {
+          console.log('Welcome email sent successfully to:', gmail);
           emailSent = true;
-          console.log(`Welcome email sent to ${gmail}`);
         }
       } catch (emailErr) {
-        console.error('Email send exception:', emailErr);
+        console.error('Failed to send welcome email:', emailErr);
       }
-    } else {
-      console.warn('RESEND_API_KEY not configured - welcome email not sent');
     }
 
-    // Log to admin_audit_log table
-    const { error: auditError } = await supabaseAdmin
-      .from('admin_audit_log')
-      .insert({
-        admin_id: auth.user!.id,
-        action_type: 'create_user_credentials',
-        target_type: 'user',
-        target_id: userId,
-        target_details: {
-          email: gmail,
-          crm_name: crmName,
-          role: newUserRole,
-          employee_name: employeeName,
-          position: position || null,
-          created_new: true,
-          profile_verified: !!verifyProfile,
-          role_verified: !!verifyRole
-        }
-      });
-
-    if (auditError) {
-      console.error('Audit log error:', auditError);
-    }
-
-    console.log('User created successfully:', { 
-      email: gmail, 
-      crmName, 
-      role: newUserRole, 
-      createdBy: auth.user?.id,
-      emailSent,
-      profileVerified: !!verifyProfile,
-      roleVerified: !!verifyRole
-    });
-
-    // Mask email for response
-    const emailParts = gmail.split('@');
+    const emailParts = systemEmail.split('@');
     const maskedEmail = emailParts[0].substring(0, 2) + '****@' + emailParts[1];
+
+    console.log('User creation completed successfully:', {
+      userId,
+      email: systemEmail,
+      crmName,
+      role: newUserRole,
+      emailSent
+    });
 
     return new Response(
       JSON.stringify({
         success: true,
-        message: emailSent 
-          ? `Credentials created and sent to ${maskedEmail}`
-          : 'Credentials created successfully',
+        message: `Credentials created for ${employeeName}`,
         emailSent,
         maskedEmail,
+        systemEmail,
         temporaryPassword,
         crmName,
-        loginUrl: 'https://assisthubvo.lovable.app/auth'
+        loginUrl: LOGIN_URL,
+        isReset: false
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
-  } catch (error: unknown) {
-    console.error('Create credentials error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to create credentials';
+  } catch (error: any) {
+    console.error('Error in create-user-credentials:', error);
     return new Response(
-      JSON.stringify({ success: false, message }),
+      JSON.stringify({ 
+        success: false, 
+        message: error.message || 'Failed to create credentials',
+        error: error.toString()
+      }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
