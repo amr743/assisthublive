@@ -1,14 +1,5 @@
 project_id = "pqbnkujddktdwjcszpep"
 
-[functions.admin-key-login]
-verify_jwt = false
-
-[functions.send-password-otp]
-verify_jwt = false
-
-[functions.verify-password-otp]
-verify_jwt = false
-
 [functions.analyze-call-quality]
 verify_jwt = false
 
@@ -91,4 +82,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.sync-orphan-users]
+verify_jwt = false
+
+[functions.request-password-reset]
 verify_jwt = false
