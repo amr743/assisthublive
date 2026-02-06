@@ -28,7 +28,6 @@ import RoleOverview from "./pages/RoleOverview";
 import Planner from "./pages/Planner";
 import SystemSettings from "./pages/SystemSettings";
 import SharePointDatabase from "./pages/SharePointDatabase";
-import GoogleCallback from "./pages/GoogleCallback";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -129,7 +128,6 @@ const App = () => (
                   </ProtectedRoute>
                 } />
                 <Route path="/auth" element={<Auth />} />
-                <Route path="/auth/callback/google" element={<GoogleCallback />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </BrowserRouter>

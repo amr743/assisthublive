@@ -14,8 +14,7 @@ import { toast } from 'sonner';
 
 export default function SharePointDatabase() {
   const { role } = useAuth();
-  const { stats, backupStatus, createBackup, isLoading, getTotalRecords } = useBackendMetrics();
-  const [isBackingUp, setIsBackingUp] = useState(false);
+  const { stats, isLoading, getTotalRecords } = useBackendMetrics();
   
   // Determine access level based on role
   const isAdmin = role === 'admin';
@@ -32,20 +31,6 @@ export default function SharePointDatabase() {
   };
 
   const totalRecords = getTotalRecords();
-
-  const handleCreateBackup = async () => {
-    if (!isAdmin) return;
-    setIsBackingUp(true);
-    try {
-      const tables = ['profiles', 'customers', 'calls', 'coaching_tickets', 'knowledge_articles', 'leads_database', 'dpr_reports'];
-      await createBackup(tables, 'Full database backup');
-      toast.success('Backup created successfully');
-    } catch (error) {
-      toast.error('Failed to create backup');
-    } finally {
-      setIsBackingUp(false);
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -74,8 +59,8 @@ export default function SharePointDatabase() {
         </Card>
       )}
 
-      {/* Stats Cards - Now with real data */}
-      <div className="grid gap-4 md:grid-cols-4">
+      {/* Stats Cards */}
+      <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Records</CardTitle>
@@ -94,16 +79,6 @@ export default function SharePointDatabase() {
           <CardContent>
             <div className="text-2xl font-bold">{stats?.syncOperations?.today || 0}</div>
             <p className="text-xs text-muted-foreground">Today</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Backup Status</CardTitle>
-            <HardDrive className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold capitalize">{backupStatus?.status || 'N/A'}</div>
-            <p className="text-xs text-muted-foreground">Google Drive</p>
           </CardContent>
         </Card>
         <Card>
@@ -213,15 +188,6 @@ export default function SharePointDatabase() {
               <Button variant="outline">
                 <Download className="mr-2 h-4 w-4" />
                 Export Reports
-              </Button>
-              <Button 
-                variant="outline" 
-                disabled={!isAdmin || isBackingUp}
-                onClick={handleCreateBackup}
-              >
-                <HardDrive className="mr-2 h-4 w-4" />
-                {isBackingUp ? 'Creating Backup...' : 'Create Backup'}
-                {!isAdmin && <Lock className="ml-2 h-4 w-4" />}
               </Button>
               <Button variant="outline" disabled={!isAdmin}>
                 <Database className="mr-2 h-4 w-4" />

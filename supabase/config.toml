@@ -84,19 +84,7 @@ verify_jwt = false
 [functions.process-daily-tasks]
 verify_jwt = false
 
-[functions.google-auth]
-verify_jwt = false
-
-[functions.google-mail-proxy]
-verify_jwt = false
-
-[functions.google-chat-proxy]
-verify_jwt = false
-
 [functions.backend-sync-history]
-verify_jwt = false
-
-[functions.google-drive-backup]
 verify_jwt = false
 
 [functions.delete-user]
