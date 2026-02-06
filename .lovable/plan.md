@@ -1,192 +1,121 @@
 
-# Complete User Deletion for Revoked Credentials
 
-## Problem Summary
+# Remove Google Integrations and Unify @assisthub.live Credential System
 
-Currently, when an admin "revokes" a user's credentials in the Access Control panel:
-- The system only sets `is_active = false` on the profile
-- The user still exists in auth.users
-- The profile and user_roles records remain in the database
-- Users could potentially be reactivated
+## Overview
 
-The user wants **complete deletion** from the system when credentials are revoked.
+This plan removes all Google Workspace OAuth integrations (Gmail sidebar, Google Chat sidebar, Google OAuth sign-in, Google Drive backup, and all related edge functions/hooks/components) and consolidates the system around the existing @assisthub.live domain credential architecture. The credential generation flow already works correctly -- this plan cleans up the Google remnants and ensures the unified system is the sole authentication and communication channel.
 
-## Current State Analysis
+## What Gets Removed
 
-| Component | Current Behavior | Desired Behavior |
-|-----------|-----------------|------------------|
-| `AccessControlPanel.tsx` | Sets `is_active = false` | Call `delete-user` edge function |
-| `delete-user` edge function | Already exists and works | Use this for revocation |
-| Logs | Logs to `credential_logs` | Log to both `credential_logs` and `admin_audit_log` |
-| UI | Shows "Inactive Users" section | Remove inactive section (users are deleted, not deactivated) |
-| Action codes | `CREDENTIALS_REVOKE` and `CREDENTIALS_REACTIVATE` | Keep `CREDENTIALS_REVOKE` as delete, remove reactivate option |
-
-## Architecture Flow
-
-```text
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    REVOKE = COMPLETE DELETION FLOW                          │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│  ┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐    │
-│  │  ACCESS CONTROL  │     │   DELETE-USER    │     │  SYSTEM CLEANUP  │    │
-│  │     PANEL        │────►│  EDGE FUNCTION   │────►│                  │    │
-│  │  Click "Revoke"  │     │                  │     │  - user_roles    │    │
-│  └──────────────────┘     └──────────────────┘     │  - profiles      │    │
-│                                                     │  - auth.users    │    │
-│                                                     └────────┬─────────┘    │
-│                                                              │              │
-│                                    ┌─────────────────────────┘              │
-│                                    ▼                                        │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │                         AUDIT TRAIL                                  │   │
-│  ├─────────────────────────────────────────────────────────────────────┤   │
-│  │  1. credential_logs: action_type = 'delete'                          │   │
-│  │  2. admin_audit_log: action_type = 'delete_user'                     │   │
-│  │  3. Details preserved: name, email, crm_name, role                   │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-## Implementation Changes
-
-### 1. Update AccessControlPanel.tsx
-
-**Key Changes:**
-- Replace profile update with `delete-user` edge function call
-- Remove "Inactive Users" section (no longer needed)
-- Remove "Reactivate" functionality
-- Update confirmation dialog to clearly warn about permanent deletion
-- Add deletion success/error handling
-- Refresh user list after deletion
-
-```tsx
-// Before (lines 109-154)
-const handleAccessAction = async () => {
-  const { error } = await supabase
-    .from('profiles')
-    .update({ is_active: newStatus })
-    .eq('user_id', selectedUser.user_id);
-  // ...
-};
-
-// After
-const handleRevokeAccess = async () => {
-  const { data, error } = await supabase.functions.invoke('delete-user', {
-    body: { targetUserId: selectedUser.user_id }
-  });
-  
-  if (error || !data?.success) {
-    toast.error(data?.message || 'Failed to delete user');
-    return;
-  }
-  
-  toast.success(`User ${selectedUser.name} has been permanently deleted`);
-  setUsers(prev => prev.filter(u => u.user_id !== selectedUser.user_id));
-};
-```
-
-### 2. Update CredentialLogsViewer.tsx
-
-Add "delete" action type to the logs viewer:
-
-```tsx
-const ACTION_ICONS: Record<string, React.ReactNode> = {
-  // ...existing
-  delete: <Trash2 className="h-4 w-4 text-red-600" />,
-};
-
-const ACTION_LABELS: Record<string, string> = {
-  // ...existing
-  delete: 'Deleted',
-};
-```
-
-### 3. Update useActionAccess.ts
-
-Since reactivate is no longer possible, we should update the action codes:
-
-```tsx
-// Change CREDENTIALS_REVOKE description to indicate deletion
-CREDENTIALS_DELETE: 'credentials.delete',  // Renamed for clarity
-```
-
-### 4. Update delete-user Edge Function
-
-Enhance logging to also write to `credential_logs`:
-
-```typescript
-// After successful deletion, log to credential_logs
-await supabaseAdmin.from('credential_logs').insert({
-  user_id: targetUserId,
-  action_type: 'delete',
-  performed_by: adminUserId,
-  target_email: targetProfile.email,
-  target_crm_name: targetProfile.crm_name,
-  target_role: targetRole?.role || 'unknown',
-  details: {
-    deleted_user_name: targetProfile.name,
-    deleted_user_position: targetProfile.position,
-    reason: 'Admin revoked credentials'
-  }
-});
-```
-
-### 5. Remove Reactivate Functionality
-
-Since deleted users cannot be reactivated:
-- Remove "Inactive Users" card section
-- Remove reactivate dialog
-- Remove `CREDENTIALS_REACTIVATE` action code usage
-- Update UI to only show active users with delete option
-
-## Files to Modify
-
-| File | Changes |
+### Frontend Components (4 files to delete)
+| File | Purpose |
 |------|---------|
-| `src/components/credentials/AccessControlPanel.tsx` | Replace update with delete-user call, remove inactive section |
-| `src/components/credentials/CredentialLogsViewer.tsx` | Add 'delete' action type |
-| `supabase/functions/delete-user/index.ts` | Add credential_logs entry |
-| `src/hooks/useActionAccess.ts` | Add CREDENTIALS_DELETE constant |
-| `src/components/credentials/CredentialsOperatingSystem.tsx` | Update tab permissions check |
+| `src/components/google/GoogleSidePanel.tsx` | Google Workspace side panel in header |
+| `src/components/google/GoogleAuthButton.tsx` | Google connect/disconnect button |
+| `src/components/google/GmailSidebar.tsx` | Gmail inbox sidebar |
+| `src/components/google/GoogleChatSidebar.tsx` | Google Chat sidebar |
 
-## Updated UI Flow
+### Frontend Hooks (3 files to delete)
+| File | Purpose |
+|------|---------|
+| `src/hooks/useGoogleAuth.ts` | Google OAuth status/connect/disconnect |
+| `src/hooks/useGoogleMail.ts` | Gmail API proxy calls |
+| `src/hooks/useGoogleChat.ts` | Google Chat API proxy calls |
 
-### Before:
-1. Admin clicks "Revoke" on active user
-2. User marked as inactive (`is_active = false`)
-3. User appears in "Inactive Users" section
-4. Admin can click "Reactivate" to restore access
+### Pages (1 file to delete)
+| File | Purpose |
+|------|---------|
+| `src/pages/GoogleCallback.tsx` | Google OAuth callback handler page |
 
-### After:
-1. Admin clicks "Delete" on active user
-2. Confirmation dialog warns: "This will permanently delete the user from the system"
-3. Edge function removes from: `user_roles`, `profiles`, `auth.users`
-4. Action logged to both `credential_logs` and `admin_audit_log`
-5. User removed from list (cannot be recovered)
+### Edge Functions (4 folders to delete)
+| Function | Purpose |
+|----------|---------|
+| `supabase/functions/google-auth/` | Google OAuth flow |
+| `supabase/functions/google-chat-proxy/` | Google Chat API proxy |
+| `supabase/functions/google-mail-proxy/` | Gmail API proxy |
+| `supabase/functions/google-drive-backup/` | Google Drive backup operations |
 
-## Security Considerations
+## What Gets Updated
 
-1. **Admin-only**: Only users with admin role can delete users
-2. **Self-protection**: Admin cannot delete their own account
-3. **Audit trail**: Complete record preserved in logs before deletion
-4. **Confirmation required**: Dangerous action with clear warning
+### 1. `src/App.tsx` -- Remove Google Callback Route
 
-## Database Sync
+Remove the import for `GoogleCallback` and the route `/auth/callback/google`.
 
-The system already has:
-- `credentials.revoke` action in `system_actions` table
-- Admin permission for this action in `action_permissions`
+### 2. `src/components/layout/MainLayout.tsx` -- Remove Google Side Panel
 
-We'll rename to `credentials.delete` for clarity and update the permission check.
+Remove the `GoogleSidePanel` import and its usage in the header bar. The header will retain the user name, language toggle, and notification bell.
 
-## Summary
+### 3. `src/pages/Auth.tsx` -- Remove Google Sign-In Button
 
-This implementation:
-1. Changes "Revoke" to "Delete" for complete user removal
-2. Uses existing `delete-user` edge function
-3. Removes reactivation option (deleted = permanent)
-4. Logs to both `credential_logs` and `admin_audit_log`
-5. Updates UI to reflect permanent deletion behavior
-6. Maintains security with admin-only access and confirmation dialogs
+- Remove the `handleGoogleSignIn` function and `googleLoading` state
+- Remove the "Or continue with" separator and Google sign-in button
+- Remove the `lovable` import (only used for Google OAuth)
+- Remove the `approved_oauth_emails` query block
+- Update the info alert to only mention CRM/password login
+- Keep the login form (CRM name or email + password) as the sole authentication method
+
+### 4. `src/hooks/useIntegrationStatus.ts` -- Remove Google Entries
+
+Remove `google-auth`, `google-drive-backup`, `google-mail-proxy`, and `google-chat-proxy` from the `EDGE_FUNCTIONS` array.
+
+### 5. `src/hooks/useBackendMetrics.ts` -- Remove Google Drive Backup Calls
+
+Remove the `fetchBackupStatus`, `fetchBackups`, `createBackup`, and `restoreBackup` functions that call the `google-drive-backup` edge function. Replace with stubs or remove from the return object.
+
+## Existing Credential System (Already Built -- No Changes Needed)
+
+The following already works correctly and remains untouched:
+
+### Credential Creation Flow
+1. Admin opens Credentials OS -> "Create" tab
+2. Fills in: Employee Name, CRM Name (username), Position, Role, Personal Gmail (optional), 51Talk Email (optional)
+3. System auto-generates `@assisthub.live` email from CRM name (e.g., `EGLP-johndoe` becomes `johndoe@assisthub.live`)
+4. Generates 16-character temporary password
+5. Creates auth user, profile, and user_role records
+6. Sends welcome email to personal Gmail (if provided) via Resend
+7. Sets `must_reset_password = true` for first-login password change
+8. Logs to `credential_logs` and `admin_audit_log`
+
+### Role-Based Access (Already Implemented)
+- `AuthContext.tsx` fetches the user's role from `user_roles` table on login
+- `ProtectedRoute.tsx` redirects users to role-appropriate dashboards:
+  - Admin -> `/admin`
+  - RTA/Reporting -> `/metrics-dashboard`
+  - All others -> `/` (main dashboard)
+- `AppSidebar.tsx` shows/hides menu items based on role
+- `useActionAccess.ts` checks granular action permissions via `can_perform_action` RPC
+- All database tables enforce access via RLS policies using `has_role()` and `has_role_or_higher()` functions
+
+### First-Login Password Reset (Already Implemented)
+- `ProtectedRoute.tsx` checks `profile.must_reset_password`
+- Shows `PasswordResetDialog` requiring password change before access
+- Updates `must_reset_password = false` after successful change
+
+## Database Considerations
+
+The `user_google_tokens` and `approved_oauth_emails` tables will remain in the database but become unused. No migration is needed since:
+- `user_google_tokens` has a RESTRICTIVE RLS policy (`USING (false)`) blocking all access
+- `approved_oauth_emails` is only referenced in the Auth page's Google sign-in flow being removed
+- The `google_activity_log` table can remain for historical reference
+
+These tables can be dropped in a future cleanup migration if desired.
+
+## Summary of Changes
+
+| Action | Files |
+|--------|-------|
+| **Delete** | 12 files (4 components, 3 hooks, 1 page, 4 edge function folders) |
+| **Edit** | 5 files (`App.tsx`, `MainLayout.tsx`, `Auth.tsx`, `useIntegrationStatus.ts`, `useBackendMetrics.ts`) |
+| **No change** | Credential creation, role-based routing, action permissions, first-login reset -- all already functional |
+
+## End Result
+
+After this cleanup:
+- The **only** way to access the system is via CRM Name/Email + Password login at `/auth`
+- Admins create all accounts via the Credentials OS, generating `@assisthub.live` emails
+- Users receive credentials via welcome email to their personal Gmail
+- Role-based access automatically routes users to the correct dashboard
+- All actions are governed by the existing permission system (`system_actions` + `action_permissions`)
+- The system operates as a unified, self-contained operating system without external OAuth dependencies
+
