@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { ThemeProvider } from "@/contexts/ThemeContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { LanguageProvider } from "@/components/layout/LanguageToggle";
@@ -36,8 +37,9 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <AuthProvider>
-        <LanguageProvider>
-          <Toaster />
+        <ThemeProvider>
+          <LanguageProvider>
+            <Toaster />
           <Sonner />
           <BrowserRouter>
             <Routes>
@@ -130,8 +132,9 @@ const App = () => (
               <Route path="/auth/callback/google" element={<GoogleCallback />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
-          </BrowserRouter>
-        </LanguageProvider>
+            </BrowserRouter>
+          </LanguageProvider>
+        </ThemeProvider>
       </AuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
