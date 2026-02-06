@@ -34,11 +34,10 @@ export function ScorecardCategory({
   const [isOpen, setIsOpen] = useState(true);
 
   const categoryLabels: Record<string, string> = {
-    // New 51Talk categories
     soft_skills: 'Soft Skills',
     process_compliance: 'Process Compliance',
+    customer_engagement: 'Customer Engagement Growth',
     forms_audit: 'Forms Audit',
-    customer_engagement: 'Customer Engagement',
     // Legacy CARE categories (for backwards compatibility)
     compassion: 'Compassion',
     accountability: 'Accountability',

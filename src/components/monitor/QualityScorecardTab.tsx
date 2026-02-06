@@ -140,10 +140,10 @@ export function QualityScorecardTab({
   // Calculate weighted overall score
   const calculateWeightedScore = () => {
     const categoryWeights: Record<string, number> = {
-      soft_skills: 50,
+      soft_skills: 40,
       process_compliance: 30,
+      customer_engagement: 20,
       forms_audit: 10,
-      customer_engagement: 10,
     };
     
     let totalWeightedScore = 0;
@@ -194,7 +194,7 @@ export function QualityScorecardTab({
             </div>
             <div className="text-right">
               <p className="text-xs text-muted-foreground">
-                Soft Skills (50%) + Process (30%) + Forms (10%) + Engagement (10%)
+                Soft Skills (40%) + Process (30%) + Engagement (20%) + Forms (10%)
               </p>
             </div>
           </div>
@@ -233,12 +233,12 @@ export function QualityScorecardTab({
         </CardTitle>
       </CardHeader>
         <CardContent className="space-y-4">
-          {['soft_skills', 'process_compliance', 'forms_audit', 'customer_engagement'].map((category) => {
+          {['soft_skills', 'process_compliance', 'customer_engagement', 'forms_audit'].map((category) => {
             const categoryWeights: Record<string, number> = {
-              soft_skills: 50,
+              soft_skills: 40,
               process_compliance: 30,
+              customer_engagement: 20,
               forms_audit: 10,
-              customer_engagement: 10,
             };
             return (
               groupedAttributes[category] && (

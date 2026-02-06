@@ -34,15 +34,15 @@ export function WeightedScoreDisplay({ categoryScores, weightedTotalScore }: Wei
   const categoryLabels: Record<string, string> = {
     soft_skills: 'Soft Skills',
     process_compliance: 'Process Compliance',
+    customer_engagement: 'Customer Engagement Growth',
     forms_audit: 'Forms Audit',
-    customer_engagement: 'Customer Engagement',
   };
 
   const categories = [
     { key: 'soft_skills', data: categoryScores?.soft_skills },
     { key: 'process_compliance', data: categoryScores?.process_compliance },
-    { key: 'forms_audit', data: categoryScores?.forms_audit },
     { key: 'customer_engagement', data: categoryScores?.customer_engagement },
+    { key: 'forms_audit', data: categoryScores?.forms_audit },
   ];
 
   const totalWeightedContribution = categories.reduce(
@@ -99,7 +99,7 @@ export function WeightedScoreDisplay({ categoryScores, weightedTotalScore }: Wei
             </span>
           </div>
           <p className="text-xs text-muted-foreground mt-2">
-            Calculated as: (Soft Skills × 50%) + (Process Compliance × 30%) + (Forms Audit × 10%) + (Customer Engagement × 10%)
+            Calculated as: (Soft Skills × 40%) + (Process Compliance × 30%) + (Customer Engagement Growth × 20%) + (Forms Audit × 10%)
           </p>
         </div>
       </CardContent>

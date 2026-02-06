@@ -1354,6 +1354,422 @@ export type Database = {
         }
         Relationships: []
       }
+      kb_article_assets: {
+        Row: {
+          article_id: string
+          asset_type: string
+          created_at: string
+          id: string
+          title: string
+          url: string
+        }
+        Insert: {
+          article_id: string
+          asset_type?: string
+          created_at?: string
+          id?: string
+          title: string
+          url: string
+        }
+        Update: {
+          article_id?: string
+          asset_type?: string
+          created_at?: string
+          id?: string
+          title?: string
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_article_assets_article_id_fkey"
+            columns: ["article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kb_article_graph: {
+        Row: {
+          created_at: string
+          edge_type: string
+          id: string
+          source_article_id: string
+          target_article_id: string
+        }
+        Insert: {
+          created_at?: string
+          edge_type?: string
+          id?: string
+          source_article_id: string
+          target_article_id: string
+        }
+        Update: {
+          created_at?: string
+          edge_type?: string
+          id?: string
+          source_article_id?: string
+          target_article_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_article_graph_source_article_id_fkey"
+            columns: ["source_article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kb_article_graph_target_article_id_fkey"
+            columns: ["target_article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kb_article_kpis: {
+        Row: {
+          article_id: string
+          created_at: string
+          id: string
+          kpi_name: string
+          measurement_method: string | null
+          target_value: string
+        }
+        Insert: {
+          article_id: string
+          created_at?: string
+          id?: string
+          kpi_name: string
+          measurement_method?: string | null
+          target_value: string
+        }
+        Update: {
+          article_id?: string
+          created_at?: string
+          id?: string
+          kpi_name?: string
+          measurement_method?: string | null
+          target_value?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_article_kpis_article_id_fkey"
+            columns: ["article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kb_article_scripts: {
+        Row: {
+          article_id: string
+          channel: string
+          created_at: string
+          display_order: number
+          id: string
+          language: string
+          script_text: string
+        }
+        Insert: {
+          article_id: string
+          channel?: string
+          created_at?: string
+          display_order?: number
+          id?: string
+          language?: string
+          script_text: string
+        }
+        Update: {
+          article_id?: string
+          channel?: string
+          created_at?: string
+          display_order?: number
+          id?: string
+          language?: string
+          script_text?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_article_scripts_article_id_fkey"
+            columns: ["article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kb_article_workflows: {
+        Row: {
+          article_id: string
+          created_at: string
+          description: string
+          escalation_rule: string | null
+          id: string
+          required_fields: Json
+          sla_minutes: number | null
+          step_number: number
+          title: string
+        }
+        Insert: {
+          article_id: string
+          created_at?: string
+          description: string
+          escalation_rule?: string | null
+          id?: string
+          required_fields?: Json
+          sla_minutes?: number | null
+          step_number: number
+          title: string
+        }
+        Update: {
+          article_id?: string
+          created_at?: string
+          description?: string
+          escalation_rule?: string | null
+          id?: string
+          required_fields?: Json
+          sla_minutes?: number | null
+          step_number?: number
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_article_workflows_article_id_fkey"
+            columns: ["article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kb_categories: {
+        Row: {
+          created_at: string
+          description: string | null
+          display_order: number
+          icon: string | null
+          id: string
+          is_active: boolean
+          name: string
+          slug: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          icon?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          slug: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          icon?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          slug?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      kb_intent_article_map: {
+        Row: {
+          article_id: string
+          created_at: string
+          id: string
+          intent_id: string
+          relevance_score: number
+        }
+        Insert: {
+          article_id: string
+          created_at?: string
+          id?: string
+          intent_id: string
+          relevance_score?: number
+        }
+        Update: {
+          article_id?: string
+          created_at?: string
+          id?: string
+          intent_id?: string
+          relevance_score?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_intent_article_map_article_id_fkey"
+            columns: ["article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kb_intent_article_map_intent_id_fkey"
+            columns: ["intent_id"]
+            isOneToOne: false
+            referencedRelation: "kb_intents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kb_intents: {
+        Row: {
+          created_at: string
+          description: string | null
+          id: string
+          intent_name: string
+          is_active: boolean
+          parent_intent_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          intent_name: string
+          is_active?: boolean
+          parent_intent_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          intent_name?: string
+          is_active?: boolean
+          parent_intent_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_intents_parent_intent_id_fkey"
+            columns: ["parent_intent_id"]
+            isOneToOne: false
+            referencedRelation: "kb_intents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kb_search_queries: {
+        Row: {
+          created_at: string
+          id: string
+          intent_detected: string | null
+          query_text: string
+          results_count: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          intent_detected?: string | null
+          query_text: string
+          results_count?: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          intent_detected?: string | null
+          query_text?: string
+          results_count?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      kb_topics: {
+        Row: {
+          category_id: string
+          created_at: string
+          description: string | null
+          display_order: number
+          id: string
+          is_active: boolean
+          name: string
+          slug: string
+          updated_at: string
+        }
+        Insert: {
+          category_id: string
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          id?: string
+          is_active?: boolean
+          name: string
+          slug: string
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          id?: string
+          is_active?: boolean
+          name?: string
+          slug?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_topics_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "kb_categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kb_usage_events: {
+        Row: {
+          article_id: string | null
+          created_at: string
+          event_type: string
+          had_results: boolean | null
+          id: string
+          metadata: Json
+          query_text: string | null
+          results_count: number | null
+          user_id: string
+        }
+        Insert: {
+          article_id?: string | null
+          created_at?: string
+          event_type: string
+          had_results?: boolean | null
+          id?: string
+          metadata?: Json
+          query_text?: string | null
+          results_count?: number | null
+          user_id: string
+        }
+        Update: {
+          article_id?: string | null
+          created_at?: string
+          event_type?: string
+          had_results?: boolean | null
+          id?: string
+          metadata?: Json
+          query_text?: string | null
+          results_count?: number | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_usage_events_article_id_fkey"
+            columns: ["article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       knowledge_articles: {
         Row: {
           article_number: string | null
@@ -1361,11 +1777,17 @@ export type Database = {
           content: string
           created_at: string | null
           created_by: string
+          difficulty_level: string | null
+          embedding: string | null
           id: string
           is_published: boolean | null
+          summary: string | null
           tags: Json | null
           title: string
+          topic_id: string | null
           updated_at: string | null
+          view_count: number | null
+          visibility: string | null
         }
         Insert: {
           article_number?: string | null
@@ -1373,11 +1795,17 @@ export type Database = {
           content: string
           created_at?: string | null
           created_by: string
+          difficulty_level?: string | null
+          embedding?: string | null
           id?: string
           is_published?: boolean | null
+          summary?: string | null
           tags?: Json | null
           title: string
+          topic_id?: string | null
           updated_at?: string | null
+          view_count?: number | null
+          visibility?: string | null
         }
         Update: {
           article_number?: string | null
@@ -1385,13 +1813,27 @@ export type Database = {
           content?: string
           created_at?: string | null
           created_by?: string
+          difficulty_level?: string | null
+          embedding?: string | null
           id?: string
           is_published?: boolean | null
+          summary?: string | null
           tags?: Json | null
           title?: string
+          topic_id?: string | null
           updated_at?: string | null
+          view_count?: number | null
+          visibility?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_articles_topic_id_fkey"
+            columns: ["topic_id"]
+            isOneToOne: false
+            referencedRelation: "kb_topics"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       leads_database: {
         Row: {
@@ -1684,6 +2126,7 @@ export type Database = {
           display_order: number
           id: string
           is_active: boolean
+          kb_article_id: string | null
           weight: number
         }
         Insert: {
@@ -1694,6 +2137,7 @@ export type Database = {
           display_order?: number
           id?: string
           is_active?: boolean
+          kb_article_id?: string | null
           weight?: number
         }
         Update: {
@@ -1704,9 +2148,18 @@ export type Database = {
           display_order?: number
           id?: string
           is_active?: boolean
+          kb_article_id?: string | null
           weight?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "quality_attributes_kb_article_id_fkey"
+            columns: ["kb_article_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_articles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       role_hierarchy: {
         Row: {
@@ -2440,6 +2893,24 @@ export type Database = {
       is_agent_team_leader: {
         Args: { _agent_id: string; _user_id: string }
         Returns: boolean
+      }
+      kb_semantic_search: {
+        Args: {
+          filter_category_slug?: string
+          filter_visibility?: string
+          match_count?: number
+          match_threshold?: number
+          query_embedding: string
+        }
+        Returns: {
+          article_number: string
+          category: string
+          content: string
+          id: string
+          similarity: number
+          summary: string
+          title: string
+        }[]
       }
       log_admin_action: {
         Args: {
