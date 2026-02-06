@@ -45,6 +45,8 @@ const ACTION_ICONS: Record<string, React.ReactNode> = {
   reset: <KeyRound className="h-4 w-4 text-blue-500" />,
   revoke: <ShieldOff className="h-4 w-4 text-red-500" />,
   reactivate: <ShieldCheck className="h-4 w-4 text-emerald-500" />,
+  password_reset_approved: <KeyRound className="h-4 w-4 text-green-500" />,
+  password_reset_denied: <KeyRound className="h-4 w-4 text-red-500" />,
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -52,6 +54,8 @@ const ACTION_LABELS: Record<string, string> = {
   reset: 'Password Reset',
   revoke: 'Revoked',
   reactivate: 'Reactivated',
+  password_reset_approved: 'Reset Approved',
+  password_reset_denied: 'Reset Denied',
 };
 
 const DATE_RANGES = [
@@ -134,10 +138,11 @@ export function CredentialLogsViewer() {
   const stats = useMemo(() => {
     const total = logs.length;
     const creates = logs.filter(l => l.action_type === 'create').length;
-    const resets = logs.filter(l => l.action_type === 'reset').length;
+    const resets = logs.filter(l => l.action_type === 'reset' || l.action_type === 'password_reset_approved').length;
     const revokes = logs.filter(l => l.action_type === 'revoke').length;
     const reactivates = logs.filter(l => l.action_type === 'reactivate').length;
-    return { total, creates, resets, revokes, reactivates };
+    const denied = logs.filter(l => l.action_type === 'password_reset_denied').length;
+    return { total, creates, resets, revokes, reactivates, denied };
   }, [logs]);
 
   const handleExport = () => {
@@ -212,7 +217,7 @@ export function CredentialLogsViewer() {
           </div>
 
           <Select value={actionFilter} onValueChange={setActionFilter}>
-            <SelectTrigger className="w-[150px]">
+            <SelectTrigger className="w-[180px]">
               <Filter className="h-4 w-4 mr-2" />
               <SelectValue placeholder="Action" />
             </SelectTrigger>
@@ -220,6 +225,8 @@ export function CredentialLogsViewer() {
               <SelectItem value="all">All Actions</SelectItem>
               <SelectItem value="create">Created</SelectItem>
               <SelectItem value="reset">Password Reset</SelectItem>
+              <SelectItem value="password_reset_approved">Reset Approved</SelectItem>
+              <SelectItem value="password_reset_denied">Reset Denied</SelectItem>
               <SelectItem value="revoke">Revoked</SelectItem>
               <SelectItem value="reactivate">Reactivated</SelectItem>
             </SelectContent>
