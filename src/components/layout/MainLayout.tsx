@@ -5,7 +5,6 @@ import { Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { UniversalSearch } from './UniversalSearch';
 import { LanguageToggle } from './LanguageToggle';
-import { GoogleSidePanel } from '@/components/google/GoogleSidePanel';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -63,9 +62,6 @@ export function MainLayout({
               <span className="text-sm font-medium text-foreground hidden md:block">
                 {profile?.name || 'User'}
               </span>
-              
-              {/* Google Workspace Integration */}
-              <GoogleSidePanel />
               
               {/* Language Toggle (EN/CN) */}
               <LanguageToggle />
