@@ -136,7 +136,7 @@ serve(async (req) => {
 
     // Send email to all admins
     const emailResponse = await resend.emails.send({
-      from: '51Talk AssistHub <noreply@assisthubvo.lovable.app>',
+      from: '51Talk AssistHub <noreply@assisthub.live>',
       to: adminEmails,
       subject: `Password Reset Request - ${profile.name}`,
       html: emailHtml,

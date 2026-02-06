@@ -291,32 +291,45 @@ serve(async (req) => {
         const resend = new Resend(resendApiKey);
         try {
           const { error: emailError } = await resend.emails.send({
-            from: 'AssistHub <onboarding@resend.dev>',
+            from: '51Talk AssistHub <noreply@assisthub.live>',
             to: [gmail],
-            subject: 'AssistHub - Password Reset',
+            subject: '🔐 AssistHub - Password Reset',
             html: `
               <!DOCTYPE html>
               <html>
-              <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 40px 20px; background-color: #f5f5f5;">
-                <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; padding: 40px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                  <h1 style="color: #f97316; margin: 0 0 20px 0; font-size: 24px;">Password Reset</h1>
-                  <p style="color: #4a4a4a; margin: 0 0 24px 0; font-size: 16px;">Your password has been reset by an administrator.</p>
-                  <div style="background: #f8f9fa; border-radius: 8px; padding: 24px; margin: 0 0 24px 0;">
-                    <div style="margin-bottom: 16px;">
-                      <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">System Email</p>
-                      <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${systemEmail}</p>
-                    </div>
-                    <div style="margin-bottom: 16px;">
-                      <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">CRM Name</p>
-                      <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${finalProfile?.crm_name || crmName}</p>
-                    </div>
-                    <div>
-                      <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">New Temporary Password</p>
-                      <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${temporaryPassword}</p>
-                    </div>
-                  </div>
-                  <p style="color: #4a4a4a; margin: 0; font-size: 14px;">Login at <a href="${LOGIN_URL}" style="color: #f97316;">${LOGIN_URL}</a></p>
-                </div>
+              <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+              <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #f4f4f5;">
+                <table role="presentation" style="width: 100%; border-collapse: collapse;">
+                  <tr><td align="center" style="padding: 40px 20px;">
+                    <table role="presentation" style="width: 100%; max-width: 600px; border-collapse: collapse; background-color: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
+                      <tr><td style="background: linear-gradient(135deg, #FFD700 0%, #0066CC 100%); padding: 30px 40px; text-align: center;">
+                        <h1 style="margin: 0; color: white; font-size: 24px; font-weight: 700;">51Talk AssistHub</h1>
+                        <p style="margin: 10px 0 0 0; color: rgba(255,255,255,0.9); font-size: 14px;">Password Reset Notification</p>
+                      </td></tr>
+                      <tr><td style="padding: 30px 40px;">
+                        <p style="margin: 0 0 20px 0; color: #333; font-size: 16px;">Hello <strong>${employeeName}</strong>,</p>
+                        <p style="margin: 0 0 24px 0; color: #666; font-size: 14px; line-height: 1.6;">Your password has been reset by an administrator. Please use the credentials below to log in and set a new password.</p>
+                        <div style="background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border-radius: 12px; padding: 24px; margin: 0 0 24px 0; border: 1px solid #e2e8f0;">
+                          <table style="width: 100%; border-collapse: collapse;">
+                            <tr><td style="padding: 8px 0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">System Email</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${systemEmail}</span></td></tr>
+                            <tr><td style="padding: 8px 0; border-top: 1px solid #e2e8f0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">CRM Name</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${finalProfile?.crm_name || crmName}</span></td></tr>
+                            <tr><td style="padding: 8px 0; border-top: 1px solid #e2e8f0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">New Temporary Password</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${temporaryPassword}</span></td></tr>
+                          </table>
+                        </div>
+                        <div style="background: #fef3c7; border-radius: 8px; padding: 14px 16px; margin: 0 0 24px 0; border-left: 4px solid #f59e0b;">
+                          <p style="color: #92400e; margin: 0; font-size: 13px; font-weight: 600;">⚠️ You MUST change your password on first login.</p>
+                        </div>
+                        <p style="text-align: center; margin: 0 0 24px 0;">
+                          <a href="${LOGIN_URL}" style="display: inline-block; background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: white; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: 600; font-size: 15px;">Login to AssistHub</a>
+                        </p>
+                      </td></tr>
+                      <tr><td style="background-color: #f9fafb; padding: 20px 40px; text-align: center; border-top: 1px solid #e5e5e5;">
+                        <p style="margin: 0; color: #999; font-size: 12px;">This is an automated notification from 51Talk AssistHub.</p>
+                        <p style="margin: 5px 0 0 0; color: #999; font-size: 12px;">© 2026 51Talk Adult LOB - Quality Assurance Team</p>
+                      </td></tr>
+                    </table>
+                  </td></tr>
+                </table>
               </body>
               </html>
             `,
@@ -508,51 +521,46 @@ serve(async (req) => {
       
       try {
         const { error: emailError } = await resend.emails.send({
-          from: 'AssistHub <onboarding@resend.dev>',
+          from: '51Talk AssistHub <noreply@assisthub.live>',
           to: [gmail],
-          subject: 'Welcome to AssistHub - Your Login Credentials',
+          subject: '🎉 Welcome to AssistHub - Your Login Credentials',
           html: `
             <!DOCTYPE html>
             <html>
-            <head>
-              <meta charset="utf-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            </head>
-            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 40px 20px; background-color: #f5f5f5;">
-              <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; padding: 40px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                <h1 style="color: #f97316; margin: 0 0 20px 0; font-size: 24px;">Welcome to AssistHub!</h1>
-                <p style="color: #4a4a4a; margin: 0 0 24px 0; font-size: 16px; line-height: 1.5;">
-                  Hello ${employeeName},<br><br>
-                  Your account has been created. Here are your login credentials:
-                </p>
-                
-                <div style="background: #f8f9fa; border-radius: 8px; padding: 24px; margin: 0 0 24px 0;">
-                  <div style="margin-bottom: 16px;">
-                    <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">System Email</p>
-                    <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${systemEmail}</p>
-                  </div>
-                  <div style="margin-bottom: 16px;">
-                    <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">Username (CRM Name)</p>
-                    <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${crmName}</p>
-                  </div>
-                  <div>
-                    <p style="color: #666; margin: 0 0 4px 0; font-size: 12px; text-transform: uppercase;">Temporary Password</p>
-                    <p style="color: #1a1a1a; margin: 0; font-size: 18px; font-weight: bold; font-family: monospace;">${temporaryPassword}</p>
-                  </div>
-                </div>
-                
-                <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin: 0 0 24px 0;">
-                  <p style="color: #92400e; margin: 0; font-size: 14px;">
-                    ⚠️ Please change your password after your first login for security.
-                  </p>
-                </div>
-                
-                <a href="${LOGIN_URL}" style="display: inline-block; background: #f97316; color: white; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600;">Login to AssistHub</a>
-                
-                <p style="color: #999; margin: 24px 0 0 0; font-size: 12px;">
-                  If you have any issues logging in, please contact your administrator.
-                </p>
-              </div>
+            <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+            <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #f4f4f5;">
+              <table role="presentation" style="width: 100%; border-collapse: collapse;">
+                <tr><td align="center" style="padding: 40px 20px;">
+                  <table role="presentation" style="width: 100%; max-width: 600px; border-collapse: collapse; background-color: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
+                    <tr><td style="background: linear-gradient(135deg, #FFD700 0%, #0066CC 100%); padding: 30px 40px; text-align: center;">
+                      <h1 style="margin: 0; color: white; font-size: 24px; font-weight: 700;">51Talk AssistHub</h1>
+                      <p style="margin: 10px 0 0 0; color: rgba(255,255,255,0.9); font-size: 14px;">Welcome to the Team!</p>
+                    </td></tr>
+                    <tr><td style="padding: 30px 40px;">
+                      <p style="margin: 0 0 20px 0; color: #333; font-size: 16px;">Hello <strong>${employeeName}</strong>,</p>
+                      <p style="margin: 0 0 24px 0; color: #666; font-size: 14px; line-height: 1.6;">Your AssistHub account has been created. Below are your login credentials — please keep them safe and change your password upon first login.</p>
+                      <div style="background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border-radius: 12px; padding: 24px; margin: 0 0 24px 0; border: 1px solid #e2e8f0;">
+                        <table style="width: 100%; border-collapse: collapse;">
+                          <tr><td style="padding: 8px 0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">System Email</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${systemEmail}</span></td></tr>
+                          <tr><td style="padding: 8px 0; border-top: 1px solid #e2e8f0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">Username (CRM Name)</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${crmName}</span></td></tr>
+                          <tr><td style="padding: 8px 0; border-top: 1px solid #e2e8f0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">Temporary Password</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${temporaryPassword}</span></td></tr>
+                        </table>
+                      </div>
+                      <div style="background: #fef3c7; border-radius: 8px; padding: 14px 16px; margin: 0 0 24px 0; border-left: 4px solid #f59e0b;">
+                        <p style="color: #92400e; margin: 0; font-size: 13px; font-weight: 600;">⚠️ You MUST change your password on your first login for security purposes.</p>
+                      </div>
+                      <p style="text-align: center; margin: 0 0 24px 0;">
+                        <a href="${LOGIN_URL}" style="display: inline-block; background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: white; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: 600; font-size: 15px;">Login to AssistHub</a>
+                      </p>
+                      <p style="color: #999; margin: 0; font-size: 12px;">If you have any issues logging in, please contact your administrator.</p>
+                    </td></tr>
+                    <tr><td style="background-color: #f9fafb; padding: 20px 40px; text-align: center; border-top: 1px solid #e5e5e5;">
+                      <p style="margin: 0; color: #999; font-size: 12px;">This is an automated notification from 51Talk AssistHub.</p>
+                      <p style="margin: 5px 0 0 0; color: #999; font-size: 12px;">© 2026 51Talk Adult LOB - Quality Assurance Team</p>
+                    </td></tr>
+                  </table>
+                </td></tr>
+              </table>
             </body>
             </html>
           `,
