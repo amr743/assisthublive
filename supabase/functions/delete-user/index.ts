@@ -162,6 +162,23 @@ serve(async (req) => {
             deleted_user_position: targetProfile.position
           }
         });
+
+      // Log to credential_logs for consistency with Credentials OS
+      await supabaseAdmin
+        .from('credential_logs')
+        .insert({
+          user_id: targetUserId,
+          action_type: 'delete',
+          performed_by: adminUserId,
+          target_email: targetProfile.email,
+          target_crm_name: targetProfile.crm_name,
+          target_role: targetRole?.role || 'unknown',
+          details: {
+            deleted_user_name: targetProfile.name,
+            deleted_user_position: targetProfile.position,
+            reason: 'Admin deleted user account'
+          }
+        });
     }
 
     console.log(`User deleted: ${targetProfile.email} by admin ${adminUserId} at ${new Date().toISOString()}`);

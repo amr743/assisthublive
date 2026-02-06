@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Key, UserPlus, RefreshCw, ShieldOff, History, FileSpreadsheet, Shield, Upload, KeyRound } from 'lucide-react';
+import { Key, UserPlus, RefreshCw, Trash2, History, FileSpreadsheet, Shield, Upload, KeyRound } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
@@ -20,8 +20,7 @@ export function CredentialsOperatingSystem() {
   const { canDo, loading: permissionsLoading } = useActionAccess([
     ActionCodes.CREDENTIALS_CREATE,
     ActionCodes.CREDENTIALS_RESET_PASSWORD,
-    ActionCodes.CREDENTIALS_REVOKE,
-    ActionCodes.CREDENTIALS_REACTIVATE,
+    ActionCodes.CREDENTIALS_DELETE,
     ActionCodes.CREDENTIALS_VIEW_LOGS,
     ActionCodes.CREDENTIALS_BULK_CREATE,
     ActionCodes.CREDENTIALS_APPROVE_RESET,
@@ -57,7 +56,7 @@ export function CredentialsOperatingSystem() {
 
   const hasAnyPermission = canDo(ActionCodes.CREDENTIALS_CREATE) || 
     canDo(ActionCodes.CREDENTIALS_RESET_PASSWORD) ||
-    canDo(ActionCodes.CREDENTIALS_REVOKE) ||
+    canDo(ActionCodes.CREDENTIALS_DELETE) ||
     canDo(ActionCodes.CREDENTIALS_VIEW_LOGS);
 
   if (permissionsLoading) {
@@ -143,10 +142,10 @@ export function CredentialsOperatingSystem() {
               )}
             </TabsTrigger>
           )}
-          {(canDo(ActionCodes.CREDENTIALS_REVOKE) || canDo(ActionCodes.CREDENTIALS_REACTIVATE)) && (
+          {canDo(ActionCodes.CREDENTIALS_DELETE) && (
             <TabsTrigger value="access" className="flex items-center gap-2">
-              <ShieldOff className="h-4 w-4" />
-              Access Control
+              <Trash2 className="h-4 w-4" />
+              Delete Users
             </TabsTrigger>
           )}
           {canDo(ActionCodes.CREDENTIALS_VIEW_LOGS) && (
@@ -181,7 +180,7 @@ export function CredentialsOperatingSystem() {
           </TabsContent>
         )}
 
-        {(canDo(ActionCodes.CREDENTIALS_REVOKE) || canDo(ActionCodes.CREDENTIALS_REACTIVATE)) && (
+        {canDo(ActionCodes.CREDENTIALS_DELETE) && (
           <TabsContent value="access">
             <AccessControlPanel />
           </TabsContent>
