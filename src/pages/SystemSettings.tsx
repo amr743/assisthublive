@@ -1,15 +1,21 @@
 import { useState, useEffect } from 'react';
-import { Bell, Shield, Palette, Globe, Database } from 'lucide-react';
+import { Bell, Shield, Database } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { TroubleshootingPanel } from '@/components/settings/TroubleshootingPanel';
 import { AIAccessControlPanel } from '@/components/settings/AIAccessControlPanel';
 import { SystemArchitecturePanel } from '@/components/settings/SystemArchitecturePanel';
 import { IntegrationFlowDashboard } from '@/components/settings/IntegrationFlowDashboard';
 import { DeploymentStatusPanel } from '@/components/settings/DeploymentStatusPanel';
+import { ThemeSelector } from '@/components/settings/ThemeSelector';
+import { LanguageSettings } from '@/components/settings/LanguageSettings';
+import { DateTimeSettings } from '@/components/settings/DateTimeSettings';
+import { AILanguagePanel } from '@/components/settings/AILanguagePanel';
+import { PasswordResetRequestForm } from '@/components/settings/PasswordResetRequestForm';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
@@ -19,8 +25,6 @@ interface UserSettings {
   sound_alerts: boolean;
   two_factor_enabled: boolean;
   session_timeout_enabled: boolean;
-  dark_mode: boolean;
-  compact_view: boolean;
 }
 
 const defaultSettings: UserSettings = {
@@ -29,12 +33,10 @@ const defaultSettings: UserSettings = {
   sound_alerts: false,
   two_factor_enabled: false,
   session_timeout_enabled: true,
-  dark_mode: false,
-  compact_view: false,
 };
 
 export default function SystemSettings() {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const [settings, setSettings] = useState<UserSettings>(defaultSettings);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -44,7 +46,7 @@ export default function SystemSettings() {
   // AI Access Control only visible to Admin
   const canAccessAIControl = role === 'admin';
   
-  // System Architecture visible to Admin only (deployment/connection details restricted)
+  // System Architecture visible to Admin only
   const canAccessArchitecture = role === 'admin';
 
   useEffect(() => {
@@ -72,8 +74,6 @@ export default function SystemSettings() {
           sound_alerts: data.sound_alerts ?? defaultSettings.sound_alerts,
           two_factor_enabled: data.two_factor_enabled ?? defaultSettings.two_factor_enabled,
           session_timeout_enabled: data.session_timeout_enabled ?? defaultSettings.session_timeout_enabled,
-          dark_mode: data.dark_mode ?? defaultSettings.dark_mode,
-          compact_view: data.compact_view ?? defaultSettings.compact_view,
         });
       }
     } catch (error) {
@@ -106,7 +106,6 @@ export default function SystemSettings() {
     } catch (error) {
       console.error('Error saving setting:', error);
       toast.error('Failed to save setting');
-      // Revert on error
       setSettings(prev => ({ ...prev, [key]: !value }));
     }
   };
@@ -118,147 +117,139 @@ export default function SystemSettings() {
         <p className="text-muted-foreground">Configure system preferences and options</p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Bell className="h-5 w-5" />
-              Notifications
-            </CardTitle>
-            <CardDescription>Manage notification preferences</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="email-notif">Email notifications</Label>
-              <Switch 
-                id="email-notif" 
-                checked={settings.email_notifications}
-                onCheckedChange={(checked) => handleSettingChange('email_notifications', checked)}
-                disabled={isLoading}
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="push-notif">Push notifications</Label>
-              <Switch 
-                id="push-notif" 
-                checked={settings.push_notifications}
-                onCheckedChange={(checked) => handleSettingChange('push_notifications', checked)}
-                disabled={isLoading}
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="sound-notif">Sound alerts</Label>
-              <Switch 
-                id="sound-notif" 
-                checked={settings.sound_alerts}
-                onCheckedChange={(checked) => handleSettingChange('sound_alerts', checked)}
-                disabled={isLoading}
-              />
-            </div>
-          </CardContent>
-        </Card>
+      <Tabs defaultValue="appearance" className="w-full">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-5 gap-2">
+          <TabsTrigger value="appearance">Appearance</TabsTrigger>
+          <TabsTrigger value="localization">Language & Region</TabsTrigger>
+          <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          <TabsTrigger value="security">Security</TabsTrigger>
+          {canAccessAIControl && <TabsTrigger value="ai">AI Settings</TabsTrigger>}
+        </TabsList>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Shield className="h-5 w-5" />
-              Security
-            </CardTitle>
-            <CardDescription>Security and privacy settings</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="2fa">Two-factor authentication</Label>
-              <Switch 
-                id="2fa" 
-                checked={settings.two_factor_enabled}
-                onCheckedChange={(checked) => handleSettingChange('two_factor_enabled', checked)}
-                disabled={isLoading}
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="session">Session timeout</Label>
-              <Switch 
-                id="session" 
-                checked={settings.session_timeout_enabled}
-                onCheckedChange={(checked) => handleSettingChange('session_timeout_enabled', checked)}
-                disabled={isLoading}
-              />
-            </div>
-            <Button variant="outline" className="w-full">
-              Change Password
-            </Button>
-          </CardContent>
-        </Card>
+        {/* Appearance Tab */}
+        <TabsContent value="appearance" className="space-y-6">
+          <ThemeSelector />
+        </TabsContent>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Palette className="h-5 w-5" />
-              Appearance
-            </CardTitle>
-            <CardDescription>Customize the interface</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="dark-mode">Dark mode</Label>
-              <Switch 
-                id="dark-mode" 
-                checked={settings.dark_mode}
-                onCheckedChange={(checked) => handleSettingChange('dark_mode', checked)}
-                disabled={isLoading}
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="compact">Compact view</Label>
-              <Switch 
-                id="compact" 
-                checked={settings.compact_view}
-                onCheckedChange={(checked) => handleSettingChange('compact_view', checked)}
-                disabled={isLoading}
-              />
-            </div>
-          </CardContent>
-        </Card>
+        {/* Localization Tab */}
+        <TabsContent value="localization" className="space-y-6">
+          <LanguageSettings />
+          <DateTimeSettings />
+        </TabsContent>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Globe className="h-5 w-5" />
-              Language & Region
-            </CardTitle>
-            <CardDescription>Localization preferences</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-sm">Language</span>
-              <span className="text-sm text-muted-foreground">English (US)</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm">Timezone</span>
-              <span className="text-sm text-muted-foreground">UTC+8</span>
-            </div>
-            <Button variant="outline" className="w-full">
-              Change Region
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+        {/* Notifications Tab */}
+        <TabsContent value="notifications" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Bell className="h-5 w-5" />
+                Notification Preferences
+              </CardTitle>
+              <CardDescription>Manage how you receive notifications</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label htmlFor="email-notif">Email notifications</Label>
+                  <p className="text-sm text-muted-foreground">Receive updates via email</p>
+                </div>
+                <Switch 
+                  id="email-notif" 
+                  checked={settings.email_notifications}
+                  onCheckedChange={(checked) => handleSettingChange('email_notifications', checked)}
+                  disabled={isLoading}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label htmlFor="push-notif">Push notifications</Label>
+                  <p className="text-sm text-muted-foreground">Browser push notifications</p>
+                </div>
+                <Switch 
+                  id="push-notif" 
+                  checked={settings.push_notifications}
+                  onCheckedChange={(checked) => handleSettingChange('push_notifications', checked)}
+                  disabled={isLoading}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label htmlFor="sound-notif">Sound alerts</Label>
+                  <p className="text-sm text-muted-foreground">Play sounds for notifications</p>
+                </div>
+                <Switch 
+                  id="sound-notif" 
+                  checked={settings.sound_alerts}
+                  onCheckedChange={(checked) => handleSettingChange('sound_alerts', checked)}
+                  disabled={isLoading}
+                />
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Security Tab */}
+        <TabsContent value="security" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Shield className="h-5 w-5" />
+                Security Settings
+              </CardTitle>
+              <CardDescription>Manage your account security</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label htmlFor="2fa">Two-factor authentication</Label>
+                  <p className="text-sm text-muted-foreground">Add an extra layer of security</p>
+                </div>
+                <Switch 
+                  id="2fa" 
+                  checked={settings.two_factor_enabled}
+                  onCheckedChange={(checked) => handleSettingChange('two_factor_enabled', checked)}
+                  disabled={isLoading}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label htmlFor="session">Session timeout</Label>
+                  <p className="text-sm text-muted-foreground">Auto logout after inactivity</p>
+                </div>
+                <Switch 
+                  id="session" 
+                  checked={settings.session_timeout_enabled}
+                  onCheckedChange={(checked) => handleSettingChange('session_timeout_enabled', checked)}
+                  disabled={isLoading}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Password Reset Request Form */}
+          <PasswordResetRequestForm />
+        </TabsContent>
+
+        {/* AI Settings Tab (Admin only) */}
+        {canAccessAIControl && (
+          <TabsContent value="ai" className="space-y-6">
+            <AILanguagePanel />
+            <AIAccessControlPanel />
+          </TabsContent>
+        )}
+      </Tabs>
 
       {/* AI Troubleshooting Panel - Available to all users */}
       <TroubleshootingPanel />
 
-      {/* Integration Flow Dashboard - Visible to management roles */}
-      {canAccessArchitecture && <IntegrationFlowDashboard />}
-
-      {/* Deployment Status Panel - Visible to management roles */}
-      {canAccessArchitecture && <DeploymentStatusPanel />}
-
-      {/* System Architecture Documentation - Visible to management roles */}
-      {canAccessArchitecture && <SystemArchitecturePanel />}
-
-      {/* AI Access Control - Only visible to Admin */}
-      {canAccessAIControl && <AIAccessControlPanel />}
+      {/* Admin-only sections */}
+      {canAccessArchitecture && (
+        <>
+          <IntegrationFlowDashboard />
+          <DeploymentStatusPanel />
+          <SystemArchitecturePanel />
+        </>
+      )}
 
       {/* Data Management - Only visible to Admin, BLM, RTA, Reporting Team */}
       {canAccessDataManagement && (
