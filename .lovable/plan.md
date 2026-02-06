@@ -1,121 +1,144 @@
 
 
-# Remove Google Integrations and Unify @assisthub.live Credential System
+# Fix Welcome Email Delivery -- Verified Domain Setup
 
-## Overview
+## Root Cause
 
-This plan removes all Google Workspace OAuth integrations (Gmail sidebar, Google Chat sidebar, Google OAuth sign-in, Google Drive backup, and all related edge functions/hooks/components) and consolidates the system around the existing @assisthub.live domain credential architecture. The credential generation flow already works correctly -- this plan cleans up the Google remnants and ensures the unified system is the sole authentication and communication channel.
+The edge function logs show the exact error:
 
-## What Gets Removed
+```
+Error sending welcome email: {
+  statusCode: 403,
+  name: "validation_error",
+  message: "You can only send testing emails to your own email address.
+  To send emails to other recipients, please verify a domain at
+  resend.com/domains, and change the 'from' address to an email
+  using this domain."
+}
+```
 
-### Frontend Components (4 files to delete)
-| File | Purpose |
-|------|---------|
-| `src/components/google/GoogleSidePanel.tsx` | Google Workspace side panel in header |
-| `src/components/google/GoogleAuthButton.tsx` | Google connect/disconnect button |
-| `src/components/google/GmailSidebar.tsx` | Gmail inbox sidebar |
-| `src/components/google/GoogleChatSidebar.tsx` | Google Chat sidebar |
+All three email-sending edge functions use invalid sender addresses:
 
-### Frontend Hooks (3 files to delete)
-| File | Purpose |
-|------|---------|
-| `src/hooks/useGoogleAuth.ts` | Google OAuth status/connect/disconnect |
-| `src/hooks/useGoogleMail.ts` | Gmail API proxy calls |
-| `src/hooks/useGoogleChat.ts` | Google Chat API proxy calls |
+| Function | Current `from` Address | Status |
+|----------|----------------------|--------|
+| `create-user-credentials` | `AssistHub <onboarding@resend.dev>` | Blocked (test domain) |
+| `send-coaching-notification` | `51Talk QA <noreply@resend.dev>` | Blocked (test domain) |
+| `request-password-reset` | `51Talk AssistHub <noreply@assisthubvo.lovable.app>` | May work if domain verified |
 
-### Pages (1 file to delete)
-| File | Purpose |
-|------|---------|
-| `src/pages/GoogleCallback.tsx` | Google OAuth callback handler page |
+Resend's test domain (`resend.dev`) only allows sending emails to the account owner's own email address. To send to any recipient, a verified domain must be used.
 
-### Edge Functions (4 folders to delete)
-| Function | Purpose |
-|----------|---------|
-| `supabase/functions/google-auth/` | Google OAuth flow |
-| `supabase/functions/google-chat-proxy/` | Google Chat API proxy |
-| `supabase/functions/google-mail-proxy/` | Gmail API proxy |
-| `supabase/functions/google-drive-backup/` | Google Drive backup operations |
+## Prerequisites (User Action Required)
 
-## What Gets Updated
+Before implementation can proceed, the domain `assisthub.live` needs to be verified with Resend:
 
-### 1. `src/App.tsx` -- Remove Google Callback Route
+1. Go to [resend.com/domains](https://resend.com/domains)
+2. Add the domain `assisthub.live`
+3. Add the DNS records (MX, SPF, DKIM) that Resend provides to the domain's DNS settings
+4. Wait for verification to complete (usually a few minutes)
 
-Remove the import for `GoogleCallback` and the route `/auth/callback/google`.
+Once verified, all emails will be sent from `noreply@assisthub.live` -- matching the unified domain strategy.
 
-### 2. `src/components/layout/MainLayout.tsx` -- Remove Google Side Panel
+## Implementation Changes
 
-Remove the `GoogleSidePanel` import and its usage in the header bar. The header will retain the user name, language toggle, and notification bell.
+### 1. Update `create-user-credentials` Edge Function
 
-### 3. `src/pages/Auth.tsx` -- Remove Google Sign-In Button
+Update both email sends (welcome + password reset) to use the verified domain sender:
 
-- Remove the `handleGoogleSignIn` function and `googleLoading` state
-- Remove the "Or continue with" separator and Google sign-in button
-- Remove the `lovable` import (only used for Google OAuth)
-- Remove the `approved_oauth_emails` query block
-- Update the info alert to only mention CRM/password login
-- Keep the login form (CRM name or email + password) as the sole authentication method
+**Welcome Email (new user creation):**
+- Change `from` to: `51Talk AssistHub <noreply@assisthub.live>`
+- Enhance the HTML template with 51Talk branding (gold/blue gradient header)
+- Include all credentials: System Email, CRM Name, Temporary Password
+- Add clear call-to-action button linking to the login page
+- Add security warning about mandatory password change
 
-### 4. `src/hooks/useIntegrationStatus.ts` -- Remove Google Entries
+**Password Reset Email (existing user):**
+- Same `from` address update
+- Same branded template style
 
-Remove `google-auth`, `google-drive-backup`, `google-mail-proxy`, and `google-chat-proxy` from the `EDGE_FUNCTIONS` array.
+### 2. Update `send-coaching-notification` Edge Function
 
-### 5. `src/hooks/useBackendMetrics.ts` -- Remove Google Drive Backup Calls
+- Change `from` to: `51Talk AssistHub <noreply@assisthub.live>`
 
-Remove the `fetchBackupStatus`, `fetchBackups`, `createBackup`, and `restoreBackup` functions that call the `google-drive-backup` edge function. Replace with stubs or remove from the return object.
+### 3. Update `request-password-reset` Edge Function
 
-## Existing Credential System (Already Built -- No Changes Needed)
+- Change `from` to: `51Talk AssistHub <noreply@assisthub.live>`
+- This ensures all emails come from the same verified domain
 
-The following already works correctly and remains untouched:
+### 4. Enhanced Welcome Email Template
 
-### Credential Creation Flow
-1. Admin opens Credentials OS -> "Create" tab
-2. Fills in: Employee Name, CRM Name (username), Position, Role, Personal Gmail (optional), 51Talk Email (optional)
-3. System auto-generates `@assisthub.live` email from CRM name (e.g., `EGLP-johndoe` becomes `johndoe@assisthub.live`)
-4. Generates 16-character temporary password
-5. Creates auth user, profile, and user_role records
-6. Sends welcome email to personal Gmail (if provided) via Resend
-7. Sets `must_reset_password = true` for first-login password change
-8. Logs to `credential_logs` and `admin_audit_log`
+The welcome email will be a professionally branded HTML email:
 
-### Role-Based Access (Already Implemented)
-- `AuthContext.tsx` fetches the user's role from `user_roles` table on login
-- `ProtectedRoute.tsx` redirects users to role-appropriate dashboards:
-  - Admin -> `/admin`
-  - RTA/Reporting -> `/metrics-dashboard`
-  - All others -> `/` (main dashboard)
-- `AppSidebar.tsx` shows/hides menu items based on role
-- `useActionAccess.ts` checks granular action permissions via `can_perform_action` RPC
-- All database tables enforce access via RLS policies using `has_role()` and `has_role_or_higher()` functions
+```text
++--------------------------------------------------+
+|  51Talk AssistHub (gold/blue gradient header)     |
+|  "Welcome to AssistHub!"                         |
++--------------------------------------------------+
+|                                                  |
+|  Hello {Employee Name},                          |
+|                                                  |
+|  Your account has been created. Below are your   |
+|  login credentials:                              |
+|                                                  |
+|  +--------------------------------------------+  |
+|  | System Email:  user@assisthub.live         |  |
+|  | CRM Name:      EGLP-Username               |  |
+|  | Temp Password: ****************             |  |
+|  +--------------------------------------------+  |
+|                                                  |
+|  [  Login to AssistHub  ] (orange button)        |
+|                                                  |
+|  Warning: You MUST change your password on       |
+|  first login.                                    |
+|                                                  |
+|  --- Footer ---                                  |
+|  51Talk AssistHub | Automated notification       |
++--------------------------------------------------+
+```
 
-### First-Login Password Reset (Already Implemented)
-- `ProtectedRoute.tsx` checks `profile.must_reset_password`
-- Shows `PasswordResetDialog` requiring password change before access
-- Updates `must_reset_password = false` after successful change
+### 5. Password Reset Email Template
 
-## Database Considerations
+Similar branded template for when an existing user gets their password reset:
 
-The `user_google_tokens` and `approved_oauth_emails` tables will remain in the database but become unused. No migration is needed since:
-- `user_google_tokens` has a RESTRICTIVE RLS policy (`USING (false)`) blocking all access
-- `approved_oauth_emails` is only referenced in the Auth page's Google sign-in flow being removed
-- The `google_activity_log` table can remain for historical reference
+```text
++--------------------------------------------------+
+|  51Talk AssistHub (gold/blue gradient header)     |
+|  "Password Reset"                                |
++--------------------------------------------------+
+|                                                  |
+|  Hello {Employee Name},                          |
+|                                                  |
+|  Your password has been reset by an admin.       |
+|  New credentials:                                |
+|                                                  |
+|  +--------------------------------------------+  |
+|  | System Email:  user@assisthub.live         |  |
+|  | CRM Name:      EGLP-Username               |  |
+|  | New Password:  ****************             |  |
+|  +--------------------------------------------+  |
+|                                                  |
+|  [  Login to AssistHub  ] (orange button)        |
+|                                                  |
++--------------------------------------------------+
+```
 
-These tables can be dropped in a future cleanup migration if desired.
+## Files to Modify
 
-## Summary of Changes
+| File | Change |
+|------|--------|
+| `supabase/functions/create-user-credentials/index.ts` | Update both `from` addresses from `onboarding@resend.dev` to `noreply@assisthub.live`; enhance HTML templates with branded design |
+| `supabase/functions/send-coaching-notification/index.ts` | Update `from` address from `noreply@resend.dev` to `noreply@assisthub.live` |
+| `supabase/functions/request-password-reset/index.ts` | Update `from` address from `noreply@assisthubvo.lovable.app` to `noreply@assisthub.live` |
 
-| Action | Files |
-|--------|-------|
-| **Delete** | 12 files (4 components, 3 hooks, 1 page, 4 edge function folders) |
-| **Edit** | 5 files (`App.tsx`, `MainLayout.tsx`, `Auth.tsx`, `useIntegrationStatus.ts`, `useBackendMetrics.ts`) |
-| **No change** | Credential creation, role-based routing, action permissions, first-login reset -- all already functional |
+## Technical Details
 
-## End Result
+- All 3 edge functions already have `RESEND_API_KEY` available and working
+- The Resend SDK initialization is already correct in all functions
+- The email HTML templates are inline (no external template files needed)
+- No frontend changes are required -- the credential creation UI already shows email status
+- The `emailSent` flag in the response already tells the UI whether the email was delivered
+- Edge functions will be redeployed automatically after code changes
 
-After this cleanup:
-- The **only** way to access the system is via CRM Name/Email + Password login at `/auth`
-- Admins create all accounts via the Credentials OS, generating `@assisthub.live` emails
-- Users receive credentials via welcome email to their personal Gmail
-- Role-based access automatically routes users to the correct dashboard
-- All actions are governed by the existing permission system (`system_actions` + `action_permissions`)
-- The system operates as a unified, self-contained operating system without external OAuth dependencies
+## Summary
+
+This is primarily a configuration fix (wrong sender domain) combined with template enhancements. The email infrastructure code already exists and works -- the only blocker is the unverified sender domain. Once `assisthub.live` is verified in Resend, all three email flows (welcome, password reset, coaching notification) will deliver successfully.
 
