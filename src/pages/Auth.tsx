@@ -13,6 +13,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { lovable } from '@/integrations/lovable';
 import fiftyOneTalkLogo from '@/assets/51talk-logo.jpg';
 import { z } from 'zod';
+import { PasswordChangeDialog } from '@/components/auth/PasswordChangeDialog';
 
 const loginSchema = z.object({
   identifier: z.string().min(1, 'Please enter your CRM Name or Email'),
@@ -36,6 +37,10 @@ export default function Auth() {
   // Login form state
   const [identifier, setIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+
+  // First-login password change state
+  const [showPasswordChange, setShowPasswordChange] = useState(false);
+  const [loggedInUserName, setLoggedInUserName] = useState<string | undefined>();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,8 +74,6 @@ export default function Auth() {
           return;
         }
 
-        // Use profile.email for authentication (matches Supabase Auth)
-        // gmail_email is only for OTP/notification delivery
         email = profile.email;
       }
 
@@ -85,6 +88,23 @@ export default function Auth() {
         return;
       }
 
+      // Check if user must reset password
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data: profileData } = await supabase
+          .from('profiles')
+          .select('must_reset_password, name')
+          .eq('user_id', user.id)
+          .single();
+
+        if (profileData?.must_reset_password) {
+          setLoggedInUserName(profileData.name);
+          setShowPasswordChange(true);
+          setFormLoading(false);
+          return;
+        }
+      }
+
       toast.success('Login successful');
       navigate('/');
     } catch (error: any) {
@@ -92,6 +112,12 @@ export default function Auth() {
     } finally {
       setFormLoading(false);
     }
+  };
+
+  const handlePasswordChangeSuccess = () => {
+    setShowPasswordChange(false);
+    toast.success('Password changed! Redirecting...');
+    navigate('/');
   };
 
   const handleGoogleSignIn = async () => {
@@ -102,7 +128,7 @@ export default function Auth() {
       });
 
       if (redirected) {
-        return; // Page is redirecting
+        return;
       }
 
       if (error) {
@@ -110,7 +136,6 @@ export default function Auth() {
         return;
       }
 
-      // After OAuth, check if user's email is approved
       const { data: { user } } = await supabase.auth.getUser();
       if (user?.email) {
         const { data: approved } = await supabase
@@ -121,20 +146,17 @@ export default function Auth() {
           .single();
 
         if (!approved) {
-          // Sign out unauthorized user
           await supabase.auth.signOut();
           toast.error('Your email is not authorized for access. Please contact your administrator.');
           return;
         }
 
-        // Fetch user's role for role-based redirect
         const { data: roleData } = await supabase
           .from('user_roles')
           .select('role')
           .eq('user_id', user.id)
           .single();
 
-        // Redirect based on role
         const role = roleData?.role;
         let defaultRoute = '/';
         if (role === 'admin') {
@@ -160,6 +182,13 @@ export default function Auth() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-primary/20 via-background to-secondary/20 flex items-center justify-center p-4">
+      {/* Password Change Dialog for First Login */}
+      <PasswordChangeDialog
+        open={showPasswordChange}
+        onSuccess={handlePasswordChangeSuccess}
+        userName={loggedInUserName}
+      />
+
       <Card className="w-full max-w-md">
         <CardHeader className="text-center space-y-4">
           <div className="flex justify-center">

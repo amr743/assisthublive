@@ -131,7 +131,7 @@ serve(async (req) => {
       );
     }
 
-    const { employeeName, crmName, position, role: newUserRole, gmail, phoneNumber } = await req.json();
+    const { employeeName, crmName, position, role: newUserRole, gmail, fiftyoneEmail, phoneNumber } = await req.json();
 
     // INPUT VALIDATION
     const errors: string[] = [];
@@ -391,6 +391,7 @@ serve(async (req) => {
         crm_name: crmName,
         position: position || null,
         gmail_email: gmail || null,
+        fiftyone_email: fiftyoneEmail || null,
         phone_number: phoneNumber || null,
         must_reset_password: true,
         is_active: true
