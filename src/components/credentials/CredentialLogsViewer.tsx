@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { History, Search, Filter, Download, RefreshCw, UserPlus, KeyRound, ShieldOff, ShieldCheck, Calendar } from 'lucide-react';
+import { History, Search, Filter, Download, RefreshCw, UserPlus, KeyRound, Trash2, Calendar } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,8 +43,7 @@ interface CredentialLog {
 const ACTION_ICONS: Record<string, React.ReactNode> = {
   create: <UserPlus className="h-4 w-4 text-green-500" />,
   reset: <KeyRound className="h-4 w-4 text-blue-500" />,
-  revoke: <ShieldOff className="h-4 w-4 text-red-500" />,
-  reactivate: <ShieldCheck className="h-4 w-4 text-emerald-500" />,
+  delete: <Trash2 className="h-4 w-4 text-red-600" />,
   password_reset_approved: <KeyRound className="h-4 w-4 text-green-500" />,
   password_reset_denied: <KeyRound className="h-4 w-4 text-red-500" />,
 };
@@ -52,8 +51,7 @@ const ACTION_ICONS: Record<string, React.ReactNode> = {
 const ACTION_LABELS: Record<string, string> = {
   create: 'Created',
   reset: 'Password Reset',
-  revoke: 'Revoked',
-  reactivate: 'Reactivated',
+  delete: 'Deleted',
   password_reset_approved: 'Reset Approved',
   password_reset_denied: 'Reset Denied',
 };
@@ -139,10 +137,9 @@ export function CredentialLogsViewer() {
     const total = logs.length;
     const creates = logs.filter(l => l.action_type === 'create').length;
     const resets = logs.filter(l => l.action_type === 'reset' || l.action_type === 'password_reset_approved').length;
-    const revokes = logs.filter(l => l.action_type === 'revoke').length;
-    const reactivates = logs.filter(l => l.action_type === 'reactivate').length;
+    const deletes = logs.filter(l => l.action_type === 'delete').length;
     const denied = logs.filter(l => l.action_type === 'password_reset_denied').length;
-    return { total, creates, resets, revokes, reactivates, denied };
+    return { total, creates, resets, deletes, denied };
   }, [logs]);
 
   const handleExport = () => {
@@ -179,7 +176,7 @@ export function CredentialLogsViewer() {
       </CardHeader>
       <CardContent className="space-y-4">
         {/* Statistics */}
-        <div className="grid grid-cols-5 gap-4">
+        <div className="grid grid-cols-4 gap-4">
           <div className="bg-muted/50 rounded-lg p-3 text-center">
             <div className="text-2xl font-bold">{stats.total}</div>
             <div className="text-xs text-muted-foreground">Total</div>
@@ -193,12 +190,8 @@ export function CredentialLogsViewer() {
             <div className="text-xs text-blue-600">Resets</div>
           </div>
           <div className="bg-destructive/10 rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-destructive">{stats.revokes}</div>
-            <div className="text-xs text-destructive">Revoked</div>
-          </div>
-          <div className="bg-emerald-500/10 rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-emerald-600">{stats.reactivates}</div>
-            <div className="text-xs text-emerald-600">Reactivated</div>
+            <div className="text-2xl font-bold text-destructive">{stats.deletes}</div>
+            <div className="text-xs text-destructive">Deleted</div>
           </div>
         </div>
 
@@ -225,10 +218,9 @@ export function CredentialLogsViewer() {
               <SelectItem value="all">All Actions</SelectItem>
               <SelectItem value="create">Created</SelectItem>
               <SelectItem value="reset">Password Reset</SelectItem>
+              <SelectItem value="delete">Deleted</SelectItem>
               <SelectItem value="password_reset_approved">Reset Approved</SelectItem>
               <SelectItem value="password_reset_denied">Reset Denied</SelectItem>
-              <SelectItem value="revoke">Revoked</SelectItem>
-              <SelectItem value="reactivate">Reactivated</SelectItem>
             </SelectContent>
           </Select>
 

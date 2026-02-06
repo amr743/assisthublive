@@ -304,8 +304,7 @@ export const ActionCodes = {
   // Credentials Management
   CREDENTIALS_CREATE: 'credentials.create',
   CREDENTIALS_RESET_PASSWORD: 'credentials.reset_password',
-  CREDENTIALS_REVOKE: 'credentials.revoke',
-  CREDENTIALS_REACTIVATE: 'credentials.reactivate',
+  CREDENTIALS_DELETE: 'credentials.delete',
   CREDENTIALS_VIEW_LOGS: 'credentials.view_logs',
   CREDENTIALS_BULK_CREATE: 'credentials.bulk_create',
   CREDENTIALS_APPROVE_RESET: 'credentials.approve_reset',

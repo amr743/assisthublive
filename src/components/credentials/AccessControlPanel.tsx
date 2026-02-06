@@ -1,18 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Search, ShieldOff, ShieldCheck, AlertTriangle, User, Mail, Check } from 'lucide-react';
+import { Search, Trash2, AlertTriangle, User, Mail } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,13 +37,9 @@ export function AccessControlPanel() {
   const [filteredUsers, setFilteredUsers] = useState<UserProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
-  const [actionType, setActionType] = useState<'revoke' | 'reactivate' | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const { canDo, isDangerous, requiresConfirmation } = useActionAccess([
-    ActionCodes.CREDENTIALS_REVOKE,
-    ActionCodes.CREDENTIALS_REACTIVATE,
-  ]);
+  const { canDo } = useActionAccess([ActionCodes.CREDENTIALS_DELETE]);
 
   useEffect(() => {
     fetchUsers();
@@ -80,6 +68,7 @@ export function AccessControlPanel() {
         supabase
           .from('profiles')
           .select('id, user_id, name, email, crm_name, position, is_active')
+          .eq('is_active', true) // Only fetch active users
           .order('name'),
         supabase.from('user_roles').select('user_id, role'),
       ]);
@@ -106,49 +95,29 @@ export function AccessControlPanel() {
     }
   };
 
-  const handleAccessAction = async () => {
-    if (!selectedUser || !actionType) return;
+  const handleDeleteUser = async () => {
+    if (!selectedUser) return;
 
     setIsProcessing(true);
     try {
-      const newStatus = actionType === 'revoke' ? false : true;
-
-      const { error } = await supabase
-        .from('profiles')
-        .update({ is_active: newStatus })
-        .eq('user_id', selectedUser.user_id);
+      const { data, error } = await supabase.functions.invoke('delete-user', {
+        body: { targetUserId: selectedUser.user_id }
+      });
 
       if (error) throw error;
 
-      // Log the action
-      await supabase.from('credential_logs').insert({
-        user_id: selectedUser.user_id,
-        action_type: actionType,
-        performed_by: (await supabase.auth.getUser()).data.user?.id,
-        target_email: selectedUser.email,
-        target_crm_name: selectedUser.crm_name,
-        target_role: selectedUser.role,
-        details: { reason: actionType === 'revoke' ? 'Admin revoked access' : 'Admin reactivated access' },
-      });
+      if (!data?.success) {
+        throw new Error(data?.message || 'Failed to delete user');
+      }
 
-      toast.success(
-        actionType === 'revoke'
-          ? `Access revoked for ${selectedUser.name}`
-          : `Access restored for ${selectedUser.name}`
-      );
+      toast.success(`User ${selectedUser.name} has been permanently deleted from the system`);
 
-      // Update local state
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.user_id === selectedUser.user_id ? { ...u, is_active: newStatus } : u
-        )
-      );
-
+      // Remove user from local state
+      setUsers((prev) => prev.filter((u) => u.user_id !== selectedUser.user_id));
       setSelectedUser(null);
-      setActionType(null);
     } catch (error: any) {
-      console.error('Error updating access:', error);
-      toast.error(error.message || 'Failed to update access');
+      console.error('Error deleting user:', error);
+      toast.error(error.message || 'Failed to delete user');
     } finally {
       setIsProcessing(false);
     }
@@ -160,20 +129,17 @@ export function AccessControlPanel() {
       .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
 
-  const activeUsers = filteredUsers.filter((u) => u.is_active);
-  const inactiveUsers = filteredUsers.filter((u) => !u.is_active);
-
   return (
     <div className="space-y-6">
       {/* Search */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <ShieldOff className="h-5 w-5" />
-            Access Control
+            <Trash2 className="h-5 w-5" />
+            Delete User Accounts
           </CardTitle>
           <CardDescription>
-            Revoke or restore user access to the system.
+            Permanently delete user accounts from the system. This action cannot be undone.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -189,20 +155,29 @@ export function AccessControlPanel() {
         </CardContent>
       </Card>
 
+      {/* Warning Alert */}
+      <Alert variant="destructive">
+        <AlertTriangle className="h-4 w-4" />
+        <AlertDescription>
+          <strong>Warning:</strong> Deleting a user will permanently remove them from <code>auth.users</code>, <code>profiles</code>, and <code>user_roles</code>. 
+          All user data will be lost and cannot be recovered.
+        </AlertDescription>
+      </Alert>
+
       {/* Active Users */}
-      {canDo(ActionCodes.CREDENTIALS_REVOKE) && (
+      {canDo(ActionCodes.CREDENTIALS_DELETE) && (
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-green-500" />
-              Active Users ({activeUsers.length})
+              <User className="h-5 w-5 text-primary" />
+              Users ({filteredUsers.length})
             </CardTitle>
           </CardHeader>
           <CardContent>
             {isLoading ? (
               <div className="text-center py-8 text-muted-foreground">Loading...</div>
-            ) : activeUsers.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">No active users found</div>
+            ) : filteredUsers.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">No users found</div>
             ) : (
               <Table>
                 <TableHeader>
@@ -215,7 +190,7 @@ export function AccessControlPanel() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {activeUsers.slice(0, 10).map((user) => (
+                  {filteredUsers.slice(0, 20).map((user) => (
                     <TableRow key={user.id}>
                       <TableCell className="font-medium">{user.name}</TableCell>
                       <TableCell>
@@ -231,13 +206,10 @@ export function AccessControlPanel() {
                         <Button
                           variant="destructive"
                           size="sm"
-                          onClick={() => {
-                            setSelectedUser(user);
-                            setActionType('revoke');
-                          }}
+                          onClick={() => setSelectedUser(user)}
                         >
-                          <ShieldOff className="h-4 w-4 mr-1" />
-                          Revoke
+                          <Trash2 className="h-4 w-4 mr-1" />
+                          Delete
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -245,83 +217,40 @@ export function AccessControlPanel() {
                 </TableBody>
               </Table>
             )}
+            {filteredUsers.length > 20 && (
+              <div className="text-center text-sm text-muted-foreground mt-4">
+                Showing 20 of {filteredUsers.length} users. Use search to find specific users.
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
 
-      {/* Inactive Users */}
-      {canDo(ActionCodes.CREDENTIALS_REACTIVATE) && inactiveUsers.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <ShieldOff className="h-5 w-5 text-destructive" />
-              Inactive Users ({inactiveUsers.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>CRM Name</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {inactiveUsers.map((user) => (
-                  <TableRow key={user.id} className="opacity-70">
-                    <TableCell className="font-medium">{user.name}</TableCell>
-                    <TableCell>
-                      <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
-                        {user.crm_name || '-'}
-                      </code>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{user.email}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{formatRole(user.role || 'agent')}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedUser(user);
-                          setActionType('reactivate');
-                        }}
-                      >
-                        <ShieldCheck className="h-4 w-4 mr-1" />
-                        Reactivate
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Revoke Confirmation (Dangerous Action) */}
+      {/* Delete Confirmation Dialog */}
       <AlertDialog
-        open={actionType === 'revoke' && !!selectedUser}
+        open={!!selectedUser}
         onOpenChange={(open) => {
-          if (!open) {
-            setSelectedUser(null);
-            setActionType(null);
-          }
+          if (!open) setSelectedUser(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2 text-destructive">
               <AlertTriangle className="h-5 w-5" />
-              Revoke User Access
+              Permanently Delete User
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              This will immediately revoke access for <strong>{selectedUser?.name}</strong>.
-              They will be logged out and unable to access the system.
+            <AlertDialogDescription className="space-y-2">
+              <p>
+                This will <strong>permanently delete</strong> the user <strong>{selectedUser?.name}</strong> from the system.
+              </p>
+              <p className="text-destructive font-medium">
+                This action cannot be undone. The user will be removed from:
+              </p>
+              <ul className="list-disc list-inside text-sm space-y-1">
+                <li>Authentication system (auth.users)</li>
+                <li>User profiles (profiles)</li>
+                <li>User roles (user_roles)</li>
+              </ul>
             </AlertDialogDescription>
           </AlertDialogHeader>
 
@@ -330,74 +259,32 @@ export function AccessControlPanel() {
               <div className="flex items-center gap-2">
                 <User className="h-4 w-4 text-muted-foreground" />
                 <span className="font-medium">{selectedUser.name}</span>
+                <Badge variant="outline" className="ml-auto">{formatRole(selectedUser.role || 'agent')}</Badge>
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-muted-foreground" />
                 <span className="text-sm">{selectedUser.email}</span>
               </div>
+              {selectedUser.crm_name && (
+                <div className="flex items-center gap-2">
+                  <code className="text-xs bg-background px-1.5 py-0.5 rounded">{selectedUser.crm_name}</code>
+                </div>
+              )}
             </div>
           )}
 
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={isProcessing}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleAccessAction}
+              onClick={handleDeleteUser}
               disabled={isProcessing}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {isProcessing ? 'Revoking...' : 'Revoke Access'}
+              {isProcessing ? 'Deleting...' : 'Delete Permanently'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* Reactivate Confirmation */}
-      <Dialog
-        open={actionType === 'reactivate' && !!selectedUser}
-        onOpenChange={(open) => {
-          if (!open) {
-            setSelectedUser(null);
-            setActionType(null);
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-green-500" />
-              Reactivate User
-            </DialogTitle>
-            <DialogDescription>
-              This will restore access for <strong>{selectedUser?.name}</strong>.
-            </DialogDescription>
-          </DialogHeader>
-
-          {selectedUser && (
-            <div className="bg-muted rounded-lg p-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <User className="h-4 w-4 text-muted-foreground" />
-                <span className="font-medium">{selectedUser.name}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Mail className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm">{selectedUser.email}</span>
-              </div>
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => {
-              setSelectedUser(null);
-              setActionType(null);
-            }}>
-              Cancel
-            </Button>
-            <Button onClick={handleAccessAction} disabled={isProcessing}>
-              {isProcessing ? 'Reactivating...' : 'Reactivate User'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
