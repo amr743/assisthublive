@@ -138,3 +138,99 @@ export const COACHING_ROLES = [
   'trainer',
   'quality'
 ];
+
+/**
+ * Authorize a specific action using the action permission system
+ * This checks against the system_actions and action_permissions tables
+ */
+export async function authorizeAction(
+  supabaseClient: any,
+  userId: string,
+  actionCode: string,
+  targetId?: string
+): Promise<{ 
+  allowed: boolean; 
+  scope: string | null; 
+  reason: string;
+  requiresConfirmation: boolean;
+  isDangerous: boolean;
+}> {
+  try {
+    const { data, error } = await supabaseClient
+      .rpc('can_perform_action', {
+        _user_id: userId,
+        _action_code: actionCode,
+        _target_id: targetId || null
+      })
+      .single();
+
+    if (error) {
+      console.error('authorizeAction error:', error);
+      return { 
+        allowed: false, 
+        scope: null, 
+        reason: error.message || 'Permission check failed',
+        requiresConfirmation: false,
+        isDangerous: false
+      };
+    }
+
+    if (!data) {
+      return { 
+        allowed: false, 
+        scope: null, 
+        reason: 'No permission data returned',
+        requiresConfirmation: false,
+        isDangerous: false
+      };
+    }
+
+    return { 
+      allowed: data.allowed ?? false, 
+      scope: data.scope_type ?? null, 
+      reason: data.reason ?? 'Unknown',
+      requiresConfirmation: data.requires_confirmation ?? false,
+      isDangerous: data.is_dangerous ?? false
+    };
+  } catch (err) {
+    console.error('authorizeAction exception:', err);
+    return { 
+      allowed: false, 
+      scope: null, 
+      reason: err instanceof Error ? err.message : 'Unknown error',
+      requiresConfirmation: false,
+      isDangerous: false
+    };
+  }
+}
+
+/**
+ * Get all action permissions for a user (batch operation)
+ */
+export async function getUserActionPermissions(
+  supabaseClient: any,
+  userId: string
+): Promise<Array<{
+  action_code: string;
+  action_name: string;
+  category: string;
+  allowed: boolean;
+  scope_type: string | null;
+  requires_confirmation: boolean;
+  is_dangerous: boolean;
+}>> {
+  try {
+    const { data, error } = await supabaseClient
+      .rpc('get_user_action_permissions', { _user_id: userId });
+
+    if (error) {
+      console.error('getUserActionPermissions error:', error);
+      return [];
+    }
+
+    return data ?? [];
+  } catch (err) {
+    console.error('getUserActionPermissions exception:', err);
+    return [];
+  }
+}

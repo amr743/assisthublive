@@ -14,6 +14,44 @@ export type Database = {
   }
   public: {
     Tables: {
+      action_permissions: {
+        Row: {
+          action_id: string
+          can_execute: boolean | null
+          conditions: Json | null
+          created_at: string | null
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          scope_type: string | null
+        }
+        Insert: {
+          action_id: string
+          can_execute?: boolean | null
+          conditions?: Json | null
+          created_at?: string | null
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          scope_type?: string | null
+        }
+        Update: {
+          action_id?: string
+          can_execute?: boolean | null
+          conditions?: Json | null
+          created_at?: string | null
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          scope_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "action_permissions_action_id_fkey"
+            columns: ["action_id"]
+            isOneToOne: false
+            referencedRelation: "system_actions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       admin_audit_log: {
         Row: {
           action_type: string
@@ -1736,6 +1774,42 @@ export type Database = {
         }
         Relationships: []
       }
+      system_actions: {
+        Row: {
+          action_code: string
+          action_name: string
+          category: string
+          created_at: string | null
+          description: string | null
+          id: string
+          is_active: boolean | null
+          is_dangerous: boolean | null
+          requires_confirmation: boolean | null
+        }
+        Insert: {
+          action_code: string
+          action_name: string
+          category: string
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean | null
+          is_dangerous?: boolean | null
+          requires_confirmation?: boolean | null
+        }
+        Update: {
+          action_code?: string
+          action_name?: string
+          category?: string
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean | null
+          is_dangerous?: boolean | null
+          requires_confirmation?: boolean | null
+        }
+        Relationships: []
+      }
       system_tabs: {
         Row: {
           created_at: string | null
@@ -2189,6 +2263,16 @@ export type Database = {
         Args: { _tab_slug: string; _user_id: string }
         Returns: boolean
       }
+      can_perform_action: {
+        Args: { _action_code: string; _target_id?: string; _user_id: string }
+        Returns: {
+          allowed: boolean
+          is_dangerous: boolean
+          reason: string
+          requires_confirmation: boolean
+          scope_type: string
+        }[]
+      }
       get_hierarchy_members: { Args: { _user_id: string }; Returns: string[] }
       get_hierarchy_profiles: {
         Args: { _user_id: string }
@@ -2226,6 +2310,18 @@ export type Database = {
       }
       get_team_member_ids: { Args: { _team_id: string }; Returns: string[] }
       get_trainer_trainees: { Args: { _trainer_id: string }; Returns: string[] }
+      get_user_action_permissions: {
+        Args: { _user_id: string }
+        Returns: {
+          action_code: string
+          action_name: string
+          allowed: boolean
+          category: string
+          is_dangerous: boolean
+          requires_confirmation: boolean
+          scope_type: string
+        }[]
+      }
       get_user_role: {
         Args: { _user_id: string }
         Returns: Database["public"]["Enums"]["app_role"]
