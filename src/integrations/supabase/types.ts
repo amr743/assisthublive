@@ -1546,6 +1546,51 @@ export type Database = {
         }
         Relationships: []
       }
+      password_reset_requests: {
+        Row: {
+          admin_notes: string | null
+          approved_at: string | null
+          approved_by: string | null
+          created_at: string | null
+          denied_at: string | null
+          expires_at: string | null
+          id: string
+          reason: string | null
+          requested_by: string
+          status: string
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          admin_notes?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          created_at?: string | null
+          denied_at?: string | null
+          expires_at?: string | null
+          id?: string
+          reason?: string | null
+          requested_by: string
+          status?: string
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          admin_notes?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          created_at?: string | null
+          denied_at?: string | null
+          expires_at?: string | null
+          id?: string
+          reason?: string | null
+          requested_by?: string
+          status?: string
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -2134,39 +2179,54 @@ export type Database = {
       }
       user_settings: {
         Row: {
+          ai_language: string | null
           compact_view: boolean
           dark_mode: boolean
+          date_format: string | null
           email_notifications: boolean
+          first_day_of_week: string | null
           language: string
           push_notifications: boolean
           session_timeout_enabled: boolean
           sound_alerts: boolean
+          theme: string | null
+          time_format: string | null
           timezone: string
           two_factor_enabled: boolean
           updated_at: string
           user_id: string
         }
         Insert: {
+          ai_language?: string | null
           compact_view?: boolean
           dark_mode?: boolean
+          date_format?: string | null
           email_notifications?: boolean
+          first_day_of_week?: string | null
           language?: string
           push_notifications?: boolean
           session_timeout_enabled?: boolean
           sound_alerts?: boolean
+          theme?: string | null
+          time_format?: string | null
           timezone?: string
           two_factor_enabled?: boolean
           updated_at?: string
           user_id: string
         }
         Update: {
+          ai_language?: string | null
           compact_view?: boolean
           dark_mode?: boolean
+          date_format?: string | null
           email_notifications?: boolean
+          first_day_of_week?: string | null
           language?: string
           push_notifications?: boolean
           session_timeout_enabled?: boolean
           sound_alerts?: boolean
+          theme?: string | null
+          time_format?: string | null
           timezone?: string
           two_factor_enabled?: boolean
           updated_at?: string
