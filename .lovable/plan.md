@@ -1,293 +1,199 @@
 
-# Enhanced Credentials Management Operating System
+# Implement Explicit Authentication Requirement for Profiles Table
 
-## Overview
+## Problem Analysis
 
-This plan implements a comprehensive credentials management system that:
-- Preserves existing Gmail and 51talk emails while creating @assisthub.live accounts
-- Adds bulk user import from CSV/Excel
-- Implements first-login mandatory password change
-- Sends welcome credentials to users' personal Gmail addresses
-- Integrates with the action permission system for access control
+The `profiles` table contains sensitive employee information (emails, phone numbers, recovery emails). Currently:
 
----
+| Policy | Roles | Risk |
+|--------|-------|------|
+| Admin can view all profiles | `{public}` | Applies to unauthenticated |
+| BLM can view all profiles | `{public}` | Applies to unauthenticated |
+| Users can view own full profile | `{public}` | Applies to unauthenticated |
 
-## Current State
-
-### What Already Exists
-- `profiles` table with: `email` (system), `gmail_email`, `fiftyone_email`, `recovery_email`, `must_reset_password`
-- `create-user-credentials` edge function with @assisthub.live domain
-- `CredentialsOperatingSystem` with Create, Password Reset, Access Control, and Logs tabs
-- `update-user-password` edge function for password changes
-- `credential_logs` table for audit trail
-- Action permission system with credentials action codes
-
-### Gaps to Address
-1. First-login password change enforcement on Auth page
-2. Bulk import functionality for CSV/Excel
-3. Enhanced welcome email with proper templates
-4. 51talk email preservation during credential creation
-5. Clear separation of login email vs notification email
+While the `USING` clauses check `auth.uid()` (which returns NULL for anonymous users), the policies technically apply to the public role. Best practice is defense-in-depth with an explicit RESTRICTIVE policy.
 
 ---
 
-## Architecture
+## Solution Architecture
 
 ```text
-+------------------------------------------------------------------+
-|                  CREDENTIALS MANAGEMENT FLOW                       |
-+------------------------------------------------------------------+
-|                                                                   |
-|  Admin Creates Credentials                                        |
-|  +-----------------------+                                        |
-|  | CreateCredentialForm  |                                        |
-|  | - Employee Name       |                                        |
-|  | - CRM Name           |------> Auto-generate @assisthub.live   |
-|  | - Gmail (optional)    |       email for login                  |
-|  | - 51talk Email (opt)  |                                        |
-|  | - Role               |                                         |
-|  +-----------------------+                                        |
-|           |                                                       |
-|           v                                                       |
-|  +---------------------------+                                    |
-|  | Edge Function:            |                                    |
-|  | create-user-credentials   |                                    |
-|  | - Create Supabase Auth    |                                    |
-|  | - Create Profile with all |                                    |
-|  |   email fields preserved  |                                    |
-|  | - Create User Role        |                                    |
-|  | - Set must_reset_password |                                    |
-|  | - Log to credential_logs  |                                    |
-|  | - Send welcome email      |                                    |
-|  +---------------------------+                                    |
-|           |                                                       |
-|           v                                                       |
-|  +---------------------------+                                    |
-|  | User First Login          |                                    |
-|  | - Login with CRM + temp   |                                    |
-|  |   password                |                                    |
-|  | - Detect must_reset_pass  |                                    |
-|  | - Force password change   |                                    |
-|  | - Update password via     |                                    |
-|  |   update-user-password    |                                    |
-|  | - Clear flag + redirect   |                                    |
-|  +---------------------------+                                    |
-|                                                                   |
-+-------------------------------------------------------------------+
+┌─────────────────────────────────────────────────────────────────┐
+│                    PROFILES TABLE ACCESS                         │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                 │
+│  REQUEST ────► RESTRICTIVE POLICY ────► PERMISSIVE POLICIES     │
+│                (auth.uid() IS NOT NULL)     (role-based)        │
+│                     │                           │               │
+│               MUST PASS                   MUST PASS             │
+│                     │                           │               │
+│                     ▼                           ▼               │
+│              ┌───────────┐              ┌─────────────┐         │
+│              │  Blocked  │              │  Access     │         │
+│              │  if NULL  │              │  Granted    │         │
+│              └───────────┘              └─────────────┘         │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Implementation Plan
+## Implementation Steps
 
-### Phase 1: Database Updates
+### 1. Add RESTRICTIVE Authentication Policy
 
-Add column for tracking original 51talk email during migration (if not already handling it properly):
+Create a new RESTRICTIVE policy that requires authentication for ALL operations:
 
 ```sql
--- No schema changes needed - profiles table already has:
--- email: @assisthub.live system login email
--- gmail_email: personal Gmail for notifications
--- fiftyone_email: legacy 51talk email
--- must_reset_password: flag for first login
+CREATE POLICY "Require authentication for profiles access"
+ON public.profiles
+AS RESTRICTIVE
+FOR ALL
+TO public
+USING (auth.uid() IS NOT NULL)
+WITH CHECK (auth.uid() IS NOT NULL);
 ```
 
-### Phase 2: Update Create Credential Form
+**Why RESTRICTIVE?**
+- RESTRICTIVE policies must ALL pass (AND logic)
+- PERMISSIVE policies need at least ONE to pass (OR logic)
+- Combining both ensures authentication is always required, regardless of other policies
 
-Update `CreateCredentialForm.tsx` to include 51talk email field and preserve all email types:
+### 2. Update SELECT Policies to Target `authenticated` Role
 
-**New Fields:**
-- Employee Name (required)
-- CRM Name (required) - auto-generates @assisthub.live email
-- Personal Gmail (optional) - for welcome email and notifications
-- 51Talk Email (optional) - preserved for reference
-- Position (optional)
-- Role (required)
-- Phone Number (optional)
+Drop and recreate the SELECT policies with proper role targeting:
 
-**System Email Preview:**
-Show real-time preview of generated @assisthub.live email from CRM name
+```sql
+-- Drop existing public-targeted SELECT policies
+DROP POLICY IF EXISTS "Admin can view all profiles" ON public.profiles;
+DROP POLICY IF EXISTS "BLM can view all profiles" ON public.profiles;
+DROP POLICY IF EXISTS "Users can view own full profile" ON public.profiles;
 
-### Phase 3: Update Edge Function
+-- Recreate with authenticated role
+CREATE POLICY "Admin can view all profiles"
+ON public.profiles
+FOR SELECT
+TO authenticated
+USING (has_role(auth.uid(), 'admin'::app_role));
 
-Enhance `create-user-credentials` to:
-1. Accept and store `fiftyoneEmail` parameter
-2. Generate improved HTML welcome email template
-3. Send credentials to personal Gmail if provided
-4. Include login URL, system email, CRM name, and temporary password
+CREATE POLICY "BLM can view all profiles"
+ON public.profiles
+FOR SELECT
+TO authenticated
+USING (has_role(auth.uid(), 'business_line_manager'::app_role));
 
-### Phase 4: First-Login Password Change Flow
-
-Update `Auth.tsx` to:
-1. After successful login, check `profile.must_reset_password`
-2. If true, show password change dialog instead of redirecting
-3. Enforce password requirements (8+ chars, upper, lower, number, special)
-4. Call `update-user-password` edge function
-5. Clear the flag and redirect to appropriate dashboard
-
-### Phase 5: Bulk Import Component
-
-Create `BulkCredentialImport.tsx` for CSV/Excel import:
-
-**CSV Format:**
-```csv
-employee_name,crm_name,role,gmail,fiftyone_email,position,phone_number
-John Doe,EGLP-johndoe,agent,john@gmail.com,john@51talk.com,Customer Manager,+1234567890
+CREATE POLICY "Users can view own full profile"
+ON public.profiles
+FOR SELECT
+TO authenticated
+USING (user_id = auth.uid());
 ```
-
-**Features:**
-- File upload (CSV/Excel)
-- Preview imported data in table
-- Validation before import
-- Progress indicator during batch creation
-- Results summary with success/failure count
-- Export failed rows for retry
-
-### Phase 6: Enhanced Credential Logs Viewer
-
-Update `CredentialLogsViewer.tsx` with:
-- Date range filtering
-- Action type filtering (create, reset, revoke, reactivate)
-- Search by target user
-- Export to CSV
-- Statistics summary cards
 
 ---
 
-## File Changes
+## Security Layers After Implementation
 
-| File | Action | Purpose |
-|------|--------|---------|
-| `src/components/credentials/CreateCredentialForm.tsx` | Modify | Add 51talk email field, improve UX |
-| `src/components/credentials/BulkCredentialImport.tsx` | Create | CSV/Excel bulk import |
-| `src/components/credentials/CredentialsOperatingSystem.tsx` | Modify | Add Bulk Import tab |
-| `src/components/credentials/CredentialLogsViewer.tsx` | Modify | Add filtering, export, stats |
-| `src/pages/Auth.tsx` | Modify | Add first-login password change dialog |
-| `supabase/functions/create-user-credentials/index.ts` | Modify | Handle 51talk email, improve welcome email |
+| Layer | Type | Purpose |
+|-------|------|---------|
+| 1 | RESTRICTIVE | Block ALL unauthenticated access |
+| 2 | TO authenticated | Explicit role targeting |
+| 3 | USING clause | Fine-grained access control |
+
+---
+
+## Database Migration
+
+Single migration file to apply all changes:
+
+```sql
+-- Migration: Add explicit authentication requirement for profiles table
+
+-- Step 1: Add RESTRICTIVE policy requiring authentication
+-- This provides defense-in-depth - even if other policies have bugs,
+-- unauthenticated access is always blocked
+CREATE POLICY "Require authentication for profiles access"
+ON public.profiles
+AS RESTRICTIVE
+FOR ALL
+TO public
+USING (auth.uid() IS NOT NULL)
+WITH CHECK (auth.uid() IS NOT NULL);
+
+-- Step 2: Update SELECT policies to target authenticated role
+-- Drop existing policies that target public role
+DROP POLICY IF EXISTS "Admin can view all profiles" ON public.profiles;
+DROP POLICY IF EXISTS "BLM can view all profiles" ON public.profiles;
+DROP POLICY IF EXISTS "Users can view own full profile" ON public.profiles;
+
+-- Recreate with proper authenticated role targeting
+CREATE POLICY "Admin can view all profiles"
+ON public.profiles
+FOR SELECT
+TO authenticated
+USING (has_role(auth.uid(), 'admin'::app_role));
+
+CREATE POLICY "BLM can view all profiles"
+ON public.profiles
+FOR SELECT
+TO authenticated
+USING (has_role(auth.uid(), 'business_line_manager'::app_role));
+
+CREATE POLICY "Users can view own full profile"
+ON public.profiles
+FOR SELECT
+TO authenticated
+USING (user_id = auth.uid());
+```
 
 ---
 
 ## Technical Details
 
-### Email Field Mapping
+### Why This Approach?
 
-| Field | Purpose | Used For |
-|-------|---------|----------|
-| `email` | System login email (@assisthub.live) | Supabase Auth, login |
-| `gmail_email` | Personal Gmail | Welcome email, notifications |
-| `fiftyone_email` | Legacy 51talk email | Reference, migration tracking |
-| `recovery_email` | Backup recovery | Account recovery |
+1. **RESTRICTIVE Policy**: Acts as a gatekeeper - ALL RESTRICTIVE policies must pass
+2. **TO authenticated**: Explicitly limits which database roles can use the policy
+3. **Belt and suspenders**: Even if one layer fails, others protect the data
 
-### Password Change Dialog on First Login
+### Policy Evaluation Flow
 
 ```text
-User logs in with temp password
-        |
-        v
-Auth.tsx fetches profile
-        |
-        v
-Check must_reset_password === true?
-        |
-    +---+---+
-    |       |
-   Yes      No
-    |       |
-    v       v
-Show Password   Redirect to
-Change Dialog   Dashboard
-    |
-    v
-User enters new password
-(validated: 8+ chars, mixed case, number, special)
-    |
-    v
-Call update-user-password edge function
-    |
-    v
-Clear must_reset_password flag
-    |
-    v
-Redirect to role-based dashboard
+Unauthenticated Request:
+├── RESTRICTIVE "Require authentication" → auth.uid() IS NOT NULL → FALSE → BLOCKED
+
+Authenticated Request:
+├── RESTRICTIVE "Require authentication" → auth.uid() IS NOT NULL → TRUE
+└── PERMISSIVE "Admin can view..." → has_role(...) → TRUE/FALSE
+    └── If TRUE → ACCESS GRANTED
+    └── If FALSE → Check next PERMISSIVE policy
 ```
-
-### Welcome Email Template
-
-```html
-Subject: Welcome to AssistHub - Your Login Credentials
-
-Hi [Employee Name],
-
-Your AssistHub account has been created. Here are your login credentials:
-
-Login URL: https://assisthublive.lovable.app/auth
-System Email: [generated]@assisthub.live
-CRM Name (Username): [CRM_NAME]
-Temporary Password: [TEMP_PASSWORD]
-
-IMPORTANT: You will be required to change your password on first login.
-
-Password Requirements:
-- At least 8 characters
-- At least one uppercase letter
-- At least one lowercase letter
-- At least one number
-- At least one special character (!@#$%^&*)
-
-Need help? Contact your Team Leader or Admin.
-
-51Talk AssistHub Team
-```
-
-### Bulk Import Processing
-
-1. Parse CSV/Excel file using PapaParse
-2. Validate each row:
-   - Required: employee_name, crm_name, role
-   - Validate role is in allowed list
-   - Check CRM name format
-   - Validate Gmail format if provided
-3. Show preview table with validation status
-4. Process imports sequentially (avoid rate limits)
-5. Log results to credential_logs
-6. Show summary: X created, Y failed, Z skipped
 
 ---
 
-## Security Considerations
+## Files to Create
 
-1. **Admin-Only Access**: All credential operations require admin role via action permissions
-2. **Password Security**: 16-character random passwords with complexity requirements
-3. **Email Domain Lock**: Only @assisthub.live emails for system login
-4. **Audit Trail**: Every operation logged to credential_logs with performer ID
-5. **First-Login Enforcement**: must_reset_password flag enforced on frontend
-6. **Rate Limiting**: Bulk imports process sequentially with delays
+| File | Purpose |
+|------|---------|
+| `supabase/migrations/[timestamp]_profiles_auth_requirement.sql` | Add RESTRICTIVE policy, update SELECT policies |
 
 ---
 
 ## Testing Checklist
 
 After implementation:
-- [ ] Create single user with all email fields
-- [ ] Verify welcome email sent to personal Gmail
-- [ ] Test first-login password change flow
-- [ ] Verify user redirected to dashboard after password change
-- [ ] Test bulk import with valid CSV
-- [ ] Test bulk import with validation errors
-- [ ] Verify credential logs show all operations
-- [ ] Test access revocation and reactivation
-- [ ] Verify existing Gmail/51talk emails preserved on profile
-- [ ] Test login with CRM name and new password
+- [ ] Verify RESTRICTIVE policy exists in pg_policies
+- [ ] Confirm SELECT policies target `authenticated` role
+- [ ] Test unauthenticated API request returns 403/empty
+- [ ] Test authenticated admin can view all profiles
+- [ ] Test authenticated user can view own profile
+- [ ] Test authenticated user cannot view other profiles
 
 ---
 
 ## Summary
 
-This implementation enhances the Credentials Management Operating System to:
+This implementation adds explicit authentication requirements to the profiles table through:
 
-1. **Preserve Email History**: Gmail and 51talk emails stored on profile alongside system @assisthub.live email
-2. **Streamlined Onboarding**: Admin creates credentials, system emails welcome message to user's Gmail
-3. **Secure First Login**: Mandatory password change on first login
-4. **Bulk Operations**: CSV/Excel import for mass user creation
-5. **Complete Audit Trail**: All operations logged with performer and timestamp
-6. **Role-Based Access**: Integrated with action permission system
+1. **RESTRICTIVE Policy**: Blocks ALL unauthenticated access as a baseline
+2. **Role Targeting**: Updates SELECT policies to target `authenticated` role only
+3. **Defense-in-Depth**: Multiple layers ensure data protection even if one layer has bugs
