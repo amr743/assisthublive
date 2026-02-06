@@ -1,4 +1,4 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import { authenticateRequest, authErrorResponse, authorizeRole, ADMIN_ROLES } from "../_shared/auth.ts";
 import { validators, validationErrorResponse, VALID_USER_ROLES } from "../_shared/validation.ts";
 import { getAdminClient, logAdminOperation } from "../_shared/admin-service.ts";
