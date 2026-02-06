@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Users, UserPlus, UserMinus, Search, Crown } from 'lucide-react';
+import { Users, UserPlus, UserMinus, Search, Crown, ShieldAlert } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +31,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { useActionAccess, ActionCodes } from '@/hooks/useActionAccess';
 
 interface Team {
   id: string;
@@ -63,6 +64,16 @@ export function TeamProfileManager() {
   const [newTeamName, setNewTeamName] = useState('');
   const [isCreateTeamOpen, setIsCreateTeamOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Action permissions
+  const { canDo, loading: permissionsLoading } = useActionAccess([
+    ActionCodes.TEAM_CREATE,
+    ActionCodes.TEAM_VIEW,
+    ActionCodes.TEAM_ADD_MEMBER,
+    ActionCodes.TEAM_REMOVE_MEMBER,
+    ActionCodes.TEAM_SET_LEADER,
+    ActionCodes.TEAM_DELETE,
+  ]);
 
   useEffect(() => {
     fetchTeams();
@@ -129,6 +140,12 @@ export function TeamProfileManager() {
   const handleAddMember = async (userId: string) => {
     if (!selectedTeam) return;
     
+    // Check permission
+    if (!canDo(ActionCodes.TEAM_ADD_MEMBER)) {
+      toast.error('You do not have permission to add team members');
+      return;
+    }
+    
     setIsLoading(true);
     const userToAdd = availableUsers.find(u => u.user_id === userId);
     
@@ -165,6 +182,12 @@ export function TeamProfileManager() {
   };
 
   const handleRemoveMember = async (userId: string) => {
+    // Check permission
+    if (!canDo(ActionCodes.TEAM_REMOVE_MEMBER)) {
+      toast.error('You do not have permission to remove team members');
+      return;
+    }
+    
     setIsLoading(true);
     const memberToRemove = teamMembers.find(m => m.user_id === userId);
     
@@ -202,6 +225,12 @@ export function TeamProfileManager() {
   const handleSetLeader = async (userId: string) => {
     if (!selectedTeam) return;
     
+    // Check permission
+    if (!canDo(ActionCodes.TEAM_SET_LEADER)) {
+      toast.error('You do not have permission to set team leaders');
+      return;
+    }
+    
     setIsLoading(true);
     const leaderMember = teamMembers.find(m => m.user_id === userId);
     
@@ -237,6 +266,12 @@ export function TeamProfileManager() {
 
   const handleCreateTeam = async () => {
     if (!newTeamName.trim()) return;
+    
+    // Check permission
+    if (!canDo(ActionCodes.TEAM_CREATE)) {
+      toast.error('You do not have permission to create teams');
+      return;
+    }
     
     setIsLoading(true);
     const { data: newTeam, error } = await supabase
@@ -287,44 +322,46 @@ export function TeamProfileManager() {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5" />
-              Team Profile Management
-            </CardTitle>
-            <CardDescription>
-              Manage team members and assignments
-            </CardDescription>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Users className="h-5 w-5" />
+                Team Profile Management
+              </CardTitle>
+              <CardDescription>
+                Manage team members and assignments
+              </CardDescription>
+            </div>
+            {canDo(ActionCodes.TEAM_CREATE) && (
+              <Dialog open={isCreateTeamOpen} onOpenChange={setIsCreateTeamOpen}>
+                <DialogTrigger asChild>
+                  <Button>
+                    <UserPlus className="mr-2 h-4 w-4" />
+                    Create Team
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Create New Team</DialogTitle>
+                    <DialogDescription>Enter the name for the new team</DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="space-y-2">
+                      <Label>Team Name</Label>
+                      <Input
+                        value={newTeamName}
+                        onChange={(e) => setNewTeamName(e.target.value)}
+                        placeholder="Enter team name..."
+                      />
+                    </div>
+                    <Button onClick={handleCreateTeam} disabled={!newTeamName.trim() || isLoading}>
+                      Create Team
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
           </div>
-          <Dialog open={isCreateTeamOpen} onOpenChange={setIsCreateTeamOpen}>
-            <DialogTrigger asChild>
-              <Button>
-                <UserPlus className="mr-2 h-4 w-4" />
-                Create Team
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Create New Team</DialogTitle>
-                <DialogDescription>Enter the name for the new team</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div className="space-y-2">
-                  <Label>Team Name</Label>
-                  <Input
-                    value={newTeamName}
-                    onChange={(e) => setNewTeamName(e.target.value)}
-                    placeholder="Enter team name..."
-                  />
-                </div>
-                <Button onClick={handleCreateTeam} disabled={!newTeamName.trim() || isLoading}>
-                  Create Team
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
-        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         {/* Team Selector */}
@@ -344,7 +381,7 @@ export function TeamProfileManager() {
               </SelectContent>
             </Select>
           </div>
-          {selectedTeam && (
+          {selectedTeam && canDo(ActionCodes.TEAM_ADD_MEMBER) && (
             <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline" className="mt-6">
@@ -432,24 +469,28 @@ export function TeamProfileManager() {
                     </TableCell>
                     <TableCell>{member.position || '-'}</TableCell>
                     <TableCell className="text-right space-x-2">
-                      {currentTeam?.leader_id !== member.user_id && (
+                      {currentTeam?.leader_id !== member.user_id && canDo(ActionCodes.TEAM_SET_LEADER) && (
                         <Button 
                           variant="ghost" 
                           size="sm"
                           onClick={() => handleSetLeader(member.user_id)}
                           disabled={isLoading}
+                          title="Set as Team Leader"
                         >
                           <Crown className="h-4 w-4" />
                         </Button>
                       )}
-                      <Button 
-                        variant="ghost" 
-                        size="sm"
-                        onClick={() => handleRemoveMember(member.user_id)}
-                        disabled={isLoading}
-                      >
-                        <UserMinus className="h-4 w-4 text-destructive" />
-                      </Button>
+                      {canDo(ActionCodes.TEAM_REMOVE_MEMBER) && (
+                        <Button 
+                          variant="ghost" 
+                          size="sm"
+                          onClick={() => handleRemoveMember(member.user_id)}
+                          disabled={isLoading}
+                          title="Remove from team"
+                        >
+                          <UserMinus className="h-4 w-4 text-destructive" />
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

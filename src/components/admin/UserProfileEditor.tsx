@@ -1,39 +1,51 @@
- import { useState, useEffect } from 'react';
- import { Search, Edit, Save, X, Trash2 } from 'lucide-react';
- import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
- import { Button } from '@/components/ui/button';
- import { Input } from '@/components/ui/input';
- import { Label } from '@/components/ui/label';
- import { Badge } from '@/components/ui/badge';
- import {
-   Select,
-   SelectContent,
-   SelectItem,
-   SelectTrigger,
-   SelectValue,
- } from '@/components/ui/select';
- import {
-   Dialog,
-   DialogContent,
-   DialogDescription,
-   DialogHeader,
-   DialogTitle,
-   DialogFooter,
- } from '@/components/ui/dialog';
- import {
-   Table,
-   TableBody,
-   TableCell,
-   TableHead,
-   TableHeader,
-   TableRow,
- } from '@/components/ui/table';
- import { ScrollArea } from '@/components/ui/scroll-area';
- import { supabase } from '@/integrations/supabase/client';
- import { toast } from 'sonner';
- import { AppRole } from '@/contexts/AuthContext';
- 
- interface UserProfile {
+import { useState, useEffect } from 'react';
+import { Search, Edit, Save, X, Trash2, ShieldAlert, AlertTriangle } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
+import { AppRole } from '@/contexts/AuthContext';
+import { useActionAccess, ActionCodes } from '@/hooks/useActionAccess';
+
+interface UserProfile {
    id: string;
    user_id: string;
    name: string;
@@ -92,17 +104,27 @@
    reporting_team: 'bg-indigo-600 text-white',
  };
  
- export function UserProfileEditor() {
-   const [users, setUsers] = useState<UserProfile[]>([]);
-   const [teams, setTeams] = useState<Team[]>([]);
-   const [businessUnits, setBusinessUnits] = useState<BusinessUnit[]>([]);
-   const [searchQuery, setSearchQuery] = useState('');
-   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
-   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
-   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-   const [isLoading, setIsLoading] = useState(false);
-   const [editForm, setEditForm] = useState<Partial<UserProfile>>({});
-   const [editRole, setEditRole] = useState<AppRole>('agent');
+export function UserProfileEditor() {
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [businessUnits, setBusinessUnits] = useState<BusinessUnit[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isConfirmRoleChangeOpen, setIsConfirmRoleChangeOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [editForm, setEditForm] = useState<Partial<UserProfile>>({});
+  const [editRole, setEditRole] = useState<AppRole>('agent');
+
+  // Action permissions
+  const { canDo, requiresConfirmation, isDangerous, loading: permissionsLoading } = useActionAccess([
+    ActionCodes.USER_VIEW,
+    ActionCodes.USER_UPDATE_PROFILE,
+    ActionCodes.USER_UPDATE_ROLE,
+    ActionCodes.USER_DEACTIVATE,
+    ActionCodes.USER_DELETE,
+  ]);
  
    useEffect(() => {
      fetchData();
@@ -159,96 +181,136 @@
      setIsEditDialogOpen(true);
    };
  
-    const handleSaveUser = async () => {
-      if (!selectedUser) return;
-  
-      setIsLoading(true);
-      try {
-        // Update profile
-        const { error: profileError } = await supabase
-          .from('profiles')
-          .update({
-            name: editForm.name,
-            crm_name: editForm.crm_name,
-            position: editForm.position,
-            team_id: editForm.team_id || null,
-            business_unit_id: editForm.business_unit_id || null,
-            gmail_email: editForm.gmail_email,
-            fiftyone_email: editForm.fiftyone_email,
-            recovery_email: editForm.recovery_email,
-            phone_number: editForm.phone_number,
-            is_active: editForm.is_active,
-          })
-          .eq('user_id', selectedUser.user_id);
-  
-        if (profileError) throw profileError;
-  
-        // Update role if changed
-        if (editRole !== selectedUser.role) {
-          const { error: roleError } = await supabase
-            .from('user_roles')
-            .update({ role: editRole })
-            .eq('user_id', selectedUser.user_id);
-  
-          if (roleError) throw roleError;
-        }
+  const handleSaveUser = async () => {
+    if (!selectedUser) return;
 
-        // Log to audit
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          await supabase.from('admin_audit_log').insert({
-            admin_id: user.id,
-            action_type: 'update_user_profile',
-            target_type: 'user',
-            target_id: selectedUser.user_id,
-            target_details: {
-              user_name: editForm.name,
-              user_crm: editForm.crm_name,
-              old_role: selectedUser.role,
-              new_role: editRole,
-              changes: {
-                role_changed: editRole !== selectedUser.role,
-                team_changed: editForm.team_id !== selectedUser.team_id,
-                position_changed: editForm.position !== selectedUser.position
-              }
-            }
-          });
-        }
-  
-        toast.success('User profile updated successfully');
-        setIsEditDialogOpen(false);
-        fetchData();
-      } catch (error: any) {
-        console.error('Error updating user:', error);
-        toast.error(error.message || 'Failed to update user');
-      } finally {
-        setIsLoading(false);
+    // Check if role is changing and requires confirmation
+    const roleIsChanging = editRole !== selectedUser.role;
+    if (roleIsChanging && requiresConfirmation(ActionCodes.USER_UPDATE_ROLE) && !isConfirmRoleChangeOpen) {
+      setIsConfirmRoleChangeOpen(true);
+      return;
+    }
+
+    // Check permissions
+    if (!canDo(ActionCodes.USER_UPDATE_PROFILE)) {
+      toast.error('You do not have permission to update user profiles');
+      return;
+    }
+
+    if (roleIsChanging && !canDo(ActionCodes.USER_UPDATE_ROLE)) {
+      toast.error('You do not have permission to change user roles');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // Update profile
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .update({
+          name: editForm.name,
+          crm_name: editForm.crm_name,
+          position: editForm.position,
+          team_id: editForm.team_id || null,
+          business_unit_id: editForm.business_unit_id || null,
+          gmail_email: editForm.gmail_email,
+          fiftyone_email: editForm.fiftyone_email,
+          recovery_email: editForm.recovery_email,
+          phone_number: editForm.phone_number,
+          is_active: editForm.is_active,
+        })
+        .eq('user_id', selectedUser.user_id);
+
+      if (profileError) throw profileError;
+
+      // Update role if changed and user has permission
+      if (roleIsChanging) {
+        const { error: roleError } = await supabase
+          .from('user_roles')
+          .update({ role: editRole })
+          .eq('user_id', selectedUser.user_id);
+
+        if (roleError) throw roleError;
       }
-    };
+
+      // Log to audit
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('admin_audit_log').insert({
+          admin_id: user.id,
+          action_type: roleIsChanging ? 'update_user_role' : 'update_user_profile',
+          target_type: 'user',
+          target_id: selectedUser.user_id,
+          target_details: {
+            user_name: editForm.name,
+            user_crm: editForm.crm_name,
+            old_role: selectedUser.role,
+            new_role: editRole,
+            changes: {
+              role_changed: roleIsChanging,
+              team_changed: editForm.team_id !== selectedUser.team_id,
+              position_changed: editForm.position !== selectedUser.position
+            }
+          }
+        });
+      }
+
+      toast.success('User profile updated successfully');
+      setIsEditDialogOpen(false);
+      setIsConfirmRoleChangeOpen(false);
+      fetchData();
+    } catch (error: any) {
+      console.error('Error updating user:', error);
+      toast.error(error.message || 'Failed to update user');
+    } finally {
+      setIsLoading(false);
+    }
+  };
  
-   const handleDeleteUser = async () => {
-     if (!selectedUser) return;
- 
-     setIsLoading(true);
-     try {
-       // Deactivate user instead of deleting
-       const { error } = await supabase
-         .from('profiles')
-         .update({ is_active: false })
-         .eq('user_id', selectedUser.user_id);
- 
-       if (error) throw error;
- 
-       toast.success('User deactivated successfully');
-       setIsDeleteDialogOpen(false);
-       fetchData();
-     } catch (error: any) {
-       console.error('Error deactivating user:', error);
-       toast.error(error.message || 'Failed to deactivate user');
-     } finally {
-       setIsLoading(false);
-     }
-   };
+  const handleDeleteUser = async () => {
+    if (!selectedUser) return;
+
+    // Check permission
+    if (!canDo(ActionCodes.USER_DEACTIVATE)) {
+      toast.error('You do not have permission to deactivate users');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // Deactivate user instead of deleting
+      const { error } = await supabase
+        .from('profiles')
+        .update({ is_active: false })
+        .eq('user_id', selectedUser.user_id);
+
+      if (error) throw error;
+
+      // Log to audit
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('admin_audit_log').insert({
+          admin_id: user.id,
+          action_type: 'deactivate_user',
+          target_type: 'user',
+          target_id: selectedUser.user_id,
+          target_details: {
+            user_name: selectedUser.name,
+            user_crm: selectedUser.crm_name
+          }
+        });
+      }
+
+      toast.success('User deactivated successfully');
+      setIsDeleteDialogOpen(false);
+      fetchData();
+    } catch (error: any) {
+      console.error('Error deactivating user:', error);
+      toast.error(error.message || 'Failed to deactivate user');
+    } finally {
+      setIsLoading(false);
+    }
+  };
  
    const filteredUsers = users.filter(u =>
      u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -308,21 +370,28 @@
                        {user.is_active ? 'Active' : 'Inactive'}
                      </Badge>
                    </TableCell>
-                   <TableCell className="text-right space-x-2">
-                     <Button variant="ghost" size="sm" onClick={() => handleEditUser(user)}>
-                       <Edit className="h-4 w-4" />
-                     </Button>
-                     <Button
-                       variant="ghost"
-                       size="sm"
-                       onClick={() => {
-                         setSelectedUser(user);
-                         setIsDeleteDialogOpen(true);
-                       }}
-                     >
-                       <Trash2 className="h-4 w-4 text-destructive" />
-                     </Button>
-                   </TableCell>
+                  <TableCell className="text-right space-x-2">
+                      {canDo(ActionCodes.USER_UPDATE_PROFILE) && (
+                        <Button variant="ghost" size="sm" onClick={() => handleEditUser(user)}>
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {canDo(ActionCodes.USER_DEACTIVATE) && user.is_active && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setSelectedUser(user);
+                            setIsDeleteDialogOpen(true);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      )}
+                      {!canDo(ActionCodes.USER_UPDATE_PROFILE) && !canDo(ActionCodes.USER_DEACTIVATE) && (
+                        <span className="text-xs text-muted-foreground">View only</span>
+                      )}
+                    </TableCell>
                  </TableRow>
                ))}
                {filteredUsers.length === 0 && (
@@ -358,21 +427,36 @@
                    onChange={(e) => setEditForm({ ...editForm, crm_name: e.target.value })}
                  />
                </div>
-               <div className="space-y-2">
-                 <Label>Role *</Label>
-                 <Select value={editRole} onValueChange={(v) => setEditRole(v as AppRole)}>
-                   <SelectTrigger>
-                     <SelectValue />
-                   </SelectTrigger>
-                   <SelectContent>
-                     {ALL_ROLES.map((role) => (
-                       <SelectItem key={role} value={role}>
-                         {formatRole(role)}
-                       </SelectItem>
-                     ))}
-                   </SelectContent>
-                 </Select>
-               </div>
+              <div className="space-y-2">
+                  <Label className="flex items-center gap-2">
+                    Role *
+                    {isDangerous(ActionCodes.USER_UPDATE_ROLE) && (
+                      <AlertTriangle className="h-4 w-4 text-yellow-500" />
+                    )}
+                  </Label>
+                  <Select 
+                    value={editRole} 
+                    onValueChange={(v) => setEditRole(v as AppRole)}
+                    disabled={!canDo(ActionCodes.USER_UPDATE_ROLE)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ALL_ROLES.map((role) => (
+                        <SelectItem key={role} value={role}>
+                          {formatRole(role)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {!canDo(ActionCodes.USER_UPDATE_ROLE) && (
+                    <p className="text-xs text-muted-foreground flex items-center gap-1">
+                      <ShieldAlert className="h-3 w-3" />
+                      You don't have permission to change roles
+                    </p>
+                  )}
+                </div>
                <div className="space-y-2">
                  <Label>Position</Label>
                  <Input
@@ -474,25 +558,62 @@
            </DialogContent>
          </Dialog>
  
-         {/* Delete Confirmation Dialog */}
-         <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-           <DialogContent>
-             <DialogHeader>
-               <DialogTitle>Deactivate User</DialogTitle>
-               <DialogDescription>
-                 Are you sure you want to deactivate {selectedUser?.name}? They will no longer be able to log in.
-               </DialogDescription>
-             </DialogHeader>
-             <DialogFooter>
-               <Button variant="outline" onClick={() => setIsDeleteDialogOpen(false)}>Cancel</Button>
-               <Button variant="destructive" onClick={handleDeleteUser} disabled={isLoading}>
-                 <Trash2 className="mr-2 h-4 w-4" />
-                 Deactivate
-               </Button>
-             </DialogFooter>
-           </DialogContent>
-         </Dialog>
-       </CardContent>
-     </Card>
-   );
- }
+          {/* Delete Confirmation Dialog */}
+          <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  {isDangerous(ActionCodes.USER_DEACTIVATE) && (
+                    <AlertTriangle className="h-5 w-5 text-destructive" />
+                  )}
+                  Deactivate User
+                </DialogTitle>
+                <DialogDescription>
+                  Are you sure you want to deactivate {selectedUser?.name}? They will no longer be able to log in.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setIsDeleteDialogOpen(false)}>Cancel</Button>
+                <Button variant="destructive" onClick={handleDeleteUser} disabled={isLoading}>
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Deactivate
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          {/* Role Change Confirmation Dialog */}
+          <AlertDialog open={isConfirmRoleChangeOpen} onOpenChange={setIsConfirmRoleChangeOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle className="flex items-center gap-2">
+                  <ShieldAlert className="h-5 w-5 text-yellow-500" />
+                  Confirm Role Change
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  You are about to change {selectedUser?.name}'s role from{' '}
+                  <Badge className={roleColors[selectedUser?.role || 'agent']}>
+                    {formatRole(selectedUser?.role || 'agent')}
+                  </Badge>{' '}
+                  to{' '}
+                  <Badge className={roleColors[editRole]}>
+                    {formatRole(editRole)}
+                  </Badge>.
+                  <br /><br />
+                  This will affect their access permissions across the system. Are you sure?
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel onClick={() => setIsConfirmRoleChangeOpen(false)}>
+                  Cancel
+                </AlertDialogCancel>
+                <AlertDialogAction onClick={handleSaveUser}>
+                  Confirm Change
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </CardContent>
+      </Card>
+    );
+  }
