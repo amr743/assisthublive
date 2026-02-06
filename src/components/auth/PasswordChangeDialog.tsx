@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, CheckCircle, AlertCircle } from 'lucide-react';
+import { Lock, CheckCircle, AlertCircle, RefreshCw } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -37,6 +37,7 @@ export function PasswordChangeDialog({ open, onSuccess, userName }: PasswordChan
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const allRequirementsMet = passwordRequirements.every((req) => req.test(newPassword));
   const passwordsMatch = newPassword === confirmPassword && confirmPassword.length > 0;
@@ -44,6 +45,7 @@ export function PasswordChangeDialog({ open, onSuccess, userName }: PasswordChan
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage(null);
 
     if (!canSubmit) {
       toast.error('Please meet all password requirements');
@@ -56,6 +58,7 @@ export function PasswordChangeDialog({ open, onSuccess, userName }: PasswordChan
       const { data: { session } } = await supabase.auth.getSession();
       
       if (!session?.access_token) {
+        setErrorMessage('Session expired. Please close this dialog and log in again.');
         toast.error('Session expired. Please log in again.');
         return;
       }
@@ -68,18 +71,20 @@ export function PasswordChangeDialog({ open, onSuccess, userName }: PasswordChan
       });
 
       if (error) {
-        throw error;
+        console.error('Edge function invoke error:', error);
+        setErrorMessage('Service temporarily unavailable. Please try again in a moment.');
+        return;
       }
 
       if (data?.success) {
         toast.success('Password changed successfully!');
         onSuccess();
       } else {
-        toast.error(data?.message || 'Failed to change password');
+        setErrorMessage(data?.message || 'Failed to change password. Please try again.');
       }
     } catch (error: any) {
       console.error('Password change error:', error);
-      toast.error(error.message || 'Failed to change password');
+      setErrorMessage('Connection error. Please check your internet and try again.');
     } finally {
       setIsLoading(false);
     }
@@ -100,6 +105,25 @@ export function PasswordChangeDialog({ open, onSuccess, userName }: PasswordChan
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Error Banner */}
+          {errorMessage && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription className="flex items-center justify-between">
+                <span>{errorMessage}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="ml-2 h-auto p-1"
+                  onClick={() => setErrorMessage(null)}
+                >
+                  <RefreshCw className="h-3 w-3" />
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+
           {/* New Password */}
           <div className="space-y-2">
             <Label htmlFor="new-password">New Password</Label>

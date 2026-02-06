@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { PasswordResetDialog } from '@/components/auth/PasswordResetDialog';
+import { PasswordChangeDialog } from '@/components/auth/PasswordChangeDialog';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -46,16 +46,16 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
     return <Navigate to="/auth" replace />;
   }
 
-  // Show password reset dialog with OTP verification if needed
+  // Show password change dialog if user must reset (backup for ProtectedRoute)
   if (showPasswordReset) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <PasswordResetDialog 
+        <PasswordChangeDialog 
           open={showPasswordReset}
-          userEmail={profile?.gmail_email || ''}
-          onPasswordChanged={() => {
+          userName={profile?.name}
+          onSuccess={() => {
             setShowPasswordReset(false);
-            // Force refresh the page to get updated profile
+            // Force refresh to get updated profile
             window.location.reload();
           }}
         />
