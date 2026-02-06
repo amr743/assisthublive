@@ -1,144 +1,95 @@
 
 
-# Fix Welcome Email Delivery -- Verified Domain Setup
+# Fix First-Login Password Reset for All Users
 
-## Root Cause
+## Problem Identified
 
-The edge function logs show the exact error:
+Three issues prevent users from resetting their password on first login:
 
-```
-Error sending welcome email: {
-  statusCode: 403,
-  name: "validation_error",
-  message: "You can only send testing emails to your own email address.
-  To send emails to other recipients, please verify a domain at
-  resend.com/domains, and change the 'from' address to an email
-  using this domain."
-}
-```
+### 1. `update-user-password` Edge Function Not Deployed (Critical)
+The function returns 404 when called. The code exists but it was never successfully deployed. This is the **primary blocker** -- when a new user logs in and tries to change their temporary password, the call fails silently.
 
-All three email-sending edge functions use invalid sender addresses:
+### 2. Ghost Entries in `config.toml`
+The config references three edge functions that no longer exist:
+- `send-password-otp` (deleted previously)
+- `verify-password-otp` (deleted previously)
+- `admin-key-login` (never created as a function folder)
 
-| Function | Current `from` Address | Status |
-|----------|----------------------|--------|
-| `create-user-credentials` | `AssistHub <onboarding@resend.dev>` | Blocked (test domain) |
-| `send-coaching-notification` | `51Talk QA <noreply@resend.dev>` | Blocked (test domain) |
-| `request-password-reset` | `51Talk AssistHub <noreply@assisthubvo.lovable.app>` | May work if domain verified |
+These phantom entries may cause deployment conflicts or errors.
 
-Resend's test domain (`resend.dev`) only allows sending emails to the account owner's own email address. To send to any recipient, a verified domain must be used.
+### 3. Two Competing Password Reset Dialogs
+There are two separate components that both trigger on `must_reset_password`:
 
-## Prerequisites (User Action Required)
+| Component | Location | Trigger |
+|-----------|----------|---------|
+| `PasswordChangeDialog` | `Auth.tsx` (login page) | Shown right after login, before navigation |
+| `PasswordResetDialog` | `ProtectedRoute.tsx` | Shown when navigating to any protected route |
 
-Before implementation can proceed, the domain `assisthub.live` needs to be verified with Resend:
+If the `PasswordChangeDialog` on `Auth.tsx` fails (due to the 404), the user gets redirected to `/` where `ProtectedRoute` tries to show `PasswordResetDialog` -- which also calls the same broken function. This creates a confusing dead-end.
 
-1. Go to [resend.com/domains](https://resend.com/domains)
-2. Add the domain `assisthub.live`
-3. Add the DNS records (MX, SPF, DKIM) that Resend provides to the domain's DNS settings
-4. Wait for verification to complete (usually a few minutes)
+## Solution
 
-Once verified, all emails will be sent from `noreply@assisthub.live` -- matching the unified domain strategy.
+### Step 1: Redeploy `update-user-password` Edge Function
+- Pin the import to `std@0.208.0` (the stable version used by other working functions like `create-user-credentials`)
+- Force redeploy to ensure it's live and accessible
 
-## Implementation Changes
+### Step 2: Clean Up `config.toml`
+Remove the three ghost function entries:
+- `[functions.send-password-otp]`
+- `[functions.verify-password-otp]`
+- `[functions.admin-key-login]`
 
-### 1. Update `create-user-credentials` Edge Function
+### Step 3: Consolidate to One Password Reset Dialog
+- Keep `PasswordChangeDialog` on `Auth.tsx` as the **primary** first-login handler (it runs immediately after login, before the user navigates anywhere)
+- Update `ProtectedRoute.tsx` to also use `PasswordChangeDialog` instead of `PasswordResetDialog` for consistency
+- Delete `PasswordResetDialog.tsx` since it duplicates functionality
+- Both paths call the same `update-user-password` function, so a single component is cleaner
 
-Update both email sends (welcome + password reset) to use the verified domain sender:
-
-**Welcome Email (new user creation):**
-- Change `from` to: `51Talk AssistHub <noreply@assisthub.live>`
-- Enhance the HTML template with 51Talk branding (gold/blue gradient header)
-- Include all credentials: System Email, CRM Name, Temporary Password
-- Add clear call-to-action button linking to the login page
-- Add security warning about mandatory password change
-
-**Password Reset Email (existing user):**
-- Same `from` address update
-- Same branded template style
-
-### 2. Update `send-coaching-notification` Edge Function
-
-- Change `from` to: `51Talk AssistHub <noreply@assisthub.live>`
-
-### 3. Update `request-password-reset` Edge Function
-
-- Change `from` to: `51Talk AssistHub <noreply@assisthub.live>`
-- This ensures all emails come from the same verified domain
-
-### 4. Enhanced Welcome Email Template
-
-The welcome email will be a professionally branded HTML email:
-
-```text
-+--------------------------------------------------+
-|  51Talk AssistHub (gold/blue gradient header)     |
-|  "Welcome to AssistHub!"                         |
-+--------------------------------------------------+
-|                                                  |
-|  Hello {Employee Name},                          |
-|                                                  |
-|  Your account has been created. Below are your   |
-|  login credentials:                              |
-|                                                  |
-|  +--------------------------------------------+  |
-|  | System Email:  user@assisthub.live         |  |
-|  | CRM Name:      EGLP-Username               |  |
-|  | Temp Password: ****************             |  |
-|  +--------------------------------------------+  |
-|                                                  |
-|  [  Login to AssistHub  ] (orange button)        |
-|                                                  |
-|  Warning: You MUST change your password on       |
-|  first login.                                    |
-|                                                  |
-|  --- Footer ---                                  |
-|  51Talk AssistHub | Automated notification       |
-+--------------------------------------------------+
-```
-
-### 5. Password Reset Email Template
-
-Similar branded template for when an existing user gets their password reset:
-
-```text
-+--------------------------------------------------+
-|  51Talk AssistHub (gold/blue gradient header)     |
-|  "Password Reset"                                |
-+--------------------------------------------------+
-|                                                  |
-|  Hello {Employee Name},                          |
-|                                                  |
-|  Your password has been reset by an admin.       |
-|  New credentials:                                |
-|                                                  |
-|  +--------------------------------------------+  |
-|  | System Email:  user@assisthub.live         |  |
-|  | CRM Name:      EGLP-Username               |  |
-|  | New Password:  ****************             |  |
-|  +--------------------------------------------+  |
-|                                                  |
-|  [  Login to AssistHub  ] (orange button)        |
-|                                                  |
-+--------------------------------------------------+
-```
+### Step 4: Improve Error Handling
+- Add a clear error message in `PasswordChangeDialog` if the edge function call fails (e.g., "Service temporarily unavailable, please try again")
+- Add a retry mechanism or manual fallback so the user isn't stuck in a dead-end
 
 ## Files to Modify
 
 | File | Change |
 |------|--------|
-| `supabase/functions/create-user-credentials/index.ts` | Update both `from` addresses from `onboarding@resend.dev` to `noreply@assisthub.live`; enhance HTML templates with branded design |
-| `supabase/functions/send-coaching-notification/index.ts` | Update `from` address from `noreply@resend.dev` to `noreply@assisthub.live` |
-| `supabase/functions/request-password-reset/index.ts` | Update `from` address from `noreply@assisthubvo.lovable.app` to `noreply@assisthub.live` |
+| `supabase/functions/update-user-password/index.ts` | Pin import to `std@0.208.0` for deployment stability |
+| `supabase/config.toml` | Remove 3 ghost function entries |
+| `src/components/ProtectedRoute.tsx` | Switch from `PasswordResetDialog` to `PasswordChangeDialog`; pass user name from profile |
+| `src/components/auth/PasswordChangeDialog.tsx` | Add better error handling and retry UI |
 
-## Technical Details
+## Files to Delete
 
-- All 3 edge functions already have `RESEND_API_KEY` available and working
-- The Resend SDK initialization is already correct in all functions
-- The email HTML templates are inline (no external template files needed)
-- No frontend changes are required -- the credential creation UI already shows email status
-- The `emailSent` flag in the response already tells the UI whether the email was delivered
-- Edge functions will be redeployed automatically after code changes
+| File | Reason |
+|------|--------|
+| `src/components/auth/PasswordResetDialog.tsx` | Replaced by `PasswordChangeDialog` |
 
-## Summary
+## Expected Flow After Fix
 
-This is primarily a configuration fix (wrong sender domain) combined with template enhancements. The email infrastructure code already exists and works -- the only blocker is the unverified sender domain. Once `assisthub.live` is verified in Resend, all three email flows (welcome, password reset, coaching notification) will deliver successfully.
+```text
+1. Admin creates user credentials
+   --> User gets @assisthub.live email + temp password
 
+2. User logs in at /auth with CRM name + temp password
+   --> Auth.tsx detects must_reset_password = true
+   --> Shows PasswordChangeDialog (cannot be dismissed)
+
+3. User enters new strong password
+   --> Calls update-user-password edge function
+   --> Function updates Auth password via admin API
+   --> Function sets must_reset_password = false in profiles
+
+4. User is redirected to their role-based dashboard
+   --> Agent -> /
+   --> Admin -> /admin
+   --> RTA/Reporting -> /metrics-dashboard
+
+5. If user somehow bypasses Auth.tsx dialog
+   --> ProtectedRoute.tsx catches it as backup
+   --> Shows same PasswordChangeDialog
+```
+
+## Technical Notes
+- The `update-user-password` function authenticates the caller via JWT, extracts their user ID, and uses the admin client to update the password -- this is correct and secure (users can only change their own password)
+- The `must_reset_password` flag is cleared server-side by the edge function using the admin client, not by the frontend
+- The audit log entry is created automatically for every password change
