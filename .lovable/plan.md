@@ -1,225 +1,192 @@
 
-# Admin Password Regeneration with Email Notification and System Sync
+# Complete User Deletion for Revoked Credentials
 
-## Problem Analysis
+## Problem Summary
 
-The current implementation has the following gaps:
+Currently, when an admin "revokes" a user's credentials in the Access Control panel:
+- The system only sets `is_active = false` on the profile
+- The user still exists in auth.users
+- The profile and user_roles records remain in the database
+- Users could potentially be reactivated
 
-| Component | Current State | Issue |
-|-----------|--------------|-------|
-| `CredentialsOperatingSystem.tsx` | 5 tabs (Create, Bulk, Reset, Access, Logs) | Missing "Requests" tab for password reset approval workflow |
-| `PasswordResetRequestsPanel.tsx` | Calls `create-user-credentials` with wrong params | Uses `email/name/crm_name` but function expects `employeeName/crmName` |
-| Email Notification | Only notifies admins of requests | No automatic email to user after approval with new password |
-| `credential_logs` | Logs basic actions | Missing `password_reset_approved` and `password_reset_denied` types |
-| Admin Audit Log | Logs some actions | Missing complete audit trail for request workflow |
+The user wants **complete deletion** from the system when credentials are revoked.
 
-## Solution Architecture
+## Current State Analysis
+
+| Component | Current Behavior | Desired Behavior |
+|-----------|-----------------|------------------|
+| `AccessControlPanel.tsx` | Sets `is_active = false` | Call `delete-user` edge function |
+| `delete-user` edge function | Already exists and works | Use this for revocation |
+| Logs | Logs to `credential_logs` | Log to both `credential_logs` and `admin_audit_log` |
+| UI | Shows "Inactive Users" section | Remove inactive section (users are deleted, not deactivated) |
+| Action codes | `CREDENTIALS_REVOKE` and `CREDENTIALS_REACTIVATE` | Keep `CREDENTIALS_REVOKE` as delete, remove reactivate option |
+
+## Architecture Flow
 
 ```text
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                    ADMIN PASSWORD REGENERATION FLOW                              │
-├─────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                 │
-│  ┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐        │
-│  │ ADMIN DASHBOARD  │     │  CREDENTIALS OS  │     │  PASSWORD RESET  │        │
-│  │ Quick Action     │────►│  Requests Tab    │────►│  Requests Panel  │        │
-│  │ "Reset Password" │     │  (NEW)           │     │  with Approve    │        │
-│  └──────────────────┘     └──────────────────┘     └────────┬─────────┘        │
-│                                                              │                  │
-│                                    ┌─────────────────────────┘                  │
-│                                    ▼                                            │
-│  ┌─────────────────────────────────────────────────────────────────────────┐   │
-│  │                         APPROVAL WORKFLOW                                │   │
-│  ├─────────────────────────────────────────────────────────────────────────┤   │
-│  │  1. Admin clicks "Approve" on pending request                           │   │
-│  │  2. Update password_reset_requests status to 'approved'                 │   │
-│  │  3. Call create-user-credentials with correct params                    │   │
-│  │  4. Function generates 16-char temp password                            │   │
-│  │  5. Update auth.users password                                          │   │
-│  │  6. Set profiles.must_reset_password = true                             │   │
-│  │  7. Send email to user's gmail_email with new credentials               │   │
-│  │  8. Log to credential_logs (action: 'password_reset_approved')          │   │
-│  │  9. Log to admin_audit_log (action: 'approve_password_reset')           │   │
-│  │  10. Show success with new password (one-time display)                  │   │
-│  └─────────────────────────────────────────────────────────────────────────┘   │
-│                                                                                 │
-│  ┌─────────────────────────────────────────────────────────────────────────┐   │
-│  │                    DIRECT ADMIN PASSWORD RESET                           │   │
-│  ├─────────────────────────────────────────────────────────────────────────┤   │
-│  │  Admin can also reset any user's password directly from:                 │   │
-│  │  • Password Reset tab (search user → click Reset)                        │   │
-│  │  • User Profile Editor (edit user → Reset Password button)               │   │
-│  │                                                                          │   │
-│  │  Same flow: Generate → Update → Email → Log                              │   │
-│  └─────────────────────────────────────────────────────────────────────────┘   │
-│                                                                                 │
-└─────────────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    REVOKE = COMPLETE DELETION FLOW                          │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│  ┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐    │
+│  │  ACCESS CONTROL  │     │   DELETE-USER    │     │  SYSTEM CLEANUP  │    │
+│  │     PANEL        │────►│  EDGE FUNCTION   │────►│                  │    │
+│  │  Click "Revoke"  │     │                  │     │  - user_roles    │    │
+│  └──────────────────┘     └──────────────────┘     │  - profiles      │    │
+│                                                     │  - auth.users    │    │
+│                                                     └────────┬─────────┘    │
+│                                                              │              │
+│                                    ┌─────────────────────────┘              │
+│                                    ▼                                        │
+│  ┌─────────────────────────────────────────────────────────────────────┐   │
+│  │                         AUDIT TRAIL                                  │   │
+│  ├─────────────────────────────────────────────────────────────────────┤   │
+│  │  1. credential_logs: action_type = 'delete'                          │   │
+│  │  2. admin_audit_log: action_type = 'delete_user'                     │   │
+│  │  3. Details preserved: name, email, crm_name, role                   │   │
+│  └─────────────────────────────────────────────────────────────────────┘   │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-## Implementation Steps
+## Implementation Changes
 
-### Step 1: Add "Requests" Tab to Credentials Operating System
+### 1. Update AccessControlPanel.tsx
 
-Update `src/components/credentials/CredentialsOperatingSystem.tsx`:
-- Add new action code check for `CREDENTIALS_APPROVE_RESET`
-- Add 6th tab "Requests" with pending request count badge
-- Import and render `PasswordResetRequestsPanel` component
+**Key Changes:**
+- Replace profile update with `delete-user` edge function call
+- Remove "Inactive Users" section (no longer needed)
+- Remove "Reactivate" functionality
+- Update confirmation dialog to clearly warn about permanent deletion
+- Add deletion success/error handling
+- Refresh user list after deletion
 
 ```tsx
-// New tab in TabsList (after Logs tab)
-{canDo(ActionCodes.CREDENTIALS_RESET_PASSWORD) && (
-  <TabsTrigger value="requests" className="flex items-center gap-2">
-    <KeyRound className="h-4 w-4" />
-    Requests
-    {pendingCount > 0 && <Badge variant="destructive">{pendingCount}</Badge>}
-  </TabsTrigger>
-)}
+// Before (lines 109-154)
+const handleAccessAction = async () => {
+  const { error } = await supabase
+    .from('profiles')
+    .update({ is_active: newStatus })
+    .eq('user_id', selectedUser.user_id);
+  // ...
+};
+
+// After
+const handleRevokeAccess = async () => {
+  const { data, error } = await supabase.functions.invoke('delete-user', {
+    body: { targetUserId: selectedUser.user_id }
+  });
+  
+  if (error || !data?.success) {
+    toast.error(data?.message || 'Failed to delete user');
+    return;
+  }
+  
+  toast.success(`User ${selectedUser.name} has been permanently deleted`);
+  setUsers(prev => prev.filter(u => u.user_id !== selectedUser.user_id));
+};
 ```
 
-### Step 2: Fix PasswordResetRequestsPanel Approval Logic
+### 2. Update CredentialLogsViewer.tsx
 
-Update `src/components/credentials/PasswordResetRequestsPanel.tsx`:
-
-**Current (broken):**
-```tsx
-await supabase.functions.invoke('create-user-credentials', {
-  body: {
-    email: selectedRequest.user_profile?.email,  // Wrong param name
-    name: selectedRequest.user_profile?.name,    // Wrong param name
-    // ...
-  },
-});
-```
-
-**Fixed:**
-```tsx
-await supabase.functions.invoke('create-user-credentials', {
-  body: {
-    employeeName: selectedRequest.user_profile?.name,
-    crmName: selectedRequest.user_profile?.crm_name,
-    role: existingRole,  // Get from user_roles table
-    gmail: selectedRequest.user_profile?.gmail_email,
-  },
-});
-```
-
-### Step 3: Enhance Email Notification in create-user-credentials
-
-The edge function already sends emails to gmail_email when provided. Ensure the approval flow passes the gmail_email correctly.
-
-Update email template for password resets to be clearer:
-
-```html
-Subject: AssistHub - Your Password Has Been Reset
-
-Your password reset request has been approved.
-New credentials below - please change password on first login.
-
-System Email: johndoe@assisthub.live
-CRM Name: EGLP-johndoe
-Temporary Password: XyZ@1234AbCd!@#$
-
-Login: https://assisthublive.lovable.app/auth
-```
-
-### Step 4: Add Enhanced Logging
-
-Update `src/components/credentials/PasswordResetRequestsPanel.tsx` to log approvals:
+Add "delete" action type to the logs viewer:
 
 ```tsx
-// After successful password reset
-await supabase.from('credential_logs').insert({
-  action_type: 'password_reset_approved',
-  performed_by: user.id,
-  user_id: selectedRequest.user_id,
-  target_email: selectedRequest.user_profile?.email,
-  target_crm_name: selectedRequest.user_profile?.crm_name,
+const ACTION_ICONS: Record<string, React.ReactNode> = {
+  // ...existing
+  delete: <Trash2 className="h-4 w-4 text-red-600" />,
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  // ...existing
+  delete: 'Deleted',
+};
+```
+
+### 3. Update useActionAccess.ts
+
+Since reactivate is no longer possible, we should update the action codes:
+
+```tsx
+// Change CREDENTIALS_REVOKE description to indicate deletion
+CREDENTIALS_DELETE: 'credentials.delete',  // Renamed for clarity
+```
+
+### 4. Update delete-user Edge Function
+
+Enhance logging to also write to `credential_logs`:
+
+```typescript
+// After successful deletion, log to credential_logs
+await supabaseAdmin.from('credential_logs').insert({
+  user_id: targetUserId,
+  action_type: 'delete',
+  performed_by: adminUserId,
+  target_email: targetProfile.email,
+  target_crm_name: targetProfile.crm_name,
+  target_role: targetRole?.role || 'unknown',
   details: {
-    request_id: selectedRequest.id,
-    reason: selectedRequest.reason,
-    admin_notes: adminNotes,
-  },
-});
-
-// Also log to admin_audit_log
-await supabase.from('admin_audit_log').insert({
-  admin_id: user.id,
-  action_type: 'approve_password_reset',
-  target_type: 'user',
-  target_id: selectedRequest.user_id,
-  target_details: {
-    email: selectedRequest.user_profile?.email,
-    crm_name: selectedRequest.user_profile?.crm_name,
-    request_id: selectedRequest.id,
-  },
+    deleted_user_name: targetProfile.name,
+    deleted_user_position: targetProfile.position,
+    reason: 'Admin revoked credentials'
+  }
 });
 ```
 
-### Step 5: Add Action Code for Approve Reset (Optional Enhancement)
+### 5. Remove Reactivate Functionality
 
-Add new system action for explicit approve permission:
-
-```sql
-INSERT INTO system_actions (action_code, action_name, category, description, is_active)
-VALUES ('credentials.approve_reset', 'Approve Password Reset Request', 'credentials_management', 'Approve or deny user password reset requests', true);
-
-INSERT INTO action_permissions (action_id, role, can_execute, scope_type)
-SELECT id, 'admin', true, 'all' FROM system_actions WHERE action_code = 'credentials.approve_reset';
-```
+Since deleted users cannot be reactivated:
+- Remove "Inactive Users" card section
+- Remove reactivate dialog
+- Remove `CREDENTIALS_REACTIVATE` action code usage
+- Update UI to only show active users with delete option
 
 ## Files to Modify
 
 | File | Changes |
 |------|---------|
-| `src/components/credentials/CredentialsOperatingSystem.tsx` | Add "Requests" tab with badge counter |
-| `src/components/credentials/PasswordResetRequestsPanel.tsx` | Fix function call params, add comprehensive logging |
-| `src/components/credentials/CredentialLogsViewer.tsx` | Add `password_reset_approved` and `password_reset_denied` action types |
-| `src/hooks/useActionAccess.ts` | Add `CREDENTIALS_APPROVE_RESET` constant |
+| `src/components/credentials/AccessControlPanel.tsx` | Replace update with delete-user call, remove inactive section |
+| `src/components/credentials/CredentialLogsViewer.tsx` | Add 'delete' action type |
+| `supabase/functions/delete-user/index.ts` | Add credential_logs entry |
+| `src/hooks/useActionAccess.ts` | Add CREDENTIALS_DELETE constant |
+| `src/components/credentials/CredentialsOperatingSystem.tsx` | Update tab permissions check |
 
-## Database Changes (Optional)
+## Updated UI Flow
 
-Add new action type tracking:
+### Before:
+1. Admin clicks "Revoke" on active user
+2. User marked as inactive (`is_active = false`)
+3. User appears in "Inactive Users" section
+4. Admin can click "Reactivate" to restore access
 
-```sql
--- Update CredentialLogsViewer to recognize new action types
--- No schema change needed - action_type is TEXT field
-```
-
-## Workflow After Implementation
-
-### User-Initiated Password Reset:
-1. User submits request via Settings page
-2. Admin receives email notification
-3. Admin opens Credentials OS → Requests tab
-4. Admin reviews and clicks "Approve"
-5. System generates new 16-char password
-6. Email sent to user's gmail_email
-7. User logs in with temp password
-8. System forces password change on first login
-
-### Direct Admin Password Reset:
-1. Admin opens Credentials OS → Password Reset tab
-2. Admin searches for user by name/email/CRM
-3. Admin clicks "Reset" button
-4. Confirmation dialog shown
-5. System generates new password
-6. Email sent to user's gmail_email (if configured)
-7. New credentials shown (one-time display)
-8. User must change password on first login
+### After:
+1. Admin clicks "Delete" on active user
+2. Confirmation dialog warns: "This will permanently delete the user from the system"
+3. Edge function removes from: `user_roles`, `profiles`, `auth.users`
+4. Action logged to both `credential_logs` and `admin_audit_log`
+5. User removed from list (cannot be recovered)
 
 ## Security Considerations
 
-1. **Authorization**: Only admins can approve/reset passwords (verified via `can_perform_action` RPC)
-2. **Audit Trail**: All actions logged to `credential_logs` AND `admin_audit_log`
-3. **Password Strength**: 16-char with uppercase, lowercase, numbers, special chars
-4. **Force Reset**: `must_reset_password` flag ensures users change temp password
-5. **Email Security**: Credentials only sent to verified gmail_email
+1. **Admin-only**: Only users with admin role can delete users
+2. **Self-protection**: Admin cannot delete their own account
+3. **Audit trail**: Complete record preserved in logs before deletion
+4. **Confirmation required**: Dangerous action with clear warning
+
+## Database Sync
+
+The system already has:
+- `credentials.revoke` action in `system_actions` table
+- Admin permission for this action in `action_permissions`
+
+We'll rename to `credentials.delete` for clarity and update the permission check.
 
 ## Summary
 
-This implementation ensures:
-1. Admins can reset passwords for any user at any time
-2. Automatic email notification with new credentials to user's gmail
-3. Complete audit trail in credential_logs and admin_audit_log
-4. All system actions synchronized with action permissions
-5. Clear UI workflow through Credentials OS tabs
+This implementation:
+1. Changes "Revoke" to "Delete" for complete user removal
+2. Uses existing `delete-user` edge function
+3. Removes reactivation option (deleted = permanent)
+4. Logs to both `credential_logs` and `admin_audit_log`
+5. Updates UI to reflect permanent deletion behavior
+6. Maintains security with admin-only access and confirmation dialogs
