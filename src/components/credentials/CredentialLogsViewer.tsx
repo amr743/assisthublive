@@ -1,10 +1,9 @@
-import { useState, useEffect } from 'react';
-import { History, Search, RefreshCw, UserPlus, ShieldOff, ShieldCheck, Key, Calendar } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { History, Search, Filter, Download, RefreshCw, UserPlus, KeyRound, ShieldOff, ShieldCheck, Calendar } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
   Select,
   SelectContent,
@@ -12,9 +11,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { toast } from 'sonner';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { supabase } from '@/integrations/supabase/client';
-import { formatDistanceToNow, format } from 'date-fns';
+import { format, subDays, startOfDay } from 'date-fns';
+import Papa from 'papaparse';
 
 interface CredentialLog {
   id: string;
@@ -27,141 +34,187 @@ interface CredentialLog {
   details: any;
   ip_address: string | null;
   created_at: string;
-  performer_name?: string;
+  performer_profile?: {
+    name: string;
+    crm_name: string | null;
+  };
 }
 
 const ACTION_ICONS: Record<string, React.ReactNode> = {
   create: <UserPlus className="h-4 w-4 text-green-500" />,
-  reset: <Key className="h-4 w-4 text-blue-500" />,
-  revoke: <ShieldOff className="h-4 w-4 text-destructive" />,
-  reactivate: <ShieldCheck className="h-4 w-4 text-green-500" />,
+  reset: <KeyRound className="h-4 w-4 text-blue-500" />,
+  revoke: <ShieldOff className="h-4 w-4 text-red-500" />,
+  reactivate: <ShieldCheck className="h-4 w-4 text-emerald-500" />,
 };
 
 const ACTION_LABELS: Record<string, string> = {
   create: 'Created',
   reset: 'Password Reset',
-  revoke: 'Access Revoked',
+  revoke: 'Revoked',
   reactivate: 'Reactivated',
 };
 
-const ACTION_VARIANTS: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-  create: 'default',
-  reset: 'secondary',
-  revoke: 'destructive',
-  reactivate: 'outline',
-};
+const DATE_RANGES = [
+  { value: '7', label: 'Last 7 days' },
+  { value: '30', label: 'Last 30 days' },
+  { value: '90', label: 'Last 90 days' },
+  { value: 'all', label: 'All time' },
+];
 
 export function CredentialLogsViewer() {
   const [logs, setLogs] = useState<CredentialLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterType, setFilterType] = useState<string>('all');
-
-  useEffect(() => {
-    fetchLogs();
-  }, []);
+  const [actionFilter, setActionFilter] = useState<string>('all');
+  const [dateRange, setDateRange] = useState('30');
 
   const fetchLogs = async () => {
     setIsLoading(true);
     try {
-      // Fetch logs
-      const { data: logsData, error: logsError } = await supabase
+      let query = supabase
         .from('credential_logs')
         .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100);
+        .order('created_at', { ascending: false });
 
-      if (logsError) throw logsError;
-
-      if (!logsData || logsData.length === 0) {
-        setLogs([]);
-        return;
+      // Date filter
+      if (dateRange !== 'all') {
+        const days = parseInt(dateRange);
+        const startDate = startOfDay(subDays(new Date(), days)).toISOString();
+        query = query.gte('created_at', startDate);
       }
 
-      // Get unique performer IDs
-      const performerIds = [...new Set(logsData.map((l) => l.performed_by))];
+      // Action type filter
+      if (actionFilter !== 'all') {
+        query = query.eq('action_type', actionFilter);
+      }
+
+      const { data, error } = await query.limit(500);
+
+      if (error) throw error;
 
       // Fetch performer names
-      const { data: profilesData } = await supabase
+      const performerIds = [...new Set((data || []).map(log => log.performed_by))];
+      const { data: profiles } = await supabase
         .from('profiles')
-        .select('user_id, name')
+        .select('user_id, name, crm_name')
         .in('user_id', performerIds);
 
-      const performerMap = new Map<string, string>();
-      if (profilesData) {
-        profilesData.forEach((p) => performerMap.set(p.user_id, p.name));
-      }
+      const profileMap = new Map(profiles?.map(p => [p.user_id, p]) || []);
 
-      // Merge performer names into logs
-      const logsWithPerformers = logsData.map((log) => ({
+      const logsWithPerformers = (data || []).map(log => ({
         ...log,
-        performer_name: performerMap.get(log.performed_by) || 'Unknown',
+        performer_profile: profileMap.get(log.performed_by),
       }));
 
       setLogs(logsWithPerformers);
     } catch (error) {
-      console.error('Error fetching logs:', error);
-      toast.error('Failed to load credential logs');
+      console.error('Error fetching credential logs:', error);
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Filter logs
-  const filteredLogs = logs.filter((log) => {
-    const matchesSearch =
-      searchQuery.trim() === '' ||
-      log.target_email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (log.target_crm_name && log.target_crm_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (log.performer_name && log.performer_name.toLowerCase().includes(searchQuery.toLowerCase()));
+  useEffect(() => {
+    fetchLogs();
+  }, [actionFilter, dateRange]);
 
-    const matchesType = filterType === 'all' || log.action_type === filterType;
+  // Filter by search query
+  const filteredLogs = useMemo(() => {
+    if (!searchQuery) return logs;
+    const query = searchQuery.toLowerCase();
+    return logs.filter(log =>
+      log.target_email?.toLowerCase().includes(query) ||
+      log.target_crm_name?.toLowerCase().includes(query) ||
+      log.performer_profile?.name?.toLowerCase().includes(query) ||
+      log.performer_profile?.crm_name?.toLowerCase().includes(query)
+    );
+  }, [logs, searchQuery]);
 
-    return matchesSearch && matchesType;
-  });
+  // Statistics
+  const stats = useMemo(() => {
+    const total = logs.length;
+    const creates = logs.filter(l => l.action_type === 'create').length;
+    const resets = logs.filter(l => l.action_type === 'reset').length;
+    const revokes = logs.filter(l => l.action_type === 'revoke').length;
+    const reactivates = logs.filter(l => l.action_type === 'reactivate').length;
+    return { total, creates, resets, revokes, reactivates };
+  }, [logs]);
 
-  const formatRole = (role: string | null) => {
-    if (!role) return '-';
-    return role
-      .split('_')
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(' ');
+  const handleExport = () => {
+    const exportData = filteredLogs.map(log => ({
+      date: format(new Date(log.created_at), 'yyyy-MM-dd HH:mm:ss'),
+      action: ACTION_LABELS[log.action_type] || log.action_type,
+      target_email: log.target_email,
+      target_crm_name: log.target_crm_name || '',
+      target_role: log.target_role || '',
+      performed_by: log.performer_profile?.name || log.performed_by,
+      performer_crm: log.performer_profile?.crm_name || '',
+    }));
+
+    const csv = Papa.unparse(exportData);
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `credential_logs_${format(new Date(), 'yyyy-MM-dd')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <History className="h-5 w-5" />
-              Credential Operation Logs
-            </CardTitle>
-            <CardDescription>
-              Audit trail of all credential management operations.
-            </CardDescription>
-          </div>
-          <Button variant="outline" size="sm" onClick={fetchLogs} disabled={isLoading}>
-            <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-        </div>
+        <CardTitle className="flex items-center gap-2">
+          <History className="h-5 w-5" />
+          Credential Operation Logs
+        </CardTitle>
+        <CardDescription>
+          Track all credential operations including user creation, password resets, and access changes.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* Filters */}
-        <div className="flex gap-4">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search by email, CRM name, or performer..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10"
-            />
+        {/* Statistics */}
+        <div className="grid grid-cols-5 gap-4">
+          <div className="bg-muted/50 rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold">{stats.total}</div>
+            <div className="text-xs text-muted-foreground">Total</div>
           </div>
-          <Select value={filterType} onValueChange={setFilterType}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Filter by action" />
+          <div className="bg-green-500/10 rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-green-600">{stats.creates}</div>
+            <div className="text-xs text-green-600">Created</div>
+          </div>
+          <div className="bg-blue-500/10 rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-blue-600">{stats.resets}</div>
+            <div className="text-xs text-blue-600">Resets</div>
+          </div>
+          <div className="bg-destructive/10 rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-destructive">{stats.revokes}</div>
+            <div className="text-xs text-destructive">Revoked</div>
+          </div>
+          <div className="bg-emerald-500/10 rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-emerald-600">{stats.reactivates}</div>
+            <div className="text-xs text-emerald-600">Reactivated</div>
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex-1 min-w-[200px]">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search by email, CRM name, or performer..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+          </div>
+
+          <Select value={actionFilter} onValueChange={setActionFilter}>
+            <SelectTrigger className="w-[150px]">
+              <Filter className="h-4 w-4 mr-2" />
+              <SelectValue placeholder="Action" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Actions</SelectItem>
@@ -171,97 +224,108 @@ export function CredentialLogsViewer() {
               <SelectItem value="reactivate">Reactivated</SelectItem>
             </SelectContent>
           </Select>
+
+          <Select value={dateRange} onValueChange={setDateRange}>
+            <SelectTrigger className="w-[150px]">
+              <Calendar className="h-4 w-4 mr-2" />
+              <SelectValue placeholder="Date range" />
+            </SelectTrigger>
+            <SelectContent>
+              {DATE_RANGES.map(range => (
+                <SelectItem key={range.value} value={range.value}>
+                  {range.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Button variant="outline" size="icon" onClick={fetchLogs} disabled={isLoading}>
+            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+          </Button>
+
+          <Button variant="outline" onClick={handleExport} disabled={filteredLogs.length === 0}>
+            <Download className="h-4 w-4 mr-2" />
+            Export
+          </Button>
         </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-4 gap-4">
-          <div className="bg-muted rounded-lg p-3 text-center">
-            <p className="text-2xl font-bold text-green-500">
-              {logs.filter((l) => l.action_type === 'create').length}
-            </p>
-            <p className="text-xs text-muted-foreground">Created</p>
-          </div>
-          <div className="bg-muted rounded-lg p-3 text-center">
-            <p className="text-2xl font-bold text-blue-500">
-              {logs.filter((l) => l.action_type === 'reset').length}
-            </p>
-            <p className="text-xs text-muted-foreground">Resets</p>
-          </div>
-          <div className="bg-muted rounded-lg p-3 text-center">
-            <p className="text-2xl font-bold text-destructive">
-              {logs.filter((l) => l.action_type === 'revoke').length}
-            </p>
-            <p className="text-xs text-muted-foreground">Revoked</p>
-          </div>
-          <div className="bg-muted rounded-lg p-3 text-center">
-            <p className="text-2xl font-bold">
-              {logs.filter((l) => l.action_type === 'reactivate').length}
-            </p>
-            <p className="text-xs text-muted-foreground">Reactivated</p>
-          </div>
-        </div>
-
-        {/* Logs Table */}
-        {isLoading ? (
-          <div className="text-center py-8 text-muted-foreground">Loading logs...</div>
-        ) : filteredLogs.length === 0 ? (
-          <div className="text-center py-8 text-muted-foreground">
-            {logs.length === 0 ? 'No credential operations logged yet.' : 'No logs match your search.'}
-          </div>
-        ) : (
-          <div className="border rounded-lg">
+        {/* Table */}
+        <div className="border rounded-lg overflow-hidden">
+          <div className="max-h-[500px] overflow-auto">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Action</TableHead>
                   <TableHead>Target User</TableHead>
-                  <TableHead>CRM Name</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead>Performed By</TableHead>
                   <TableHead>Date</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredLogs.map((log) => (
-                  <TableRow key={log.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        {ACTION_ICONS[log.action_type]}
-                        <Badge variant={ACTION_VARIANTS[log.action_type]}>
-                          {ACTION_LABELS[log.action_type]}
-                        </Badge>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-sm">{log.target_email}</TableCell>
-                    <TableCell>
-                      <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
-                        {log.target_crm_name || '-'}
-                      </code>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {formatRole(log.target_role)}
-                    </TableCell>
-                    <TableCell className="text-sm">{log.performer_name}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                        <Calendar className="h-3 w-3" />
-                        <span title={format(new Date(log.created_at), 'PPpp')}>
-                          {formatDistanceToNow(new Date(log.created_at), { addSuffix: true })}
-                        </span>
-                      </div>
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center py-8">
+                      <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto"></div>
                     </TableCell>
                   </TableRow>
-                ))}
+                ) : filteredLogs.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
+                      No logs found
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredLogs.map((log) => (
+                    <TableRow key={log.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          {ACTION_ICONS[log.action_type] || <History className="h-4 w-4" />}
+                          <Badge variant={
+                            log.action_type === 'create' ? 'default' :
+                            log.action_type === 'reset' ? 'secondary' :
+                            log.action_type === 'revoke' ? 'destructive' : 'outline'
+                          }>
+                            {ACTION_LABELS[log.action_type] || log.action_type}
+                          </Badge>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div>
+                          <div className="font-mono text-sm">{log.target_email}</div>
+                          {log.target_crm_name && (
+                            <div className="text-xs text-muted-foreground">{log.target_crm_name}</div>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {log.target_role && (
+                          <Badge variant="outline">{log.target_role}</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <div>
+                          <div className="font-medium">{log.performer_profile?.name || 'Unknown'}</div>
+                          {log.performer_profile?.crm_name && (
+                            <div className="text-xs text-muted-foreground">{log.performer_profile.crm_name}</div>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {format(new Date(log.created_at), 'MMM d, yyyy HH:mm')}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
               </TableBody>
             </Table>
           </div>
-        )}
+        </div>
 
-        {filteredLogs.length > 0 && (
-          <p className="text-sm text-muted-foreground text-center">
-            Showing {filteredLogs.length} of {logs.length} logs
-          </p>
-        )}
+        {/* Results count */}
+        <div className="text-sm text-muted-foreground">
+          Showing {filteredLogs.length} of {logs.length} logs
+        </div>
       </CardContent>
     </Card>
   );

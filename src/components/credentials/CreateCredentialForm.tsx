@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UserPlus, Mail, Phone, Key, Check, Copy, User, Briefcase, AtSign } from 'lucide-react';
+import { UserPlus, Mail, Phone, Key, Check, Copy, User, Briefcase, AtSign, Building } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -64,6 +64,7 @@ export function CreateCredentialForm() {
   const [position, setPosition] = useState('');
   const [role, setRole] = useState('');
   const [gmail, setGmail] = useState('');
+  const [fiftyoneEmail, setFiftyoneEmail] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
 
   // Preview email
@@ -75,6 +76,7 @@ export function CreateCredentialForm() {
     setPosition('');
     setRole('');
     setGmail('');
+    setFiftyoneEmail('');
     setPhoneNumber('');
     setSuccess(null);
   };
@@ -102,6 +104,12 @@ export function CreateCredentialForm() {
       return;
     }
 
+    // Validate 51talk email if provided
+    if (fiftyoneEmail && !fiftyoneEmail.toLowerCase().includes('@51talk')) {
+      toast.error('51Talk email must contain @51talk');
+      return;
+    }
+
     setIsLoading(true);
 
     try {
@@ -120,6 +128,7 @@ export function CreateCredentialForm() {
           position,
           role,
           gmail: gmail || null,
+          fiftyoneEmail: fiftyoneEmail || null,
           phoneNumber: phoneNumber || null,
         },
         headers: {
@@ -171,12 +180,13 @@ export function CreateCredentialForm() {
           </CardTitle>
           <CardDescription>
             Copy these credentials and share them securely with the user.
+            The user will be required to change their password on first login.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {/* System Email */}
           <div className="space-y-2">
-            <Label className="text-muted-foreground">System Email</Label>
+            <Label className="text-muted-foreground">System Email (Login)</Label>
             <div className="flex items-center gap-2">
               <code className="flex-1 bg-muted px-3 py-2 rounded font-mono text-sm">
                 {success.systemEmail}
@@ -267,13 +277,23 @@ export function CreateCredentialForm() {
 ========================================
 Login URL: ${success.loginUrl}
 System Email: ${success.systemEmail}
-CRM Name: ${success.crmName}
+CRM Name (Username): ${success.crmName}
 Temporary Password: ${success.temporaryPassword}
+
+IMPORTANT: You will be required to change your password on first login.
+
+Password Requirements:
+- At least 8 characters
+- At least one uppercase letter
+- At least one lowercase letter
+- At least one number
+- At least one special character (!@#$%^&*)
 
 Instructions:
 1. Go to the Login URL
 2. Enter CRM Name and temporary password
-3. Create a new permanent password on first login`;
+3. Change your password when prompted
+4. Access the dashboard`;
               handleCopy(allCredentials, 'All Credentials');
             }}
           >
@@ -285,10 +305,16 @@ Instructions:
             <Alert>
               <Mail className="h-4 w-4" />
               <AlertDescription>
-                Credentials have also been sent to the user's personal Gmail.
+                Welcome email with credentials has been sent to the user's personal Gmail.
               </AlertDescription>
             </Alert>
           )}
+
+          <Alert className="bg-yellow-50 border-yellow-200">
+            <AlertDescription className="text-yellow-800">
+              <strong>First Login:</strong> The user will be required to change their temporary password when they first log in.
+            </AlertDescription>
+          </Alert>
 
           <Button variant="outline" className="w-full" onClick={resetForm}>
             Create Another User
@@ -344,7 +370,7 @@ Instructions:
           <Alert>
             <Mail className="h-4 w-4" />
             <AlertDescription>
-              <strong>System Email:</strong>{' '}
+              <strong>System Email (Login):</strong>{' '}
               <code className="font-mono bg-muted px-1 rounded">{previewEmail}</code>
             </AlertDescription>
           </Alert>
@@ -390,12 +416,30 @@ Instructions:
           <Input
             id="gmail"
             type="email"
-            placeholder="name@gmail.com (for notifications)"
+            placeholder="name@gmail.com (for welcome email & notifications)"
             value={gmail}
             onChange={(e) => setGmail(e.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            If provided, credentials will be sent to this address. Not used for login.
+            If provided, welcome credentials will be sent to this address. Not used for login.
+          </p>
+        </div>
+
+        {/* 51Talk Email (Optional) */}
+        <div className="space-y-2">
+          <Label htmlFor="fiftyoneEmail">
+            <Building className="inline h-4 w-4 mr-1" />
+            51Talk Email (Optional)
+          </Label>
+          <Input
+            id="fiftyoneEmail"
+            type="email"
+            placeholder="name@51talk.com (for reference)"
+            value={fiftyoneEmail}
+            onChange={(e) => setFiftyoneEmail(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            Legacy 51Talk email address preserved for reference purposes.
           </p>
         </div>
 

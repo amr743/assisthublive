@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Key, UserPlus, RefreshCw, ShieldOff, History, FileSpreadsheet, Shield } from 'lucide-react';
+import { Key, UserPlus, RefreshCw, ShieldOff, History, FileSpreadsheet, Shield, Upload } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
@@ -8,6 +8,7 @@ import { CreateCredentialForm } from './CreateCredentialForm';
 import { PasswordResetPanel } from './PasswordResetPanel';
 import { CredentialLogsViewer } from './CredentialLogsViewer';
 import { AccessControlPanel } from './AccessControlPanel';
+import { BulkCredentialImport } from './BulkCredentialImport';
 import { useActionAccess, ActionCodes } from '@/hooks/useActionAccess';
 
 export function CredentialsOperatingSystem() {
@@ -19,6 +20,7 @@ export function CredentialsOperatingSystem() {
     ActionCodes.CREDENTIALS_REVOKE,
     ActionCodes.CREDENTIALS_REACTIVATE,
     ActionCodes.CREDENTIALS_VIEW_LOGS,
+    ActionCodes.CREDENTIALS_BULK_CREATE,
   ]);
 
   const hasAnyPermission = canDo(ActionCodes.CREDENTIALS_CREATE) || 
@@ -73,17 +75,23 @@ export function CredentialsOperatingSystem() {
         <AlertDescription>
           All user credentials are generated with the @assisthub.live domain. 
           System emails are auto-generated from CRM names (e.g., EGLP-johndoe → johndoe@assisthub.live).
-          Personal Gmail addresses can be added for notifications only.
+          Personal Gmail addresses can be added for notifications only. Users must change their password on first login.
         </AlertDescription>
       </Alert>
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="grid w-full grid-cols-5">
           {canDo(ActionCodes.CREDENTIALS_CREATE) && (
             <TabsTrigger value="create" className="flex items-center gap-2">
               <UserPlus className="h-4 w-4" />
               Create
+            </TabsTrigger>
+          )}
+          {(canDo(ActionCodes.CREDENTIALS_CREATE) || canDo(ActionCodes.CREDENTIALS_BULK_CREATE)) && (
+            <TabsTrigger value="bulk" className="flex items-center gap-2">
+              <Upload className="h-4 w-4" />
+              Bulk Import
             </TabsTrigger>
           )}
           {canDo(ActionCodes.CREDENTIALS_RESET_PASSWORD) && (
@@ -109,6 +117,12 @@ export function CredentialsOperatingSystem() {
         {canDo(ActionCodes.CREDENTIALS_CREATE) && (
           <TabsContent value="create">
             <CreateCredentialForm />
+          </TabsContent>
+        )}
+
+        {(canDo(ActionCodes.CREDENTIALS_CREATE) || canDo(ActionCodes.CREDENTIALS_BULK_CREATE)) && (
+          <TabsContent value="bulk">
+            <BulkCredentialImport />
           </TabsContent>
         )}
 
