@@ -1,87 +1,101 @@
-import { useState, useEffect } from 'react';
-import { BookOpen, Search, Folder, FileText, Plus, Edit, Trash2, Tag, Hash } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useState, useEffect, useCallback } from 'react';
+import { BookOpen, Plus, Bot } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { format } from 'date-fns';
 import { toast } from 'sonner';
-import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 import { NotionSearchModal } from '@/components/knowledge-base/NotionSearchModal';
 import { DataverseImportModal } from '@/components/knowledge-base/DataverseImportModal';
+import { KBCategorySidebar } from '@/components/knowledge-base/KBCategorySidebar';
+import { KBViewModeSelector, type ViewMode } from '@/components/knowledge-base/KBViewModeSelector';
+import { KBSmartSearchBar, type SearchResult } from '@/components/knowledge-base/KBSmartSearchBar';
+import { QuickAnswerView } from '@/components/knowledge-base/QuickAnswerView';
+import { WorkflowView } from '@/components/knowledge-base/WorkflowView';
+import { LearningModuleView } from '@/components/knowledge-base/LearningModuleView';
+import { KBAnalyticsDashboard } from '@/components/knowledge-base/KBAnalyticsDashboard';
+import { KBCopilotPanel } from '@/components/knowledge-base/KBCopilotPanel';
+import { ArticleDetailView } from '@/components/knowledge-base/ArticleDetailView';
 
-interface Article {
-  id: string;
-  title: string;
-  content: string;
-  category: string;
-  article_number: string | null;
-  tags: string[];
-  is_published: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-const CATEGORIES = [
-  { value: 'service-calls', label: 'Service Calls', color: 'text-secondary', icon: '📞' },
-  { value: 'sales', label: 'Sales & Referrals', color: 'text-success', icon: '💰' },
-  { value: 'technical', label: 'Technical Support', color: 'text-warning', icon: '🔧' },
-  { value: 'customer-management', label: 'Customer Management', color: 'text-primary', icon: '👤' },
-  { value: 'policies', label: 'Policies & Guidelines', color: 'text-destructive', icon: '📋' },
-];
+const ANALYTICS_ROLES = ['admin', 'quality', 'business_line_manager', 'lnd_management'];
 
 export default function KnowledgeBase() {
   const { role } = useAuth();
-  const [articles, setArticles] = useState<Article[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+
+  // Navigation state
+  const [viewMode, setViewMode] = useState<ViewMode>('quick-answer');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
+  const [copilotOpen, setCopilotOpen] = useState(false);
+
+  // Data state
+  const [categories, setCategories] = useState<any[]>([]);
+  const [topics, setTopics] = useState<any[]>([]);
+  const [articleCounts, setArticleCounts] = useState<Record<string, number>>({});
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
+
+  // Create dialog state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newArticle, setNewArticle] = useState({
-    title: '',
-    content: '',
-    category: 'service-calls',
-    is_published: false,
+    title: '', content: '', topic_id: '', summary: '',
+    difficulty_level: 'beginner', visibility: 'all', is_published: false,
   });
 
   const canManageArticles = ['admin', 'trainer'].includes(role);
+  const showAnalytics = ANALYTICS_ROLES.includes(role);
 
   useEffect(() => {
-    fetchArticles();
+    fetchCategoriesAndTopics();
   }, []);
 
-  const fetchArticles = async () => {
+  const fetchCategoriesAndTopics = async () => {
     try {
-      const { data, error } = await supabase
-        .from('knowledge_articles')
-        .select('*')
-        .order('article_number', { ascending: true });
+      const [catRes, topicRes, countRes] = await Promise.all([
+        supabase.from('kb_categories').select('*').eq('is_active', true).order('display_order'),
+        supabase.from('kb_topics').select('*').eq('is_active', true).order('display_order'),
+        supabase.from('knowledge_articles').select('topic_id').eq('is_published', true),
+      ]);
 
-      if (error) throw error;
-      setArticles(data?.map((a) => ({ ...a, tags: a.tags as string[] || [] })) || []);
-    } catch (error) {
-      console.error('Error fetching articles:', error);
-    } finally {
-      setIsLoading(false);
+      setCategories(catRes.data || []);
+      setTopics(topicRes.data || []);
+
+      // Count articles per topic
+      const counts: Record<string, number> = {};
+      (countRes.data || []).forEach((a: any) => {
+        if (a.topic_id) counts[a.topic_id] = (counts[a.topic_id] || 0) + 1;
+      });
+      setArticleCounts(counts);
+    } catch (err) {
+      console.error('Error fetching KB data:', err);
     }
   };
 
-  const generateArticleNumber = () => {
-    const existingNumbers = articles
-      .filter(a => a.article_number)
-      .map(a => parseInt(a.article_number!.replace('KB-', '')))
-      .filter(n => !isNaN(n));
-    const maxNumber = existingNumbers.length > 0 ? Math.max(...existingNumbers) : 0;
-    return `KB-${String(maxNumber + 1).padStart(3, '0')}`;
+  const handleViewArticle = useCallback((articleId: string) => {
+    setSelectedArticleId(articleId);
+  }, []);
+
+  const handleViewArticleByNumber = useCallback(async (articleNumber: string) => {
+    try {
+      const { data } = await supabase
+        .from('knowledge_articles')
+        .select('id')
+        .eq('article_number', articleNumber)
+        .single();
+      if (data) setSelectedArticleId(data.id);
+    } catch {}
+  }, []);
+
+  const getCategorySlug = () => {
+    if (!selectedCategoryId) return null;
+    return categories.find(c => c.id === selectedCategoryId)?.slug || null;
   };
 
   const handleCreateArticle = async () => {
@@ -89,269 +103,263 @@ export default function KnowledgeBase() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const articleNumber = generateArticleNumber();
+      // Generate article number
+      const { data: existing } = await supabase
+        .from('knowledge_articles')
+        .select('article_number')
+        .order('article_number', { ascending: false })
+        .limit(1);
 
-      const { error } = await supabase.from('knowledge_articles').insert({
+      const lastNum = existing?.[0]?.article_number
+        ? parseInt(existing[0].article_number.replace('KB-', ''))
+        : 0;
+      const articleNumber = `KB-${String((lastNum || 0) + 1).padStart(3, '0')}`;
+
+      // Get category from topic
+      const topic = topics.find(t => t.id === newArticle.topic_id);
+      const category = categories.find(c => c.id === topic?.category_id);
+
+      const { data: insertedArticle, error } = await supabase.from('knowledge_articles').insert({
         title: newArticle.title,
         content: newArticle.content,
-        category: newArticle.category,
+        summary: newArticle.summary || null,
+        category: category?.slug || 'policies',
+        topic_id: newArticle.topic_id || null,
         article_number: articleNumber,
+        difficulty_level: newArticle.difficulty_level,
+        visibility: newArticle.visibility,
         is_published: newArticle.is_published,
         created_by: user.id,
-      });
+      }).select('id').single();
 
       if (error) throw error;
 
-      toast.success(`Article ${articleNumber} created successfully`);
+      // Fire-and-forget embedding generation
+      if (insertedArticle) {
+        supabase.functions.invoke('kb-generate-embeddings', {
+          body: { article_id: insertedArticle.id },
+        }).catch(err => console.error('Embedding generation failed:', err));
+      }
+
+      toast.success(`Article ${articleNumber} created`);
       setIsCreateOpen(false);
-      setNewArticle({ title: '', content: '', category: 'service-calls', is_published: false });
-      fetchArticles();
+      setNewArticle({ title: '', content: '', topic_id: '', summary: '', difficulty_level: 'beginner', visibility: 'all', is_published: false });
+      fetchCategoriesAndTopics();
     } catch (error) {
       console.error('Error creating article:', error);
       toast.error('Failed to create article');
     }
   };
 
-  const filteredArticles = articles.filter((article) => {
-    const query = searchQuery.toLowerCase();
-    const matchesSearch = 
-      article.title.toLowerCase().includes(query) ||
-      article.content.toLowerCase().includes(query) ||
-      (article.article_number?.toLowerCase().includes(query)) ||
-      article.tags?.some(tag => tag.toLowerCase().includes(query));
-    const matchesCategory = !selectedCategory || article.category === selectedCategory;
-    return matchesSearch && matchesCategory;
-  });
-
-  const articlesByCategory = CATEGORIES.map((cat) => ({
-    ...cat,
-    count: articles.filter((a) => a.category === cat.value && a.is_published).length,
-  }));
+  // If viewing an article detail
+  if (selectedArticleId) {
+    return (
+      <div className="flex h-[calc(100vh-8rem)]">
+        <KBCategorySidebar
+          selectedCategoryId={selectedCategoryId}
+          selectedTopicId={selectedTopicId}
+          onSelectCategory={setSelectedCategoryId}
+          onSelectTopic={(topicId, catId) => { setSelectedTopicId(topicId); if (catId) setSelectedCategoryId(catId); }}
+          categories={categories}
+          topics={topics}
+          articleCounts={articleCounts}
+        />
+        <div className="flex-1 p-6 overflow-hidden">
+          <ArticleDetailView
+            articleId={selectedArticleId}
+            onBack={() => setSelectedArticleId(null)}
+          />
+        </div>
+        <KBCopilotPanel
+          isOpen={copilotOpen}
+          onClose={() => setCopilotOpen(false)}
+          onViewArticle={handleViewArticleByNumber}
+          categorySlug={getCategorySlug()}
+        />
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Knowledge Base</h1>
-          <p className="text-muted-foreground">Documentation and training resources</p>
+    <div className="space-y-0 h-[calc(100vh-8rem)] flex flex-col">
+      {/* Header */}
+      <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+        <div className="flex items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+              <BookOpen className="h-6 w-6 text-primary" />
+              Knowledge Base
+            </h1>
+          </div>
+          <KBViewModeSelector
+            activeMode={viewMode}
+            onModeChange={setViewMode}
+            showAnalytics={showAnalytics}
+          />
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant={copilotOpen ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setCopilotOpen(!copilotOpen)}
+            className="gap-1.5"
+          >
+            <Bot className="h-4 w-4" />
+            Copilot
+          </Button>
           <NotionSearchModal />
           {canManageArticles && (
-            <DataverseImportModal 
-              onImportComplete={fetchArticles}
-              existingArticleNumbers={articles.map(a => a.article_number).filter(Boolean) as string[]}
+            <DataverseImportModal
+              onImportComplete={fetchCategoriesAndTopics}
+              existingArticleNumbers={[]}
             />
           )}
           {canManageArticles && (
             <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
               <DialogTrigger asChild>
-                <Button className="shadow-sm">
-                  <Plus className="mr-2 h-4 w-4" />
+                <Button size="sm" className="shadow-sm gap-1.5">
+                  <Plus className="h-4 w-4" />
                   New Article
                 </Button>
               </DialogTrigger>
-            <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>Create New Article</DialogTitle>
-                <DialogDescription>Add documentation or training content</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div className="space-y-2">
-                  <Label htmlFor="title">Title</Label>
-                  <Input
-                    id="title"
-                    value={newArticle.title}
-                    onChange={(e) => setNewArticle({ ...newArticle, title: e.target.value })}
-                    placeholder="Article title"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="category">Category</Label>
-                  <Select value={newArticle.category} onValueChange={(v) => setNewArticle({ ...newArticle, category: v })}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CATEGORIES.map((cat) => (
-                        <SelectItem key={cat.value} value={cat.value}>
-                          {cat.icon} {cat.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="content">Content</Label>
-                  <Textarea
-                    id="content"
-                    value={newArticle.content}
-                    onChange={(e) => setNewArticle({ ...newArticle, content: e.target.value })}
-                    placeholder="Article content (supports markdown)"
-                    rows={10}
-                  />
-                </div>
-                <div className="flex items-center justify-between">
+              <DialogContent className="max-w-2xl">
+                <DialogHeader>
+                  <DialogTitle>Create New Article</DialogTitle>
+                  <DialogDescription>Add documentation or training content</DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4 py-4 max-h-[60vh] overflow-y-auto">
+                  <div className="space-y-2">
+                    <Label>Title</Label>
+                    <Input value={newArticle.title} onChange={(e) => setNewArticle({ ...newArticle, title: e.target.value })} placeholder="Article title" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Topic</Label>
+                    <Select value={newArticle.topic_id} onValueChange={(v) => setNewArticle({ ...newArticle, topic_id: v })}>
+                      <SelectTrigger><SelectValue placeholder="Select topic..." /></SelectTrigger>
+                      <SelectContent>
+                        {categories.map(cat => (
+                          <div key={cat.id}>
+                            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">{cat.name}</div>
+                            {topics.filter(t => t.category_id === cat.id).map(topic => (
+                              <SelectItem key={topic.id} value={topic.id}>{topic.name}</SelectItem>
+                            ))}
+                          </div>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Summary (TL;DR)</Label>
+                    <Input value={newArticle.summary} onChange={(e) => setNewArticle({ ...newArticle, summary: e.target.value })} placeholder="Brief summary for quick answer mode" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Difficulty</Label>
+                      <Select value={newArticle.difficulty_level} onValueChange={(v) => setNewArticle({ ...newArticle, difficulty_level: v })}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="beginner">🌱 Beginner</SelectItem>
+                          <SelectItem value="intermediate">📚 Intermediate</SelectItem>
+                          <SelectItem value="advanced">🎓 Advanced</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Visibility</Label>
+                      <Select value={newArticle.visibility} onValueChange={(v) => setNewArticle({ ...newArticle, visibility: v })}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Users</SelectItem>
+                          <SelectItem value="management">Management Only</SelectItem>
+                          <SelectItem value="admin">Admin Only</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Content</Label>
+                    <Textarea value={newArticle.content} onChange={(e) => setNewArticle({ ...newArticle, content: e.target.value })} placeholder="Article content" rows={8} />
+                  </div>
                   <div className="flex items-center gap-2">
-                    <Switch
-                      checked={newArticle.is_published}
-                      onCheckedChange={(checked) => setNewArticle({ ...newArticle, is_published: checked })}
-                    />
+                    <Switch checked={newArticle.is_published} onCheckedChange={(checked) => setNewArticle({ ...newArticle, is_published: checked })} />
                     <Label>Publish immediately</Label>
                   </div>
+                  <Button onClick={handleCreateArticle} className="w-full" disabled={!newArticle.title || !newArticle.content}>
+                    Create Article
+                  </Button>
                 </div>
-                <Button onClick={handleCreateArticle} className="w-full" disabled={!newArticle.title || !newArticle.content}>
-                  Create Article
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+              </DialogContent>
+            </Dialog>
           )}
         </div>
       </div>
 
-      {/* Search */}
-      <Card className="shadow-sm">
-        <CardContent className="pt-6">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search by article number (KB-xxx), title, or tags..."
-              className="pl-10"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
+      {/* Main content */}
+      <div className="flex flex-1 overflow-hidden">
+        <KBCategorySidebar
+          selectedCategoryId={selectedCategoryId}
+          selectedTopicId={selectedTopicId}
+          onSelectCategory={setSelectedCategoryId}
+          onSelectTopic={(topicId, catId) => { setSelectedTopicId(topicId); if (catId) setSelectedCategoryId(catId); }}
+          categories={categories}
+          topics={topics}
+          articleCounts={articleCounts}
+        />
+
+        {/* Center content */}
+        <div className="flex-1 p-6 overflow-hidden flex flex-col">
+          {viewMode !== 'analytics' && (
+            <div className="mb-4">
+              <KBSmartSearchBar
+                onResults={setSearchResults}
+                onSearching={setIsSearching}
+                onQueryChange={setSearchQuery}
+                categorySlug={getCategorySlug()}
+              />
+            </div>
+          )}
+
+          <div className="flex-1 overflow-hidden">
+            {viewMode === 'quick-answer' && (
+              <QuickAnswerView
+                searchResults={searchResults}
+                isSearching={isSearching}
+                searchQuery={searchQuery}
+                selectedCategoryId={selectedCategoryId}
+                selectedTopicId={selectedTopicId}
+                onViewArticle={handleViewArticle}
+                topics={topics}
+              />
+            )}
+            {viewMode === 'workflow' && (
+              <WorkflowView
+                selectedCategoryId={selectedCategoryId}
+                selectedTopicId={selectedTopicId}
+                topics={topics}
+              />
+            )}
+            {viewMode === 'learning' && (
+              <LearningModuleView
+                selectedCategoryId={selectedCategoryId}
+                selectedTopicId={selectedTopicId}
+                onViewArticle={handleViewArticle}
+                topics={topics}
+              />
+            )}
+            {viewMode === 'analytics' && showAnalytics && (
+              <KBAnalyticsDashboard />
+            )}
           </div>
-        </CardContent>
-      </Card>
+        </div>
 
-      {/* Categories */}
-      <div className="grid gap-4 md:grid-cols-5">
-        {articlesByCategory.map((cat) => (
-          <Card
-            key={cat.value}
-            className={`cursor-pointer hover:border-primary transition-all duration-200 shadow-sm hover:shadow-md ${selectedCategory === cat.value ? 'border-primary ring-2 ring-primary/20' : ''}`}
-            onClick={() => setSelectedCategory(selectedCategory === cat.value ? null : cat.value)}
-          >
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm">
-                <span className="text-lg">{cat.icon}</span>
-                <span className={cat.color}>{cat.label}</span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold">{cat.count}</p>
-              <p className="text-xs text-muted-foreground">articles</p>
-            </CardContent>
-          </Card>
-        ))}
+        {/* Copilot panel */}
+        <KBCopilotPanel
+          isOpen={copilotOpen}
+          onClose={() => setCopilotOpen(false)}
+          onViewArticle={handleViewArticleByNumber}
+          categorySlug={getCategorySlug()}
+        />
       </div>
-
-      {/* Article List or Detail View */}
-      {selectedArticle ? (
-        <Card className="shadow-sm">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  {selectedArticle.article_number && (
-                    <Badge variant="outline" className="font-mono text-primary">
-                      <Hash className="h-3 w-3 mr-1" />
-                      {selectedArticle.article_number}
-                    </Badge>
-                  )}
-                  <Badge variant="outline">
-                    {CATEGORIES.find((c) => c.value === selectedArticle.category)?.label}
-                  </Badge>
-                </div>
-                <CardTitle className="text-xl">{selectedArticle.title}</CardTitle>
-                <CardDescription>
-                  Last updated {format(new Date(selectedArticle.updated_at), 'MMM d, yyyy')}
-                </CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <TextToSpeechButton 
-                  text={selectedArticle.content} 
-                  size="md"
-                />
-                <Button variant="outline" onClick={() => setSelectedArticle(null)}>
-                  Back to List
-                </Button>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="prose prose-sm dark:prose-invert max-w-none">
-              {selectedArticle.content.split('\n').map((paragraph, idx) => (
-                <p key={idx}>{paragraph}</p>
-              ))}
-            </div>
-            {selectedArticle.tags && selectedArticle.tags.length > 0 && (
-              <div className="flex items-center gap-2 mt-6 pt-4 border-t">
-                <Tag className="h-4 w-4 text-muted-foreground" />
-                {selectedArticle.tags.map((tag, idx) => (
-                  <Badge key={idx} variant="secondary" className="text-xs">
-                    {tag}
-                  </Badge>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      ) : (
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>
-              {selectedCategory
-                ? CATEGORIES.find((c) => c.value === selectedCategory)?.label
-                : 'All Articles'}
-            </CardTitle>
-            <CardDescription>{filteredArticles.length} articles found</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <p className="text-muted-foreground text-center py-8">Loading articles...</p>
-            ) : filteredArticles.length === 0 ? (
-              <p className="text-muted-foreground text-center py-8">No articles found</p>
-            ) : (
-              <ScrollArea className="h-[400px]">
-                <div className="space-y-3 pr-4">
-                  {filteredArticles.map((article) => (
-                    <div
-                      key={article.id}
-                      className="flex items-center gap-4 p-4 border rounded-xl hover:bg-muted/50 cursor-pointer transition-all duration-200 shadow-sm hover:shadow-md"
-                      onClick={() => setSelectedArticle(article)}
-                    >
-                      <FileText className="h-5 w-5 text-primary flex-shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          {article.article_number && (
-                            <Badge variant="outline" className="font-mono text-xs">
-                              {article.article_number}
-                            </Badge>
-                          )}
-                          <p className="font-medium truncate">{article.title}</p>
-                          {!article.is_published && (
-                            <Badge variant="outline" className="text-xs bg-warning/10 text-warning">Draft</Badge>
-                          )}
-                        </div>
-                        <p className="text-sm text-muted-foreground line-clamp-1">{article.content}</p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Updated {format(new Date(article.updated_at), 'MMM d, yyyy')}
-                        </p>
-                      </div>
-                      <Badge variant="outline" className="flex-shrink-0">
-                        {CATEGORIES.find((c) => c.value === article.category)?.icon}{' '}
-                        {CATEGORIES.find((c) => c.value === article.category)?.label || article.category}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
-            )}
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }
