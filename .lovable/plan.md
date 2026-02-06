@@ -1,382 +1,293 @@
 
-
-# Credentials Management Operating System
+# Enhanced Credentials Management Operating System
 
 ## Overview
 
-Build a centralized backend-integrated credentials management system that:
-- Generates user credentials exclusively for the **@assisthub.live** domain
-- Integrates with the existing action permission system
-- Syncs with the organizational hierarchy
-- Provides full audit trail of credential operations
-- Manages user access lifecycle (create, reset, deactivate)
+This plan implements a comprehensive credentials management system that:
+- Preserves existing Gmail and 51talk emails while creating @assisthub.live accounts
+- Adds bulk user import from CSV/Excel
+- Implements first-login mandatory password change
+- Sends welcome credentials to users' personal Gmail addresses
+- Integrates with the action permission system for access control
 
 ---
 
-## Current State Analysis
+## Current State
 
-### What Exists
-- **CreateCredentialsDialog**: Currently requires @gmail.com emails
-- **AdminCredentialsManager**: Manages admin-specific credentials (references @51talk.com)
-- **create-user-credentials Edge Function**: Creates users with Gmail validation
-- **Action Permission System**: 47+ actions defined with role-based access
-- **Organization Hierarchy**: 13 roles with levels 0-5
+### What Already Exists
+- `profiles` table with: `email` (system), `gmail_email`, `fiftyone_email`, `recovery_email`, `must_reset_password`
+- `create-user-credentials` edge function with @assisthub.live domain
+- `CredentialsOperatingSystem` with Create, Password Reset, Access Control, and Logs tabs
+- `update-user-password` edge function for password changes
+- `credential_logs` table for audit trail
+- Action permission system with credentials action codes
 
-### Changes Required
-1. Replace @gmail.com domain with @assisthub.live
-2. Auto-generate system emails from CRM names
-3. Create a dedicated Credentials Operating System component
-4. Add new action codes for credential management
-5. Build credential lifecycle management (create, reset, revoke)
+### Gaps to Address
+1. First-login password change enforcement on Auth page
+2. Bulk import functionality for CSV/Excel
+3. Enhanced welcome email with proper templates
+4. 51talk email preservation during credential creation
+5. Clear separation of login email vs notification email
 
 ---
 
 ## Architecture
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────┐
-│                  CREDENTIALS MANAGEMENT OPERATING SYSTEM                  │
-├──────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  Frontend Layer                                                          │
-│  ┌─────────────────────┐     ┌─────────────────────┐                    │
-│  │ CredentialsManager  │────▶│ useActionAccess()   │                    │
-│  │ Component           │     │ (permission check)  │                    │
-│  └─────────────────────┘     └─────────────────────┘                    │
-│           │                            │                                 │
-│           ▼                            ▼                                 │
-│  ┌──────────────────────────────────────────────────┐                   │
-│  │            Edge Functions Layer                   │                   │
-│  │  - create-user-credentials                        │                   │
-│  │  - reset-user-credentials                         │                   │
-│  │  - revoke-user-access                             │                   │
-│  └──────────────────────────────────────────────────┘                   │
-│           │                            │                                 │
-│           ▼                            ▼                                 │
-│  ┌─────────────────────┐     ┌─────────────────────┐                    │
-│  │  Database Layer     │     │  Audit Logging      │                    │
-│  │  - profiles         │     │  - admin_audit_log  │                    │
-│  │  - user_roles       │     │  - credential_logs  │                    │
-│  │  - credential_logs  │     │                     │                    │
-│  └─────────────────────┘     └─────────────────────┘                    │
-│                                                                          │
-└──────────────────────────────────────────────────────────────────────────┘
++------------------------------------------------------------------+
+|                  CREDENTIALS MANAGEMENT FLOW                       |
++------------------------------------------------------------------+
+|                                                                   |
+|  Admin Creates Credentials                                        |
+|  +-----------------------+                                        |
+|  | CreateCredentialForm  |                                        |
+|  | - Employee Name       |                                        |
+|  | - CRM Name           |------> Auto-generate @assisthub.live   |
+|  | - Gmail (optional)    |       email for login                  |
+|  | - 51talk Email (opt)  |                                        |
+|  | - Role               |                                         |
+|  +-----------------------+                                        |
+|           |                                                       |
+|           v                                                       |
+|  +---------------------------+                                    |
+|  | Edge Function:            |                                    |
+|  | create-user-credentials   |                                    |
+|  | - Create Supabase Auth    |                                    |
+|  | - Create Profile with all |                                    |
+|  |   email fields preserved  |                                    |
+|  | - Create User Role        |                                    |
+|  | - Set must_reset_password |                                    |
+|  | - Log to credential_logs  |                                    |
+|  | - Send welcome email      |                                    |
+|  +---------------------------+                                    |
+|           |                                                       |
+|           v                                                       |
+|  +---------------------------+                                    |
+|  | User First Login          |                                    |
+|  | - Login with CRM + temp   |                                    |
+|  |   password                |                                    |
+|  | - Detect must_reset_pass  |                                    |
+|  | - Force password change   |                                    |
+|  | - Update password via     |                                    |
+|  |   update-user-password    |                                    |
+|  | - Clear flag + redirect   |                                    |
+|  +---------------------------+                                    |
+|                                                                   |
++-------------------------------------------------------------------+
 ```
 
 ---
 
-## Email Domain Strategy
+## Implementation Plan
 
-### New Domain: @assisthub.live
+### Phase 1: Database Updates
 
-**Email Generation Logic:**
-```text
-CRM Name → System Email
----------------------------------
-EGLP-johndoe → johndoe@assisthub.live
-EGSS-allam   → allam@assisthub.live
-EG-ADM       → adm@assisthub.live
-```
-
-**Email Fields in profiles table:**
-| Field | Purpose |
-|-------|---------|
-| `email` | System login email (@assisthub.live) - used for Supabase Auth |
-| `gmail_email` | Personal Gmail for notifications (optional) |
-| `recovery_email` | Backup recovery email (optional) |
-
----
-
-## Database Changes
-
-### New Table: credential_logs
-
-Track all credential operations for audit and compliance:
+Add column for tracking original 51talk email during migration (if not already handling it properly):
 
 ```sql
-CREATE TABLE public.credential_logs (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  action_type text NOT NULL, -- 'create', 'reset', 'revoke', 'reactivate'
-  performed_by uuid NOT NULL,
-  target_email text NOT NULL,
-  target_crm_name text,
-  target_role app_role,
-  details jsonb DEFAULT '{}',
-  ip_address text,
-  created_at timestamptz DEFAULT now()
-);
-
--- RLS Policies
-ALTER TABLE public.credential_logs ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Admins can view all credential logs"
-ON public.credential_logs FOR SELECT
-TO authenticated
-USING (has_role(auth.uid(), 'admin'::app_role));
-
-CREATE POLICY "Admins can insert credential logs"
-ON public.credential_logs FOR INSERT
-TO authenticated
-WITH CHECK (has_role(auth.uid(), 'admin'::app_role));
+-- No schema changes needed - profiles table already has:
+-- email: @assisthub.live system login email
+-- gmail_email: personal Gmail for notifications
+-- fiftyone_email: legacy 51talk email
+-- must_reset_password: flag for first login
 ```
 
-### New Action Codes
+### Phase 2: Update Create Credential Form
 
-Add to system_actions table:
+Update `CreateCredentialForm.tsx` to include 51talk email field and preserve all email types:
 
-| Action Code | Name | Category | Dangerous |
-|-------------|------|----------|-----------|
-| `credentials.create` | Create User Credentials | credentials_management | No |
-| `credentials.reset_password` | Reset User Password | credentials_management | No |
-| `credentials.revoke` | Revoke User Access | credentials_management | Yes |
-| `credentials.reactivate` | Reactivate User | credentials_management | No |
-| `credentials.view_logs` | View Credential Logs | credentials_management | No |
-| `credentials.bulk_create` | Bulk Create Credentials | credentials_management | No |
+**New Fields:**
+- Employee Name (required)
+- CRM Name (required) - auto-generates @assisthub.live email
+- Personal Gmail (optional) - for welcome email and notifications
+- 51Talk Email (optional) - preserved for reference
+- Position (optional)
+- Role (required)
+- Phone Number (optional)
+
+**System Email Preview:**
+Show real-time preview of generated @assisthub.live email from CRM name
+
+### Phase 3: Update Edge Function
+
+Enhance `create-user-credentials` to:
+1. Accept and store `fiftyoneEmail` parameter
+2. Generate improved HTML welcome email template
+3. Send credentials to personal Gmail if provided
+4. Include login URL, system email, CRM name, and temporary password
+
+### Phase 4: First-Login Password Change Flow
+
+Update `Auth.tsx` to:
+1. After successful login, check `profile.must_reset_password`
+2. If true, show password change dialog instead of redirecting
+3. Enforce password requirements (8+ chars, upper, lower, number, special)
+4. Call `update-user-password` edge function
+5. Clear the flag and redirect to appropriate dashboard
+
+### Phase 5: Bulk Import Component
+
+Create `BulkCredentialImport.tsx` for CSV/Excel import:
+
+**CSV Format:**
+```csv
+employee_name,crm_name,role,gmail,fiftyone_email,position,phone_number
+John Doe,EGLP-johndoe,agent,john@gmail.com,john@51talk.com,Customer Manager,+1234567890
+```
+
+**Features:**
+- File upload (CSV/Excel)
+- Preview imported data in table
+- Validation before import
+- Progress indicator during batch creation
+- Results summary with success/failure count
+- Export failed rows for retry
+
+### Phase 6: Enhanced Credential Logs Viewer
+
+Update `CredentialLogsViewer.tsx` with:
+- Date range filtering
+- Action type filtering (create, reset, revoke, reactivate)
+- Search by target user
+- Export to CSV
+- Statistics summary cards
 
 ---
 
-## Implementation
-
-### Phase 1: Database Schema
-
-**SQL Migration:**
-```sql
--- Create credential_logs table
-CREATE TABLE IF NOT EXISTS public.credential_logs (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
-  action_type text NOT NULL CHECK (action_type IN ('create', 'reset', 'revoke', 'reactivate')),
-  performed_by uuid NOT NULL,
-  target_email text NOT NULL,
-  target_crm_name text,
-  target_role text,
-  details jsonb DEFAULT '{}',
-  ip_address text,
-  created_at timestamptz DEFAULT now()
-);
-
-ALTER TABLE public.credential_logs ENABLE ROW LEVEL SECURITY;
-
--- Register new actions
-INSERT INTO public.system_actions (action_code, action_name, category, description, requires_confirmation, is_dangerous)
-VALUES 
-  ('credentials.create', 'Create User Credentials', 'credentials_management', 'Create new user account with credentials', false, false),
-  ('credentials.reset_password', 'Reset User Password', 'credentials_management', 'Reset user password and send new credentials', false, false),
-  ('credentials.revoke', 'Revoke User Access', 'credentials_management', 'Deactivate user account and revoke access', true, true),
-  ('credentials.reactivate', 'Reactivate User', 'credentials_management', 'Reactivate previously deactivated user', true, false),
-  ('credentials.view_logs', 'View Credential Logs', 'credentials_management', 'View credential operation history', false, false),
-  ('credentials.bulk_create', 'Bulk Create Credentials', 'credentials_management', 'Create multiple user accounts at once', true, false)
-ON CONFLICT (action_code) DO NOTHING;
-
--- Assign permissions (admin only by default)
-INSERT INTO public.action_permissions (action_id, role, can_execute, scope_type)
-SELECT sa.id, 'admin', true, 'all'
-FROM public.system_actions sa
-WHERE sa.category = 'credentials_management'
-ON CONFLICT DO NOTHING;
-```
-
-### Phase 2: Update Edge Function
-
-**Modified create-user-credentials/index.ts:**
-
-Key changes:
-1. Replace Gmail validation with @assisthub.live domain
-2. Auto-generate email from CRM name if not provided
-3. Log to credential_logs table
-4. Update email templates with new domain
-
-```typescript
-// Domain validation
-const VALID_DOMAIN = '@assisthub.live';
-
-function generateSystemEmail(crmName: string): string {
-  // Extract username from CRM name (e.g., EGLP-johndoe → johndoe)
-  const parts = crmName.split('-');
-  const username = parts.length > 1 ? parts.slice(1).join('-') : crmName;
-  return `${username.toLowerCase()}${VALID_DOMAIN}`;
-}
-
-function isValidSystemEmail(email: string): boolean {
-  return email.toLowerCase().endsWith(VALID_DOMAIN);
-}
-```
-
-### Phase 3: Frontend Component
-
-**New Component: CredentialsOperatingSystem.tsx**
-
-Features:
-- Dashboard with credential statistics
-- Create single/bulk credentials
-- Password reset workflow
-- Access revocation with confirmation
-- Credential logs viewer
-- Export credentials report
-
-**Tab Structure:**
-| Tab | Description |
-|-----|-------------|
-| Create | Single user credential creation |
-| Bulk Import | CSV/Excel import for multiple users |
-| Password Reset | Search and reset user passwords |
-| Access Control | Revoke/reactivate user access |
-| Logs | View all credential operations |
-
-### Phase 4: Integration Points
-
-**Update Existing Components:**
-
-1. **CreateCredentialsDialog.tsx**
-   - Replace Gmail validation with @assisthub.live
-   - Auto-generate email from CRM name
-   - Update placeholder text and labels
-
-2. **AdminCredentialsManager.tsx**
-   - Update references from @51talk.com to @assisthub.live
-   - Integrate with new credential_logs table
-
-3. **Auth.tsx**
-   - Update example placeholder to show @assisthub.live
-   - Update help text
-
----
-
-## User Flow
-
-### Creating New User Credentials
-
-```text
-1. Admin enters Employee Name + CRM Name + Role
-2. System auto-generates: johndoe@assisthub.live
-3. System generates 16-char temp password
-4. User created in Supabase Auth
-5. Profile + Role created in database
-6. Action logged to credential_logs
-7. Credentials displayed (copy functionality)
-8. Optional: Send via personal Gmail if provided
-```
-
-### Password Reset Flow
-
-```text
-1. Admin searches for user by CRM name or email
-2. Admin clicks "Reset Password"
-3. Confirmation dialog shown (action requires confirmation)
-4. New 16-char temp password generated
-5. Password updated in Supabase Auth
-6. must_reset_password flag set to true
-7. Action logged to credential_logs
-8. New password displayed to admin
-```
-
-### Access Revocation Flow
-
-```text
-1. Admin selects user to revoke
-2. Warning dialog shown (action is dangerous)
-3. Admin confirms revocation
-4. User's is_active set to false
-5. User's session invalidated
-6. Action logged to credential_logs
-7. Audit log entry created
-```
-
----
-
-## Files to Create/Modify
+## File Changes
 
 | File | Action | Purpose |
 |------|--------|---------|
-| Database Migration | Create | Add credential_logs table, new actions |
-| `supabase/functions/create-user-credentials/index.ts` | Modify | Use @assisthub.live domain |
-| `src/components/credentials/CredentialsOperatingSystem.tsx` | Create | Main credentials management UI |
-| `src/components/credentials/CreateCredentialForm.tsx` | Create | Single user creation form |
+| `src/components/credentials/CreateCredentialForm.tsx` | Modify | Add 51talk email field, improve UX |
 | `src/components/credentials/BulkCredentialImport.tsx` | Create | CSV/Excel bulk import |
-| `src/components/credentials/CredentialLogsViewer.tsx` | Create | View operation history |
-| `src/components/credentials/PasswordResetPanel.tsx` | Create | Password reset interface |
-| `src/hooks/useActionAccess.ts` | Modify | Add new credential action codes |
-| `src/components/role-overview/CreateCredentialsDialog.tsx` | Modify | Update domain validation |
-| `src/pages/AdminDashboard.tsx` | Modify | Add Credentials OS tab |
-
----
-
-## Security Considerations
-
-1. **Domain Restriction**: Only @assisthub.live emails accepted
-2. **Action Permissions**: All credential actions require admin role
-3. **Confirmation Dialogs**: Dangerous actions require explicit confirmation
-4. **Audit Trail**: Every credential operation logged with performer ID
-5. **Password Security**: 16-char passwords with uppercase, lowercase, numbers, special chars
-6. **Session Invalidation**: Revoked users automatically logged out
+| `src/components/credentials/CredentialsOperatingSystem.tsx` | Modify | Add Bulk Import tab |
+| `src/components/credentials/CredentialLogsViewer.tsx` | Modify | Add filtering, export, stats |
+| `src/pages/Auth.tsx` | Modify | Add first-login password change dialog |
+| `supabase/functions/create-user-credentials/index.ts` | Modify | Handle 51talk email, improve welcome email |
 
 ---
 
 ## Technical Details
 
-### Email Generation Algorithm
-```typescript
-function generateSystemEmail(crmName: string): string {
-  // Remove prefix (EGLP-, EGSS-, EG-, etc.)
-  const prefixPattern = /^[A-Z]{2,4}-/i;
-  const username = crmName.replace(prefixPattern, '').toLowerCase();
-  
-  // Sanitize: remove special chars, replace spaces with dots
-  const sanitized = username
-    .replace(/[^a-z0-9.-]/g, '')
-    .replace(/\.+/g, '.');
-  
-  return `${sanitized}@assisthub.live`;
-}
+### Email Field Mapping
+
+| Field | Purpose | Used For |
+|-------|---------|----------|
+| `email` | System login email (@assisthub.live) | Supabase Auth, login |
+| `gmail_email` | Personal Gmail | Welcome email, notifications |
+| `fiftyone_email` | Legacy 51talk email | Reference, migration tracking |
+| `recovery_email` | Backup recovery | Account recovery |
+
+### Password Change Dialog on First Login
+
+```text
+User logs in with temp password
+        |
+        v
+Auth.tsx fetches profile
+        |
+        v
+Check must_reset_password === true?
+        |
+    +---+---+
+    |       |
+   Yes      No
+    |       |
+    v       v
+Show Password   Redirect to
+Change Dialog   Dashboard
+    |
+    v
+User enters new password
+(validated: 8+ chars, mixed case, number, special)
+    |
+    v
+Call update-user-password edge function
+    |
+    v
+Clear must_reset_password flag
+    |
+    v
+Redirect to role-based dashboard
 ```
 
-### Password Generation
-```typescript
-function generateSecurePassword(length = 16): string {
-  const lowercase = 'abcdefghijklmnopqrstuvwxyz';
-  const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const numbers = '0123456789';
-  const special = '!@#$%^&*';
-  
-  // Ensure minimum requirements
-  const password = [
-    lowercase[random(lowercase.length)],
-    uppercase[random(uppercase.length)],
-    numbers[random(numbers.length)],
-    special[random(special.length)],
-    ...Array(length - 4).fill(0).map(() => 
-      allChars[random(allChars.length)])
-  ];
-  
-  return shuffle(password).join('');
-}
+### Welcome Email Template
+
+```html
+Subject: Welcome to AssistHub - Your Login Credentials
+
+Hi [Employee Name],
+
+Your AssistHub account has been created. Here are your login credentials:
+
+Login URL: https://assisthublive.lovable.app/auth
+System Email: [generated]@assisthub.live
+CRM Name (Username): [CRM_NAME]
+Temporary Password: [TEMP_PASSWORD]
+
+IMPORTANT: You will be required to change your password on first login.
+
+Password Requirements:
+- At least 8 characters
+- At least one uppercase letter
+- At least one lowercase letter
+- At least one number
+- At least one special character (!@#$%^&*)
+
+Need help? Contact your Team Leader or Admin.
+
+51Talk AssistHub Team
 ```
+
+### Bulk Import Processing
+
+1. Parse CSV/Excel file using PapaParse
+2. Validate each row:
+   - Required: employee_name, crm_name, role
+   - Validate role is in allowed list
+   - Check CRM name format
+   - Validate Gmail format if provided
+3. Show preview table with validation status
+4. Process imports sequentially (avoid rate limits)
+5. Log results to credential_logs
+6. Show summary: X created, Y failed, Z skipped
+
+---
+
+## Security Considerations
+
+1. **Admin-Only Access**: All credential operations require admin role via action permissions
+2. **Password Security**: 16-character random passwords with complexity requirements
+3. **Email Domain Lock**: Only @assisthub.live emails for system login
+4. **Audit Trail**: Every operation logged to credential_logs with performer ID
+5. **First-Login Enforcement**: must_reset_password flag enforced on frontend
+6. **Rate Limiting**: Bulk imports process sequentially with delays
 
 ---
 
 ## Testing Checklist
 
 After implementation:
-- [ ] Create user with auto-generated @assisthub.live email
-- [ ] Verify user can login with CRM name + password
-- [ ] Test password reset generates new credentials
-- [ ] Verify credential_logs captures all operations
-- [ ] Test access revocation logs out user immediately
-- [ ] Confirm bulk import creates users correctly
-- [ ] Verify action permission checks work properly
-- [ ] Test dangerous action confirmation dialogs
+- [ ] Create single user with all email fields
+- [ ] Verify welcome email sent to personal Gmail
+- [ ] Test first-login password change flow
+- [ ] Verify user redirected to dashboard after password change
+- [ ] Test bulk import with valid CSV
+- [ ] Test bulk import with validation errors
+- [ ] Verify credential logs show all operations
+- [ ] Test access revocation and reactivation
+- [ ] Verify existing Gmail/51talk emails preserved on profile
+- [ ] Test login with CRM name and new password
 
 ---
 
 ## Summary
 
-This plan creates a comprehensive **Credentials Management Operating System** that:
+This implementation enhances the Credentials Management Operating System to:
 
-1. **Enforces @assisthub.live Domain**: All system emails use the company domain
-2. **Auto-generates Emails**: CRM names automatically convert to system emails
-3. **Integrates with Backend**: Uses the action permission system for access control
-4. **Full Audit Trail**: Every operation logged to credential_logs table
-5. **Organization-aware**: Respects the 13-level role hierarchy
-6. **Secure by Default**: Strong passwords, confirmation dialogs, session management
-
+1. **Preserve Email History**: Gmail and 51talk emails stored on profile alongside system @assisthub.live email
+2. **Streamlined Onboarding**: Admin creates credentials, system emails welcome message to user's Gmail
+3. **Secure First Login**: Mandatory password change on first login
+4. **Bulk Operations**: CSV/Excel import for mass user creation
+5. **Complete Audit Trail**: All operations logged with performer and timestamp
+6. **Role-Based Access**: Integrated with action permission system
