@@ -1,30 +1,33 @@
 
-# Backend Action Permission Operating System
+
+# Credentials Management Operating System
 
 ## Overview
 
-Build a centralized backend system that controls which actions each role can perform. This "operating system" layer will:
-- Define all system actions in a database registry
-- Map actions to roles with granular permissions
-- Validate permissions before any action executes
-- Sync permissions to the frontend to show/hide buttons dynamically
+Build a centralized backend-integrated credentials management system that:
+- Generates user credentials exclusively for the **@assisthub.live** domain
+- Integrates with the existing action permission system
+- Syncs with the organizational hierarchy
+- Provides full audit trail of credential operations
+- Manages user access lifecycle (create, reset, deactivate)
 
 ---
 
 ## Current State Analysis
 
 ### What Exists
-- **Tab permissions**: Hardcoded in `AppSidebar.tsx` (frontend only)
-- **RLS policies**: Control data access at database level
-- **Audit logging**: Actions are logged after execution (`admin_audit_log`)
-- **Role checks**: Edge functions use `authorizeRole()` from `_shared/auth.ts`
+- **CreateCredentialsDialog**: Currently requires @gmail.com emails
+- **AdminCredentialsManager**: Manages admin-specific credentials (references @51talk.com)
+- **create-user-credentials Edge Function**: Creates users with Gmail validation
+- **Action Permission System**: 47+ actions defined with role-based access
+- **Organization Hierarchy**: 13 roles with levels 0-5
 
-### Gap Identified
-No centralized action permission system that:
-1. Pre-validates actions before execution
-2. Provides a single source of truth for permissions
-3. Allows dynamic permission changes without code deployment
-4. Syncs permissions to frontend UI
+### Changes Required
+1. Replace @gmail.com domain with @assisthub.live
+2. Auto-generate system emails from CRM names
+3. Create a dedicated Credentials Operating System component
+4. Add new action codes for credential management
+5. Build credential lifecycle management (create, reset, revoke)
 
 ---
 
@@ -32,339 +35,252 @@ No centralized action permission system that:
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────┐
-│                    ACTION PERMISSION OPERATING SYSTEM                     │
+│                  CREDENTIALS MANAGEMENT OPERATING SYSTEM                  │
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
+│  Frontend Layer                                                          │
 │  ┌─────────────────────┐     ┌─────────────────────┐                    │
-│  │   system_actions    │────▶│ action_permissions  │                    │
-│  │   (action registry) │     │ (role-action map)   │                    │
+│  │ CredentialsManager  │────▶│ useActionAccess()   │                    │
+│  │ Component           │     │ (permission check)  │                    │
 │  └─────────────────────┘     └─────────────────────┘                    │
 │           │                            │                                 │
 │           ▼                            ▼                                 │
 │  ┌──────────────────────────────────────────────────┐                   │
-│  │           can_perform_action() RPC               │                   │
-│  │   (validates user + role + action permissions)   │                   │
+│  │            Edge Functions Layer                   │                   │
+│  │  - create-user-credentials                        │                   │
+│  │  - reset-user-credentials                         │                   │
+│  │  - revoke-user-access                             │                   │
 │  └──────────────────────────────────────────────────┘                   │
 │           │                            │                                 │
 │           ▼                            ▼                                 │
 │  ┌─────────────────────┐     ┌─────────────────────┐                    │
-│  │  Edge Functions     │     │    Frontend Hook    │                    │
-│  │  (call RPC before   │     │   useActionAccess() │                    │
-│  │   executing action) │     │ (show/hide buttons) │                    │
+│  │  Database Layer     │     │  Audit Logging      │                    │
+│  │  - profiles         │     │  - admin_audit_log  │                    │
+│  │  - user_roles       │     │  - credential_logs  │                    │
+│  │  - credential_logs  │     │                     │                    │
 │  └─────────────────────┘     └─────────────────────┘                    │
-│                                        │                                 │
-│                                        ▼                                 │
-│                              ┌─────────────────────┐                    │
-│                              │   Button/Action UI  │                    │
-│                              │  (enabled/disabled) │                    │
-│                              └─────────────────────┘                    │
 │                                                                          │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Database Schema
+## Email Domain Strategy
 
-### Table 1: system_actions (Action Registry)
+### New Domain: @assisthub.live
 
-| Column | Type | Description |
-|--------|------|-------------|
-| id | uuid | Primary key |
-| action_code | text | Unique identifier (e.g., 'user.create', 'team.add_member') |
-| action_name | text | Human-readable name |
-| category | text | Grouping (user_management, team_management, metrics, etc.) |
-| description | text | What this action does |
-| requires_confirmation | boolean | Show confirmation dialog |
-| is_dangerous | boolean | Destructive action warning |
-| is_active | boolean | Can be disabled without removal |
+**Email Generation Logic:**
+```text
+CRM Name → System Email
+---------------------------------
+EGLP-johndoe → johndoe@assisthub.live
+EGSS-allam   → allam@assisthub.live
+EG-ADM       → adm@assisthub.live
+```
 
-### Table 2: action_permissions (Role-Action Map)
-
-| Column | Type | Description |
-|--------|------|-------------|
-| id | uuid | Primary key |
-| action_id | uuid | FK to system_actions |
-| role | app_role | Which role has this permission |
-| can_execute | boolean | Permission granted |
-| scope_type | text | 'all', 'team', 'small_team', 'self' |
-| conditions | jsonb | Additional conditions (e.g., time restrictions) |
+**Email Fields in profiles table:**
+| Field | Purpose |
+|-------|---------|
+| `email` | System login email (@assisthub.live) - used for Supabase Auth |
+| `gmail_email` | Personal Gmail for notifications (optional) |
+| `recovery_email` | Backup recovery email (optional) |
 
 ---
 
-## System Actions to Register
+## Database Changes
 
-### User Management Actions
-| Action Code | Allowed Roles |
-|-------------|---------------|
-| `user.create` | admin |
-| `user.update_profile` | admin, business_line_manager, operation_manager, team_leader (scoped) |
-| `user.update_role` | admin |
-| `user.deactivate` | admin |
-| `user.delete` | admin |
-| `user.reset_password` | admin |
+### New Table: credential_logs
 
-### Team Management Actions
-| Action Code | Allowed Roles |
-|-------------|---------------|
-| `team.create` | admin, business_line_manager |
-| `team.add_member` | admin, business_line_manager, team_leader (own team) |
-| `team.remove_member` | admin, business_line_manager, team_leader (own team) |
-| `team.set_leader` | admin, business_line_manager |
-| `team.delete` | admin |
+Track all credential operations for audit and compliance:
 
-### Call & Audit Actions
-| Action Code | Allowed Roles |
-|-------------|---------------|
-| `call.start` | All except realtime_analyst, reporting_team |
-| `call.audit` | admin, business_line_manager, operation_manager, team_leader, quality, coach, trainer |
-| `call.transcribe` | All active call users |
-| `audit.submit` | Auditors (team_leader+) |
-| `audit.approve` | Quality supervisors |
+```sql
+CREATE TABLE public.credential_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  action_type text NOT NULL, -- 'create', 'reset', 'revoke', 'reactivate'
+  performed_by uuid NOT NULL,
+  target_email text NOT NULL,
+  target_crm_name text,
+  target_role app_role,
+  details jsonb DEFAULT '{}',
+  ip_address text,
+  created_at timestamptz DEFAULT now()
+);
 
-### Metrics Actions
-| Action Code | Allowed Roles |
-|-------------|---------------|
-| `metrics.import` | admin, realtime_analyst, reporting_team |
-| `metrics.export` | admin, business_line_manager, operation_manager, reporting_team |
-| `metrics.view_all` | admin, business_line_manager, operation_manager |
-| `metrics.view_team` | team_leader |
-| `metrics.view_own` | All |
+-- RLS Policies
+ALTER TABLE public.credential_logs ENABLE ROW LEVEL SECURITY;
 
-### Coaching Actions
-| Action Code | Allowed Roles |
-|-------------|---------------|
-| `coaching.create_ticket` | admin, team_leader, quality, coach, trainer |
-| `coaching.complete_ticket` | Assigned coach/trainer |
-| `coaching.view_all` | admin, quality, lnd_management |
+CREATE POLICY "Admins can view all credential logs"
+ON public.credential_logs FOR SELECT
+TO authenticated
+USING (has_role(auth.uid(), 'admin'::app_role));
 
-### System Actions
-| Action Code | Allowed Roles |
-|-------------|---------------|
-| `system.view_logs` | admin |
-| `system.manage_settings` | admin |
-| `system.backup_data` | admin |
-| `system.sync_data` | admin, realtime_analyst |
+CREATE POLICY "Admins can insert credential logs"
+ON public.credential_logs FOR INSERT
+TO authenticated
+WITH CHECK (has_role(auth.uid(), 'admin'::app_role));
+```
+
+### New Action Codes
+
+Add to system_actions table:
+
+| Action Code | Name | Category | Dangerous |
+|-------------|------|----------|-----------|
+| `credentials.create` | Create User Credentials | credentials_management | No |
+| `credentials.reset_password` | Reset User Password | credentials_management | No |
+| `credentials.revoke` | Revoke User Access | credentials_management | Yes |
+| `credentials.reactivate` | Reactivate User | credentials_management | No |
+| `credentials.view_logs` | View Credential Logs | credentials_management | No |
+| `credentials.bulk_create` | Bulk Create Credentials | credentials_management | No |
 
 ---
 
 ## Implementation
 
-### Phase 1: Database Tables & Functions
+### Phase 1: Database Schema
 
 **SQL Migration:**
 ```sql
--- Create action registry table
-CREATE TABLE public.system_actions (
+-- Create credential_logs table
+CREATE TABLE IF NOT EXISTS public.credential_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  action_code text UNIQUE NOT NULL,
-  action_name text NOT NULL,
-  category text NOT NULL,
-  description text,
-  requires_confirmation boolean DEFAULT false,
-  is_dangerous boolean DEFAULT false,
-  is_active boolean DEFAULT true,
+  user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  action_type text NOT NULL CHECK (action_type IN ('create', 'reset', 'revoke', 'reactivate')),
+  performed_by uuid NOT NULL,
+  target_email text NOT NULL,
+  target_crm_name text,
+  target_role text,
+  details jsonb DEFAULT '{}',
+  ip_address text,
   created_at timestamptz DEFAULT now()
 );
 
--- Create action permissions table
-CREATE TABLE public.action_permissions (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  action_id uuid REFERENCES system_actions(id) ON DELETE CASCADE,
-  role app_role NOT NULL,
-  can_execute boolean DEFAULT true,
-  scope_type text DEFAULT 'all',
-  conditions jsonb DEFAULT '{}',
-  created_at timestamptz DEFAULT now(),
-  UNIQUE(action_id, role)
-);
+ALTER TABLE public.credential_logs ENABLE ROW LEVEL SECURITY;
 
--- Function to check if user can perform action
-CREATE OR REPLACE FUNCTION public.can_perform_action(
-  _user_id uuid,
-  _action_code text,
-  _target_id uuid DEFAULT NULL
-)
-RETURNS TABLE(
-  allowed boolean,
-  scope_type text,
-  reason text
-)
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  _user_role app_role;
-  _permission RECORD;
-  _action_active boolean;
-BEGIN
-  -- Get user's role
-  SELECT role INTO _user_role 
-  FROM user_roles 
-  WHERE user_id = _user_id;
-  
-  IF _user_role IS NULL THEN
-    RETURN QUERY SELECT false, NULL::text, 'User has no role assigned';
-    RETURN;
-  END IF;
-  
-  -- Check if action exists and is active
-  SELECT sa.is_active INTO _action_active
-  FROM system_actions sa
-  WHERE sa.action_code = _action_code;
-  
-  IF _action_active IS NULL THEN
-    RETURN QUERY SELECT false, NULL::text, 'Action not found';
-    RETURN;
-  END IF;
-  
-  IF NOT _action_active THEN
-    RETURN QUERY SELECT false, NULL::text, 'Action is disabled';
-    RETURN;
-  END IF;
-  
-  -- Get permission for this role and action
-  SELECT ap.* INTO _permission
-  FROM action_permissions ap
-  JOIN system_actions sa ON ap.action_id = sa.id
-  WHERE sa.action_code = _action_code
-    AND ap.role = _user_role
-    AND ap.can_execute = true;
-  
-  IF _permission IS NULL THEN
-    RETURN QUERY SELECT false, NULL::text, 
-      format('Role %s does not have permission for action %s', _user_role, _action_code);
-    RETURN;
-  END IF;
-  
-  -- Return success with scope
-  RETURN QUERY SELECT true, _permission.scope_type, 'Permission granted';
-END;
-$$;
+-- Register new actions
+INSERT INTO public.system_actions (action_code, action_name, category, description, requires_confirmation, is_dangerous)
+VALUES 
+  ('credentials.create', 'Create User Credentials', 'credentials_management', 'Create new user account with credentials', false, false),
+  ('credentials.reset_password', 'Reset User Password', 'credentials_management', 'Reset user password and send new credentials', false, false),
+  ('credentials.revoke', 'Revoke User Access', 'credentials_management', 'Deactivate user account and revoke access', true, true),
+  ('credentials.reactivate', 'Reactivate User', 'credentials_management', 'Reactivate previously deactivated user', true, false),
+  ('credentials.view_logs', 'View Credential Logs', 'credentials_management', 'View credential operation history', false, false),
+  ('credentials.bulk_create', 'Bulk Create Credentials', 'credentials_management', 'Create multiple user accounts at once', true, false)
+ON CONFLICT (action_code) DO NOTHING;
+
+-- Assign permissions (admin only by default)
+INSERT INTO public.action_permissions (action_id, role, can_execute, scope_type)
+SELECT sa.id, 'admin', true, 'all'
+FROM public.system_actions sa
+WHERE sa.category = 'credentials_management'
+ON CONFLICT DO NOTHING;
 ```
 
-### Phase 2: Edge Function Integration
+### Phase 2: Update Edge Function
 
-**Updated _shared/auth.ts:**
+**Modified create-user-credentials/index.ts:**
+
+Key changes:
+1. Replace Gmail validation with @assisthub.live domain
+2. Auto-generate email from CRM name if not provided
+3. Log to credential_logs table
+4. Update email templates with new domain
+
 ```typescript
-export async function authorizeAction(
-  supabaseClient: any,
-  userId: string,
-  actionCode: string,
-  targetId?: string
-): Promise<{ allowed: boolean; scope: string | null; reason: string }> {
-  const { data, error } = await supabaseClient
-    .rpc('can_perform_action', {
-      _user_id: userId,
-      _action_code: actionCode,
-      _target_id: targetId || null
-    })
-    .single();
+// Domain validation
+const VALID_DOMAIN = '@assisthub.live';
 
-  if (error || !data) {
-    return { allowed: false, scope: null, reason: error?.message || 'Permission check failed' };
-  }
+function generateSystemEmail(crmName: string): string {
+  // Extract username from CRM name (e.g., EGLP-johndoe → johndoe)
+  const parts = crmName.split('-');
+  const username = parts.length > 1 ? parts.slice(1).join('-') : crmName;
+  return `${username.toLowerCase()}${VALID_DOMAIN}`;
+}
 
-  return { 
-    allowed: data.allowed, 
-    scope: data.scope_type, 
-    reason: data.reason 
-  };
+function isValidSystemEmail(email: string): boolean {
+  return email.toLowerCase().endsWith(VALID_DOMAIN);
 }
 ```
 
-### Phase 3: Frontend Hook
+### Phase 3: Frontend Component
 
-**New Hook: useActionAccess.ts**
-```typescript
-import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from '@/contexts/AuthContext';
+**New Component: CredentialsOperatingSystem.tsx**
 
-interface ActionAccess {
-  allowed: boolean;
-  scope: string | null;
-  loading: boolean;
-}
+Features:
+- Dashboard with credential statistics
+- Create single/bulk credentials
+- Password reset workflow
+- Access revocation with confirmation
+- Credential logs viewer
+- Export credentials report
 
-export function useActionAccess(actionCodes: string[]) {
-  const { user } = useAuth();
-  const [permissions, setPermissions] = useState<Record<string, ActionAccess>>({});
+**Tab Structure:**
+| Tab | Description |
+|-----|-------------|
+| Create | Single user credential creation |
+| Bulk Import | CSV/Excel import for multiple users |
+| Password Reset | Search and reset user passwords |
+| Access Control | Revoke/reactivate user access |
+| Logs | View all credential operations |
 
-  useEffect(() => {
-    if (!user) return;
+### Phase 4: Integration Points
 
-    const checkPermissions = async () => {
-      const results: Record<string, ActionAccess> = {};
-      
-      for (const code of actionCodes) {
-        results[code] = { allowed: false, scope: null, loading: true };
-      }
-      setPermissions(results);
+**Update Existing Components:**
 
-      const checks = await Promise.all(
-        actionCodes.map(async (code) => {
-          const { data } = await supabase.rpc('can_perform_action', {
-            _user_id: user.id,
-            _action_code: code
-          }).single();
-          return { code, data };
-        })
-      );
+1. **CreateCredentialsDialog.tsx**
+   - Replace Gmail validation with @assisthub.live
+   - Auto-generate email from CRM name
+   - Update placeholder text and labels
 
-      const finalResults: Record<string, ActionAccess> = {};
-      checks.forEach(({ code, data }) => {
-        finalResults[code] = {
-          allowed: data?.allowed ?? false,
-          scope: data?.scope_type ?? null,
-          loading: false
-        };
-      });
-      setPermissions(finalResults);
-    };
+2. **AdminCredentialsManager.tsx**
+   - Update references from @51talk.com to @assisthub.live
+   - Integrate with new credential_logs table
 
-    checkPermissions();
-  }, [user, actionCodes.join(',')]);
+3. **Auth.tsx**
+   - Update example placeholder to show @assisthub.live
+   - Update help text
 
-  const canDo = useCallback((actionCode: string) => {
-    return permissions[actionCode]?.allowed ?? false;
-  }, [permissions]);
+---
 
-  return { permissions, canDo };
-}
+## User Flow
+
+### Creating New User Credentials
+
+```text
+1. Admin enters Employee Name + CRM Name + Role
+2. System auto-generates: johndoe@assisthub.live
+3. System generates 16-char temp password
+4. User created in Supabase Auth
+5. Profile + Role created in database
+6. Action logged to credential_logs
+7. Credentials displayed (copy functionality)
+8. Optional: Send via personal Gmail if provided
 ```
 
-### Phase 4: Component Integration
+### Password Reset Flow
 
-**Example: UserProfileEditor with Action Checks**
-```typescript
-export function UserProfileEditor() {
-  const { canDo } = useActionAccess([
-    'user.update_profile',
-    'user.update_role',
-    'user.deactivate'
-  ]);
+```text
+1. Admin searches for user by CRM name or email
+2. Admin clicks "Reset Password"
+3. Confirmation dialog shown (action requires confirmation)
+4. New 16-char temp password generated
+5. Password updated in Supabase Auth
+6. must_reset_password flag set to true
+7. Action logged to credential_logs
+8. New password displayed to admin
+```
 
-  // Button only shows if user can perform action
-  return (
-    <>
-      {canDo('user.update_profile') && (
-        <Button onClick={handleSaveUser}>
-          <Save className="mr-2 h-4 w-4" />
-          Save Changes
-        </Button>
-      )}
-      
-      {canDo('user.deactivate') && (
-        <Button variant="destructive" onClick={handleDeactivate}>
-          <Trash2 className="mr-2 h-4 w-4" />
-          Deactivate
-        </Button>
-      )}
-    </>
-  );
-}
+### Access Revocation Flow
+
+```text
+1. Admin selects user to revoke
+2. Warning dialog shown (action is dangerous)
+3. Admin confirms revocation
+4. User's is_active set to false
+5. User's session invalidated
+6. Action logged to credential_logs
+7. Audit log entry created
 ```
 
 ---
@@ -373,38 +289,94 @@ export function UserProfileEditor() {
 
 | File | Action | Purpose |
 |------|--------|---------|
-| Database Migration | Create | Add system_actions, action_permissions tables + RPC |
-| `supabase/functions/_shared/auth.ts` | Modify | Add `authorizeAction()` function |
-| `src/hooks/useActionAccess.ts` | Create | Frontend permission hook |
-| `src/components/admin/UserProfileEditor.tsx` | Modify | Use action permissions |
-| `src/components/role-overview/TeamProfileManager.tsx` | Modify | Use action permissions |
-| Seed data | Create | Populate initial actions and permissions |
+| Database Migration | Create | Add credential_logs table, new actions |
+| `supabase/functions/create-user-credentials/index.ts` | Modify | Use @assisthub.live domain |
+| `src/components/credentials/CredentialsOperatingSystem.tsx` | Create | Main credentials management UI |
+| `src/components/credentials/CreateCredentialForm.tsx` | Create | Single user creation form |
+| `src/components/credentials/BulkCredentialImport.tsx` | Create | CSV/Excel bulk import |
+| `src/components/credentials/CredentialLogsViewer.tsx` | Create | View operation history |
+| `src/components/credentials/PasswordResetPanel.tsx` | Create | Password reset interface |
+| `src/hooks/useActionAccess.ts` | Modify | Add new credential action codes |
+| `src/components/role-overview/CreateCredentialsDialog.tsx` | Modify | Update domain validation |
+| `src/pages/AdminDashboard.tsx` | Modify | Add Credentials OS tab |
 
 ---
 
-## Seed Data (Initial Actions)
+## Security Considerations
 
-The migration will include seed data for all 30+ system actions with their role mappings based on the access control matrix in your project memory.
+1. **Domain Restriction**: Only @assisthub.live emails accepted
+2. **Action Permissions**: All credential actions require admin role
+3. **Confirmation Dialogs**: Dangerous actions require explicit confirmation
+4. **Audit Trail**: Every credential operation logged with performer ID
+5. **Password Security**: 16-char passwords with uppercase, lowercase, numbers, special chars
+6. **Session Invalidation**: Revoked users automatically logged out
 
 ---
 
-## Benefits
+## Technical Details
 
-1. **Single Source of Truth**: All permissions defined in database, not scattered in code
-2. **Dynamic Updates**: Change permissions without code deployment
-3. **Audit Trail**: Every action check is logged
-4. **Frontend Sync**: Buttons automatically show/hide based on permissions
-5. **Scope Control**: Differentiate between 'all', 'team', 'small_team', 'self' access
-6. **Maintenance**: Easy to add new actions or modify existing permissions
+### Email Generation Algorithm
+```typescript
+function generateSystemEmail(crmName: string): string {
+  // Remove prefix (EGLP-, EGSS-, EG-, etc.)
+  const prefixPattern = /^[A-Z]{2,4}-/i;
+  const username = crmName.replace(prefixPattern, '').toLowerCase();
+  
+  // Sanitize: remove special chars, replace spaces with dots
+  const sanitized = username
+    .replace(/[^a-z0-9.-]/g, '')
+    .replace(/\.+/g, '.');
+  
+  return `${sanitized}@assisthub.live`;
+}
+```
+
+### Password Generation
+```typescript
+function generateSecurePassword(length = 16): string {
+  const lowercase = 'abcdefghijklmnopqrstuvwxyz';
+  const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const numbers = '0123456789';
+  const special = '!@#$%^&*';
+  
+  // Ensure minimum requirements
+  const password = [
+    lowercase[random(lowercase.length)],
+    uppercase[random(uppercase.length)],
+    numbers[random(numbers.length)],
+    special[random(special.length)],
+    ...Array(length - 4).fill(0).map(() => 
+      allChars[random(allChars.length)])
+  ];
+  
+  return shuffle(password).join('');
+}
+```
 
 ---
 
 ## Testing Checklist
 
 After implementation:
-- [ ] Admin can see all action buttons
-- [ ] Agent only sees self-service buttons
-- [ ] Team Leader sees team-scoped actions
-- [ ] Deactivated actions are hidden from all users
-- [ ] Edge functions reject unauthorized action attempts
-- [ ] Audit log captures all permission checks
+- [ ] Create user with auto-generated @assisthub.live email
+- [ ] Verify user can login with CRM name + password
+- [ ] Test password reset generates new credentials
+- [ ] Verify credential_logs captures all operations
+- [ ] Test access revocation logs out user immediately
+- [ ] Confirm bulk import creates users correctly
+- [ ] Verify action permission checks work properly
+- [ ] Test dangerous action confirmation dialogs
+
+---
+
+## Summary
+
+This plan creates a comprehensive **Credentials Management Operating System** that:
+
+1. **Enforces @assisthub.live Domain**: All system emails use the company domain
+2. **Auto-generates Emails**: CRM names automatically convert to system emails
+3. **Integrates with Backend**: Uses the action permission system for access control
+4. **Full Audit Trail**: Every operation logged to credential_logs table
+5. **Organization-aware**: Respects the 13-level role hierarchy
+6. **Secure by Default**: Strong passwords, confirmation dialogs, session management
+
