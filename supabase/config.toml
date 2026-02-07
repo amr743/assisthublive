@@ -95,3 +95,6 @@ verify_jwt = false
 
 [functions.kb-copilot-answer]
 verify_jwt = false
+
+[functions.seed-kb-articles]
+verify_jwt = false
