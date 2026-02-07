@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
 import { validators, sanitizeForAI, validationErrorResponse, VALID_CALL_TYPES } from "../_shared/validation.ts";
 
@@ -26,7 +27,7 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
           model: "google/gemini-3-flash-preview",
           messages,
           temperature: options.temperature ?? 0.3,
-          max_tokens: options.max_tokens ?? 500,
+          max_tokens: options.max_tokens ?? 800,
         }),
       });
 
@@ -62,7 +63,7 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
       model: "gpt-4o-mini",
       messages,
       temperature: options.temperature ?? 0.3,
-      max_tokens: options.max_tokens ?? 500,
+      max_tokens: options.max_tokens ?? 800,
     }),
   });
 
@@ -74,13 +75,54 @@ async function callAIWithFallback(messages: any[], options: { temperature?: numb
   return { data: await response.json(), usedFallback: true };
 }
 
+async function fetchQualityGuidelines(): Promise<string> {
+  try {
+    const supabaseAdmin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+    );
+
+    const { data: attributes, error } = await supabaseAdmin
+      .from("quality_attributes")
+      .select("name, category, weight, description")
+      .eq("is_active", true)
+      .order("category")
+      .order("display_order");
+
+    if (error || !attributes || attributes.length === 0) {
+      console.log("No quality attributes found, using default guidelines");
+      return "";
+    }
+
+    const grouped: Record<string, { name: string; weight: number; description: string | null }[]> = {};
+    for (const attr of attributes) {
+      const cat = attr.category || "General";
+      if (!grouped[cat]) grouped[cat] = [];
+      grouped[cat].push({ name: attr.name, weight: attr.weight, description: attr.description });
+    }
+
+    let guidelinesText = "\n## QUALITY SCORECARD REFERENCE (from database):\n";
+    for (const [category, items] of Object.entries(grouped)) {
+      guidelinesText += `\n### ${category} (${items.reduce((s, i) => s + (i.weight || 0), 0)}% weight):\n`;
+      for (const item of items) {
+        guidelinesText += `- ${item.name}${item.description ? ': ' + item.description : ''}\n`;
+      }
+    }
+
+    console.log(`Fetched ${attributes.length} quality attributes across ${Object.keys(grouped).length} categories`);
+    return guidelinesText;
+  } catch (err) {
+    console.error("Failed to fetch quality guidelines:", err);
+    return "";
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   try {
-    // AUTHENTICATION CHECK
     const auth = await authenticateRequest(req);
     if (auth.error) {
       return authErrorResponse(auth.error);
@@ -88,7 +130,6 @@ serve(async (req) => {
 
     const { transcription, callType } = await req.json();
 
-    // INPUT VALIDATION
     if (!transcription || typeof transcription !== 'string') {
       return validationErrorResponse(['Transcription is required and must be a string']);
     }
@@ -101,11 +142,13 @@ serve(async (req) => {
       return validationErrorResponse(['Invalid call type']);
     }
 
-    // Sanitize transcription
     const sanitizedTranscription = sanitizeForAI(transcription);
 
     console.log("Generating remark for user:", auth.user?.id, "call type:", callType);
     console.log("Transcription length:", sanitizedTranscription.length);
+
+    // Fetch quality guidelines from database
+    const qualityGuidelines = await fetchQualityGuidelines();
 
     const systemPrompt = `You are an expert multilingual call center quality analyst for 51Talk Adult LOB. Your task is to generate professional CRM remarks from call transcriptions in Egyptian Arabic (عامية مصرية), Saudi Arabic (لهجة سعودية), and English.
 
@@ -123,7 +166,7 @@ Every remark MUST follow this exact structure:
 **RESOLUTION:** [How the call was resolved, what action was taken]
 **OUTCOME:** [Customer's response - Satisfied/Neutral/Dissatisfied with brief reason]
 **FOLLOW-UP:** [Next steps if any, or "No follow-up required"]
-
+${qualityGuidelines}
 ## Quality Guidelines:
 1. Extract the core issue even from informal Arabic speech
 2. Identify all options/solutions mentioned by the agent
@@ -142,7 +185,21 @@ Every remark MUST follow this exact structure:
 - Service Calls: Focus on issue resolution and customer satisfaction
 - SOPs: Follow standard procedure documentation format
 - First Call: Emphasize onboarding details and initial expectations set
-- Follow-up: Reference previous interactions and progress made`;
+- Follow-up: Reference previous interactions and progress made
+
+## OUTPUT FORMAT:
+Return EXACTLY two sections separated by "---QUALITY---":
+1. The 5-line CRM remark (for pasting into CRM)
+2. A brief quality assessment (2-3 sentences noting which quality areas from the scorecard were demonstrated or need improvement)
+
+Example output:
+**CONCERN:** Customer called about class rescheduling...
+**OPTIONS:** Agent offered alternative time slots...
+**RESOLUTION:** Class rescheduled to Saturday 4PM...
+**OUTCOME:** Satisfied - customer agreed to new schedule
+**FOLLOW-UP:** Confirm attendance after first rescheduled class
+---QUALITY---
+Agent demonstrated strong empathy and active listening. Process compliance was followed with correct CRM documentation. Customer engagement could improve by offering additional value-add services.`;
 
     const messages = [
       { role: "system", content: systemPrompt },
@@ -152,22 +209,32 @@ Every remark MUST follow this exact structure:
       },
     ];
 
-    const { data, usedFallback } = await callAIWithFallback(messages, { temperature: 0.3, max_tokens: 500 });
+    const { data, usedFallback } = await callAIWithFallback(messages, { temperature: 0.3, max_tokens: 800 });
     
     if (usedFallback) {
       console.log("Response served via OpenAI fallback");
     }
 
-    const remark = data.choices?.[0]?.message?.content;
+    const fullResponse = data.choices?.[0]?.message?.content;
 
-    if (!remark) {
+    if (!fullResponse) {
       throw new Error("No remark generated from AI");
+    }
+
+    // Split response into remark and quality notes
+    let remark = fullResponse;
+    let qualityNotes = "";
+
+    if (fullResponse.includes("---QUALITY---")) {
+      const parts = fullResponse.split("---QUALITY---");
+      remark = parts[0].trim();
+      qualityNotes = parts[1]?.trim() || "";
     }
 
     console.log("Remark generated successfully, length:", remark.length);
 
     return new Response(
-      JSON.stringify({ remark, usedFallback }),
+      JSON.stringify({ remark, qualityNotes, usedFallback }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {

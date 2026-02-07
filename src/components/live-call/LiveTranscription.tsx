@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { MessageSquare, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 
 interface LiveTranscriptionProps {
   isRecording: boolean;
@@ -12,7 +13,6 @@ interface LiveTranscriptionProps {
 export function LiveTranscription({ isRecording, transcription, isLoading }: LiveTranscriptionProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll to bottom when new transcription arrives
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -26,6 +26,11 @@ export function LiveTranscription({ isRecording, transcription, isLoading }: Liv
           <MessageSquare className="h-4 w-4 text-primary" />
           Live Transcription
           {isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          <div className="ml-auto">
+            {transcription && (
+              <TextToSpeechButton text={transcription} size="sm" />
+            )}
+          </div>
         </CardTitle>
       </CardHeader>
       <CardContent>

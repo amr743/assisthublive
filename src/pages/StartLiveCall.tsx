@@ -39,6 +39,43 @@ export default function StartLiveCall() {
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [currentCallId, setCurrentCallId] = useState<string | null>(null);
 
+  const transcribeSegment = useCallback(async (blob: Blob) => {
+    try {
+      setIsTranscribing(true);
+      
+      // Convert blob to base64
+      const arrayBuffer = await blob.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const base64 = btoa(binary);
+      
+      console.log(`Sending audio segment: ${(blob.size / 1024).toFixed(1)}KB, type: ${blob.type}`);
+      
+      const { data, error } = await supabase.functions.invoke('transcribe-call', {
+        body: { audio: base64 },
+      });
+
+      if (error) {
+        console.error('Transcription error:', error);
+        return;
+      }
+
+      if (data?.text && data.text.trim()) {
+        setTranscription(prev => {
+          const separator = prev ? '\n' : '';
+          return prev + separator + data.text.trim();
+        });
+      }
+    } catch (error) {
+      console.error('Transcribe segment error:', error);
+    } finally {
+      setIsTranscribing(false);
+    }
+  }, []);
+
   const {
     isRecording,
     isPaused,
@@ -50,12 +87,8 @@ export default function StartLiveCall() {
     resumeRecording,
     error: recorderError,
   } = useAudioRecorder({
-    onDataAvailable: async (blob) => {
-      // Transcribe audio chunks as they come
-      if (blob.size > 0) {
-        await transcribeChunk(blob);
-      }
-    },
+    onSegmentReady: transcribeSegment,
+    segmentIntervalMs: 10000,
   });
 
   // Handle URL params for pre-selected customer
@@ -68,10 +101,8 @@ export default function StartLiveCall() {
     }
     
     if (customerId && callTypeParam) {
-      // Load customer and start call
       loadCustomerAndStartCall(customerId, callTypeParam as CallType);
     } else if (customerId) {
-      // Just load customer, let user select call type first
       loadCustomer(customerId);
     }
   }, []);
@@ -131,33 +162,6 @@ export default function StartLiveCall() {
     }
   };
 
-  const transcribeChunk = async (blob: Blob) => {
-    try {
-      setIsTranscribing(true);
-      
-      // Convert blob to base64
-      const arrayBuffer = await blob.arrayBuffer();
-      const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
-      
-      const { data, error } = await supabase.functions.invoke('transcribe-call', {
-        body: { audio: base64 },
-      });
-
-      if (error) {
-        console.error('Transcription error:', error);
-        return;
-      }
-
-      if (data?.text) {
-        setTranscription(prev => prev + ' ' + data.text);
-      }
-    } catch (error) {
-      console.error('Transcribe chunk error:', error);
-    } finally {
-      setIsTranscribing(false);
-    }
-  };
-
   const handleCallTypeSelect = (type: CallType) => {
     setSelectedCallType(type);
     setStep('search-customer');
@@ -175,7 +179,6 @@ export default function StartLiveCall() {
   };
 
   const handleCustomerCreated = (newCustomer: Customer) => {
-    // Redirect to customer profile page after creation
     navigate(`/customer/${newCustomer.id}?callType=${selectedCallType}`);
   };
 
@@ -197,7 +200,6 @@ export default function StartLiveCall() {
       if (error) throw error;
       setCurrentCallId(data.id);
       
-      // Start recording automatically
       await startRecording();
     } catch (error) {
       console.error('Start call error:', error);
@@ -214,7 +216,6 @@ export default function StartLiveCall() {
 
     if (currentCallId) {
       try {
-        // Upload audio if available
         let recordingUrl: string | null = null;
         if (audioBlob && user) {
           const fileName = `${user.id}/${currentCallId}.webm`;
@@ -229,7 +230,6 @@ export default function StartLiveCall() {
           }
         }
 
-        // Update call record
         const { error } = await supabase
           .from('calls')
           .update({
@@ -274,7 +274,6 @@ export default function StartLiveCall() {
 
   return (
     <div className="space-y-6">
-      {/* Step 1: Call Type Selection */}
       {step === 'select-type' && (
         <CallTypeSelector 
           onSelect={handleCallTypeSelect}
@@ -282,7 +281,6 @@ export default function StartLiveCall() {
         />
       )}
 
-      {/* Step 2: Customer Search */}
       {step === 'search-customer' && (
         <div className="space-y-6">
           <div className="flex items-center gap-4">
@@ -301,7 +299,6 @@ export default function StartLiveCall() {
         </div>
       )}
 
-      {/* Step 3: Create Customer */}
       {step === 'create-customer' && (
         <div className="space-y-6">
           <div className="flex items-center gap-4">
@@ -321,10 +318,8 @@ export default function StartLiveCall() {
         </div>
       )}
 
-      {/* Step 4: Active Call Interface */}
       {step === 'active-call' && customer && (
         <div className="space-y-6">
-          {/* Header with End Call */}
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold text-foreground">Active Call</h1>
@@ -348,7 +343,6 @@ export default function StartLiveCall() {
             </div>
           </div>
 
-          {/* Audio Recorder */}
           <AudioRecorder
             isRecording={isRecording}
             isPaused={isPaused}
@@ -360,9 +354,7 @@ export default function StartLiveCall() {
             error={recorderError}
           />
 
-          {/* Main Content Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left Column - Customer Profile */}
             <div className="space-y-6">
               <CustomerProfileCard 
                 customer={customer}
@@ -371,7 +363,6 @@ export default function StartLiveCall() {
               <FollowUpScheduler customerId={customer.id} />
             </div>
 
-            {/* Middle Column - Live Transcription */}
             <div>
               <LiveTranscription 
                 isRecording={isRecording}
@@ -380,7 +371,6 @@ export default function StartLiveCall() {
               />
             </div>
 
-            {/* Right Column - Remarks & AI */}
             <div className="space-y-6">
               <CaseRemarks 
                 customerId={customer.id}
@@ -391,7 +381,6 @@ export default function StartLiveCall() {
                 transcription={transcription}
                 callType={selectedCallType || ''}
                 onRemarkGenerated={(remark) => {
-                  // Optionally update call record with AI remark
                   if (currentCallId) {
                     supabase
                       .from('calls')

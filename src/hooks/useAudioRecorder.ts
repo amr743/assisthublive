@@ -2,6 +2,8 @@ import { useState, useRef, useCallback } from 'react';
 
 interface UseAudioRecorderOptions {
   onDataAvailable?: (blob: Blob) => void;
+  onSegmentReady?: (blob: Blob) => void;
+  segmentIntervalMs?: number;
 }
 
 interface UseAudioRecorderReturn {
@@ -27,8 +29,13 @@ export function useAudioRecorder(options?: UseAudioRecorderOptions): UseAudioRec
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const segmentChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const segmentTimerRef = useRef<NodeJS.Timeout | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const mimeTypeRef = useRef<string>('audio/webm');
+
+  const segmentInterval = options?.segmentIntervalMs ?? 10000;
 
   const startTimer = useCallback(() => {
     timerRef.current = setInterval(() => {
@@ -43,6 +50,30 @@ export function useAudioRecorder(options?: UseAudioRecorderOptions): UseAudioRec
     }
   }, []);
 
+  const flushSegment = useCallback(() => {
+    if (segmentChunksRef.current.length > 0 && options?.onSegmentReady) {
+      const segmentBlob = new Blob(segmentChunksRef.current, { type: mimeTypeRef.current });
+      segmentChunksRef.current = [];
+      if (segmentBlob.size > 1000) {
+        options.onSegmentReady(segmentBlob);
+      }
+    }
+  }, [options]);
+
+  const startSegmentTimer = useCallback(() => {
+    if (!options?.onSegmentReady) return;
+    segmentTimerRef.current = setInterval(() => {
+      flushSegment();
+    }, segmentInterval);
+  }, [options, segmentInterval, flushSegment]);
+
+  const stopSegmentTimer = useCallback(() => {
+    if (segmentTimerRef.current) {
+      clearInterval(segmentTimerRef.current);
+      segmentTimerRef.current = null;
+    }
+  }, []);
+
   const startRecording = useCallback(async () => {
     try {
       setError(null);
@@ -50,8 +81,8 @@ export function useAudioRecorder(options?: UseAudioRecorderOptions): UseAudioRec
       setAudioUrl(null);
       setDuration(0);
       chunksRef.current = [];
+      segmentChunksRef.current = [];
 
-      // Request microphone access
       const stream = await navigator.mediaDevices.getUserMedia({ 
         audio: {
           echoCancellation: true,
@@ -62,44 +93,45 @@ export function useAudioRecorder(options?: UseAudioRecorderOptions): UseAudioRec
       
       streamRef.current = stream;
 
-      // Create MediaRecorder
-      const mediaRecorder = new MediaRecorder(stream, {
-        mimeType: MediaRecorder.isTypeSupported('audio/webm') 
-          ? 'audio/webm' 
-          : 'audio/mp4',
-      });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm') 
+        ? 'audio/webm' 
+        : 'audio/mp4';
+      mimeTypeRef.current = mimeType;
 
+      const mediaRecorder = new MediaRecorder(stream, { mimeType });
       mediaRecorderRef.current = mediaRecorder;
 
       mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           chunksRef.current.push(event.data);
+          segmentChunksRef.current.push(event.data);
           options?.onDataAvailable?.(event.data);
         }
       };
 
       mediaRecorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { 
-          type: mediaRecorder.mimeType 
-        });
+        // Flush any remaining segment chunks
+        flushSegment();
+
+        const blob = new Blob(chunksRef.current, { type: mimeType });
         setAudioBlob(blob);
         setAudioUrl(URL.createObjectURL(blob));
         
-        // Clean up stream
         streamRef.current?.getTracks().forEach(track => track.stop());
         streamRef.current = null;
       };
 
-      // Start recording with timeslice for regular data chunks
+      // Start recording with 1s timeslice for chunk collection
       mediaRecorder.start(1000);
       setIsRecording(true);
       setIsPaused(false);
       startTimer();
+      startSegmentTimer();
     } catch (err: any) {
       console.error('Recording error:', err);
       setError(err.message || 'Failed to start recording');
     }
-  }, [options, startTimer]);
+  }, [options, startTimer, startSegmentTimer, flushSegment]);
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && isRecording) {
@@ -107,24 +139,27 @@ export function useAudioRecorder(options?: UseAudioRecorderOptions): UseAudioRec
       setIsRecording(false);
       setIsPaused(false);
       stopTimer();
+      stopSegmentTimer();
     }
-  }, [isRecording, stopTimer]);
+  }, [isRecording, stopTimer, stopSegmentTimer]);
 
   const pauseRecording = useCallback(() => {
     if (mediaRecorderRef.current && isRecording && !isPaused) {
       mediaRecorderRef.current.pause();
       setIsPaused(true);
       stopTimer();
+      stopSegmentTimer();
     }
-  }, [isRecording, isPaused, stopTimer]);
+  }, [isRecording, isPaused, stopTimer, stopSegmentTimer]);
 
   const resumeRecording = useCallback(() => {
     if (mediaRecorderRef.current && isRecording && isPaused) {
       mediaRecorderRef.current.resume();
       setIsPaused(false);
       startTimer();
+      startSegmentTimer();
     }
-  }, [isRecording, isPaused, startTimer]);
+  }, [isRecording, isPaused, startTimer, startSegmentTimer]);
 
   return {
     isRecording,
