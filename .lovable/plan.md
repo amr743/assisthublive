@@ -1,238 +1,136 @@
 
+# Phase 2: Planner Overhaul -- Pool-Based Tasks, Plan Publishing, Coaching Integration
 
-# Comprehensive Feature Implementation Plan
-
-This is a large-scope implementation covering 8 major feature areas. Due to the complexity, I will implement them in 4 sequential phases to ensure stability at each step.
-
----
-
-## Phase 1: User Creation + "My Customers" Tab + Leads Smart Sync ✅ COMPLETED
-
-### 1A. Create 51chenling001 (Sophie) as BLM ✅
-- Created via create-user-credentials edge function
-- Email: 51chenling001@assisthub.live
-- Assigned as manager of "51talk Youth LOB" business unit
-
-### 1B. "My Customers" Tab ✅
-- Created `src/pages/MyCustomers.tsx` with searchable, sortable customer table
-- Route `/my-customers` added to App.tsx
-- "My Customers" added to sidebar navigation for all relevant roles
-- Pool-based stats cards (Zero Pool, Pool 1-7, Pool 8+)
-- Links to customer profile and start live call
-
-### 1C. Leads Database Smart Sync on Import ✅
-- LeadsImporter now has 2-phase import: leads → customer profile sync
-- Looks up CRM names in profiles to find user_id
-- Auto-creates customer profiles for new students
-- Updates existing profiles with fresh student_level and class_consumption_pct
-
-### 1D. Link Customer Search to Leads Database ✅
-- CustomerSearch falls back to `search_lead_by_student_id` RPC when not found in customers
-- Shows lead data preview with option to create profile from lead
+This phase transforms the Planner from a basic task generator into a full team workflow engine. It covers 5 sub-features: pool-based lead breakdown, team plan publishing, follow-up auto-inclusion, coaching/ticket integration, and the "My Game Plan" tab for seniors/TLs.
 
 ---
 
-## Phase 2: Planner Overhaul -- Pool-Based Tasks, Plan Publishing, Coaching Integration
+## 2A. Pool-Based Task Generation with Lead Breakdown
 
-### 2A. Pool-Based Task Generation with Lead Breakdown
+**What changes:** When a plan specifies "70% zero pool", the system queries the `leads_database` for students assigned to the target user (by CRM name), filters by pool category (using `class_consumption_this_month`), calculates the count (e.g., 70% of zero-pool students), and creates a task with specific Student IDs listed as action items.
 
-When a plan specifies "70% zero pool", the `generate-game-plan` edge function will:
-1. Query `leads_database` for students assigned to the target user's CRM name
-2. Filter by the specified pool category (based on `class_consumption_this_month`)
-3. Calculate 70% of the total zero-pool students
-4. Create task action items listing specific Student IDs to contact
-5. Store the breakdown in the task's `description` field as a structured list
+**Backend (Edge Function):** `supabase/functions/generate-game-plan/index.ts`
+- After authorization, query `leads_database` where `cm_name = targetUserCrmName`
+- For each pool distribution entry:
+  - Pool 0: filter `class_consumption_this_month = 0`
+  - Pool 1-7: filter `class_consumption_this_month BETWEEN 1 AND 7`
+  - Pool 8+: filter `class_consumption_this_month >= 8`
+- Calculate percentage: e.g., 70% of 50 zero-pool students = 35 students
+- Select the first N students (ordered by `last_contact_date ASC` to prioritize least-recently-contacted)
+- Store selected Student IDs and names as structured JSON in the task description
+- Each pool task gets an `action_items` JSONB field with the student list
 
-Pool mapping logic:
-- Pool 0 = class_consumption_this_month == 0
-- Pool 1-7 = class_consumption_this_month between 1 and 7
-- Pool 8+ = class_consumption_this_month >= 8
-
-### 2B. Plan Publishing (Team Leader to Team)
-
-Add "Publish to Team" functionality to the Planner:
-- Team Leaders create a plan template with pool distributions and task rules
-- On publish, the system generates individual plans for each team member (or selected members)
-- "Exclude agents" checkbox list allows TLs to exclude specific agents
-- Senior Agents get a similar "Publish to Small Team" option, limited to their assigned small team members
-- Published plans appear in each agent's "My Daily Workflow" tab
-
-### 2C. Follow-Up Auto-Inclusion
-
-Modify `generate-game-plan` edge function:
-- Check `customers.follow_up_plan`, `follow_up_day`, and `follow_up_time` for all customers assigned to the user
-- If today matches the follow-up day, automatically insert a follow-up task with the customer's scheduled time
-- These follow-up tasks take priority over pool-based tasks in the daily schedule
-
-### 2D. Coaching Ticket & Ticket Auto-Integration
-
-Modify `generate-game-plan` edge function:
-- Query `coaching_tickets` where `agent_id = target_user` and `status = 'pending'`
-- Auto-add coaching sessions as booked tasks for BOTH the agent AND the coach/TL
-- Query `tickets` where `assigned_to = target_user` and status is open/in_progress
-- Auto-add ticket handling tasks to the daily plan
-- These appear as locked/booked time slots in the schedule
-
-### 2E. "My Game Plan" Tab for Seniors/TLs
-
-In the Planner page:
-- Seniors and TLs see "My Game Plan" (their personal plan) and "Team Plans" (plans they manage)
-- Seniors can create/update plans for their small team or receive plans from TL
-- TLs can create/update plans for the entire team
-- All changes sync bidirectionally through the database
-
-### Frontend Changes (Phase 2)
-
-```text
-Files to modify:
-- src/pages/Planner.tsx -- Add publish flow, exclude agents, team plan view
-- src/components/planner/AIPlannerChat.tsx -- Pool-based prompts
-- src/components/planner/TargetUserSelector.tsx -- Multi-select for team publishing
-- supabase/functions/generate-game-plan/index.ts -- Pool logic, coaching integration
-```
+**Database:** Add `action_items` column (JSONB, nullable) to `game_plan_tasks` table to store the breakdown of specific students per task.
 
 ---
 
-## Phase 3: Notifications, Calendar, Action Audit, Productivity KPI
+## 2B. Plan Publishing (Team Leader to Team)
 
-### 3A. Notification System
+**What changes:** Team Leaders can create a plan template with pool distributions and manual tasks, then "Publish to Team" to generate individual plans for each team member. They can exclude specific agents. Senior Agents get a "Publish to Small Team" option limited to their assigned small team members.
 
-Create a `notifications` table and notification bell component:
+**New component:** `src/components/planner/TeamPlanPublisher.tsx`
+- Renders a dialog with:
+  - Pool distribution sliders (same as existing Manual Plan)
+  - Manual tasks section
+  - Team member checkbox list (fetched via `get_team_member_ids` for TLs or `get_small_team_members` for Seniors)
+  - "Select All" / "Deselect All" controls
+  - "Publish" button
+- On publish, calls a new edge function `publish-team-plan`
 
-```text
-Table: notifications
-- id (uuid)
-- user_id (uuid) -- recipient
-- title (text)
-- message (text)
-- type (text) -- 'task_due', 'plan_published', 'ticket_assigned', 'coaching_booked', 'system'
-- source_type (text) -- 'game_plan_tasks', 'tickets', 'coaching_tickets'
-- source_id (uuid)
-- is_read (boolean, default false)
-- created_at (timestamp)
-```
+**New edge function:** `supabase/functions/publish-team-plan/index.ts`
+- Accepts: `planDate`, `poolDistributions`, `manualTasks`, `targetUserIds[]` (array of selected team members), `excludedUserIds[]`
+- Authentication: requires TL+ role
+- Authorization: verifies all target users are in caller's hierarchy
+- For each target user:
+  1. Resolves their CRM name from profiles
+  2. Calls the same pool-based logic as `generate-game-plan` (queries leads_database, calculates student breakdowns)
+  3. Auto-includes follow-ups and coaching tickets (logic from 2C and 2D below)
+  4. Creates/updates `daily_game_plans` and `game_plan_tasks` for that user
+- Returns summary of plans created per user
 
-- Add a `NotificationBell` component to the main layout header showing unread count
-- Notifications are created automatically when:
-  - A plan is published to a user
-  - A task becomes overdue
-  - A ticket is assigned
-  - A coaching session is booked
-  - Follow-up is due
-
-### 3B. Sound Alerts
-
-- When a notification arrives or a task becomes due, play a browser audio alert
-- Respect the user's `sound_alerts` setting from `user_settings`
-- Use the Web Audio API for lightweight notification sounds
-
-### 3C. Calendar Integration
-
-- Add a calendar view component to the Planner page showing tasks as events
-- Tasks from `game_plan_tasks` are displayed as calendar events with times
-- Coaching sessions and follow-ups appear as booked slots
-- Uses the existing `react-day-picker` and custom time-slot rendering
-
-### 3D. Action Audit Logging
-
-Create a client-side audit middleware:
-
-```text
-Table: user_action_log
-- id (uuid)
-- user_id (uuid)
-- action_type (text) -- 'button_click', 'form_submit', 'navigation', 'data_change'
-- action_detail (text) -- human-readable description
-- target_entity (text) -- 'ticket', 'customer', 'task', 'coaching'
-- target_id (uuid)
-- metadata (jsonb) -- additional context
-- created_at (timestamp with time zone)
-```
-
-- Create a `useAuditLog` hook that components call when actions are taken
-- Key actions logged: create/update/delete of tickets, customer profiles, plans, coaching tickets, status changes, and remarks
-- All logs include timestamp and user ID
-- Admin can view logs in the existing Admin Dashboard Activity History tab
-
-### 3E. Productivity KPI on Metrics Dashboard
-
-Add a "Productivity" tab to MetricsDashboard for Team Leaders and above:
-- Reads from `task_productivity_metrics` table
-- Shows per-agent: tasks planned vs completed, on-time rate, duration variance
-- Aggregated view for team/small-team levels
-- Trend chart showing daily productivity scores over time
+**Frontend changes:** `src/pages/Planner.tsx`
+- Add "Publish to Team" button (visible for TL+) next to existing buttons
+- Integrate `TeamPlanPublisher` dialog
+- In the "Team Plans" tab (currently placeholder), show a list of published plans with status per team member
 
 ---
 
-## Phase 4: Chinese Language, TTS, Organization Display
+## 2C. Follow-Up Auto-Inclusion
 
-### 4A. Full Chinese Language Activation
+**What changes:** The `generate-game-plan` edge function automatically checks for customer follow-ups due on the plan date and inserts them as priority tasks.
 
-The translations infrastructure already exists. Extend it:
-- Add Chinese translations for ALL page-level titles, section headers, button labels, and form fields across all pages (Dashboard, Planner, Tickets, Monitor, etc.)
-- When Chinese is selected in Language Settings, the entire UI switches language immediately
-- Ensure the sidebar, page headers, card titles, and action buttons all use `t()` function
+**Backend logic in `generate-game-plan/index.ts`:**
+- Current code already queries `follow_up_schedules` -- enhance it to ALSO check `customers` table:
+  - Query `customers` where `created_by = userId` AND `follow_up_day` matches the day-of-week for `planDate` (e.g., "Monday")
+  - For each matching customer, create a follow-up task with `scheduled_time = follow_up_time`
+  - These tasks get `priority = 0` (highest) to appear at top of the schedule
+- Deduplicate: if a follow-up already exists in `follow_up_schedules` for the same customer and date, don't create a duplicate
 
-### 4B. TTS Smart Speech on Web Rater and 51Talk Assist
+---
 
-Both pages already have `TextToSpeechButton` integrated. Enhancements:
-- Ensure TTS buttons are visible and enabled by default for all users
-- Add a persistent mute/unmute toggle per user (stored in `user_settings`)
-- When muted globally, TTS buttons are hidden across the app
-- Auto-play option: when enabled, new AI responses are automatically read aloud
+## 2D. Coaching Ticket and Ticket Auto-Integration
 
-### 4C. Organization Hierarchy Display
+**What changes:** Open coaching tickets and support tickets assigned to a user are automatically included as booked tasks in their daily plan.
 
-On the Role Overview page (`src/pages/RoleOverview.tsx`), display the organizational tree:
+**Backend logic in `generate-game-plan/index.ts`:**
+- Query `coaching_tickets` where `agent_id = userId` AND `status = 'pending'` AND (`scheduled_date = planDate` OR `scheduled_date IS NULL`)
+  - Create a "coaching" task for the agent
+  - ALSO create a corresponding task for the coach (`created_by` field) -- requires creating/updating their plan too
+- Query `tickets` where `assigned_to = userId` AND `status IN ('open', 'in_progress')`
+  - Current code queries `submitted_by` -- change to `assigned_to` for correct behavior
+  - Create a "ticket" task for each open ticket
+- Coaching and ticket tasks appear as "booked" (non-deletable) slots in the plan
+
+**Frontend:** In the task card rendering in `Planner.tsx`, add a "Booked" badge for coaching and ticket tasks, and prevent deletion of auto-generated tasks.
+
+---
+
+## 2E. "My Game Plan" Tab for Seniors/TLs
+
+**What changes:** Seniors and TLs see two tabs: "My Game Plan" (their personal daily workflow) and "Team Plans" (plans they created/manage for their team).
+
+**Frontend changes in `src/pages/Planner.tsx`:**
+- Rename existing tabs:
+  - For Seniors/TLs: "My Game Plan" + "Team Plans"
+  - For Agents/Trainees: Only "My Daily Workflow"
+- "Team Plans" tab content:
+  - Fetch all `daily_game_plans` for today where `created_by = currentUser` or `user_id` is in hierarchy
+  - Show a card per team member with task summary (total tasks, completed, overdue)
+  - Click a member card to expand and see their task list (read-only for agents' tasks, editable for plans they published)
+  - Seniors see only their small team members; TLs see the full team
+
+---
+
+## Database Migration
 
 ```text
-51talk Adults LOB (Emma Zhu - zhujunyi)
-  ME EGLP (Sophie - 51chenling001)
-    ME EGLP-Adult-01 (Amr Wael - EGLP-AmrWael)
-      Prim Team (yehia adel - EGLP-yehiaad, Senior)
-        - EGLP-suhailaabuelmagd (New Agent)
-        - EGLP-saharsaleh (New Agent)
-        - EGLP-mohammednajdy (New Agent)
-      Alpha Team (Hassan Ibrahim - EGLP-Hassan01, Senior)
-        - EGLP-azzasoliman (New Agent)
-        - EGLP-emanelgamal (New Agent)
-        - EGLP-eslammohamed (New Agent)
-      Independent Agents (Tenured)
-        - EGLP-amiraabd
-        - EGLP-ibrahimmag
-
-51talk Youth LOB (Sophie - 51chenling001)
-  (managed by 51zhangmanlin001 - Lynn, Team Leader)
+ALTER TABLE game_plan_tasks ADD COLUMN IF NOT EXISTS action_items JSONB DEFAULT '[]';
+ALTER TABLE game_plan_tasks ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT FALSE;
+ALTER TABLE game_plan_tasks ADD COLUMN IF NOT EXISTS source_type TEXT DEFAULT 'manual';
+-- source_type: 'manual', 'pool_distribution', 'follow_up', 'coaching', 'ticket', 'published'
 ```
 
 ---
 
 ## File Changes Summary
 
-| File | Action | Phase |
-|------|--------|-------|
-| Database migration (notifications, user_action_log, customers update) | CREATE | 1,3 |
-| `src/pages/MyCustomers.tsx` | CREATE | 1 |
-| `src/App.tsx` | MODIFY (add route) | 1 |
-| `src/components/layout/AppSidebar.tsx` | MODIFY (add nav item) | 1 |
-| `src/components/sharepoint/LeadsImporter.tsx` | MODIFY (smart sync) | 1 |
-| `src/components/live-call/CustomerSearch.tsx` | MODIFY (leads lookup) | 1 |
-| `src/pages/Planner.tsx` | MODIFY (publish, calendar) | 2 |
-| `supabase/functions/generate-game-plan/index.ts` | MODIFY (pool logic, coaching) | 2 |
-| `src/components/planner/TeamPlanPublisher.tsx` | CREATE | 2 |
-| `src/components/layout/NotificationBell.tsx` | CREATE | 3 |
-| `src/components/layout/MainLayout.tsx` | MODIFY (add notification bell) | 3 |
-| `src/hooks/useAuditLog.ts` | CREATE | 3 |
-| `src/pages/MetricsDashboard.tsx` | MODIFY (productivity tab) | 3 |
-| `src/components/dashboard/ProductivityKPIView.tsx` | CREATE | 3 |
-| `src/i18n/translations.ts` | MODIFY (expand Chinese) | 4 |
-| `src/hooks/useTranslation.tsx` | MODIFY (expand Chinese) | 4 |
-| `src/pages/RoleOverview.tsx` | MODIFY (org tree) | 4 |
-| Multiple page files | MODIFY (add t() calls) | 4 |
+| File | Action | Description |
+|------|--------|-------------|
+| `supabase/migrations/...` | CREATE | Add action_items, is_locked, source_type to game_plan_tasks |
+| `supabase/functions/generate-game-plan/index.ts` | MODIFY | Pool-based lead breakdown, follow-up auto-inclusion, coaching/ticket integration, fix ticket query to use assigned_to |
+| `supabase/functions/publish-team-plan/index.ts` | CREATE | New edge function for batch plan publishing to team |
+| `supabase/config.toml` | MODIFY | Add publish-team-plan entry |
+| `src/components/planner/TeamPlanPublisher.tsx` | CREATE | Team plan publishing dialog with member selection |
+| `src/pages/Planner.tsx` | MODIFY | Add Publish button, enhance Team Plans tab, add task detail view with action items breakdown |
+| `src/components/planner/AIPlannerChat.tsx` | MINOR | No major changes needed -- AI generate already produces structured tasks |
+| `src/components/planner/TargetUserSelector.tsx` | MINOR | Already works for single-user selection; TeamPlanPublisher handles multi-select separately |
 
 ---
 
-## Implementation Order
+## Implementation Sequence
 
-I will implement these in the order listed (Phase 1 through 4). After each phase, the system will be functional and testable. Phase 1 is the foundation (customers + leads), Phase 2 builds the planner intelligence, Phase 3 adds monitoring infrastructure, and Phase 4 completes the UI polish.
-
+1. Database migration (add columns to game_plan_tasks)
+2. Modify `generate-game-plan` edge function (pool breakdown, follow-ups, coaching, tickets)
+3. Create `publish-team-plan` edge function + config.toml update
+4. Create `TeamPlanPublisher.tsx` component
+5. Update `Planner.tsx` (Publish button, Team Plans tab, task detail with action items)
