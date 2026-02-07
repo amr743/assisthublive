@@ -1,164 +1,95 @@
 
 
-# Operating Systems Integration Plan -- Backend-to-Frontend Connectivity
+# Fix User Access After Credential Creation
 
-## Summary
+## Problem Identified
 
-This plan addresses five interconnected feature areas that need their backend logic properly connected to the frontend for the system to operate as designed. The work spans: (1) fixing live transcription to actually capture and transcribe speech, (2) enhancing AI remark generation with quality guidelines context, (3) verifying text-to-speech activation across all pages, (4) building small team management UI, and (5) adding business unit creation for admins.
+After investigating the full authentication pipeline, I found **4 specific issues** that prevent created users from reliably accessing the system after their temporary password is generated.
 
----
+### Issue 1: Case-Sensitive CRM Name Lookup (Login Blocked)
+The `get_login_email_by_crm` database function uses an **exact match** (`p.crm_name = crm_name_input`). If a user types `eglp-amrwael` instead of `EGLP-AmrWael`, login fails silently with "CRM Name not found." This is the most common reason users can't log in.
 
-## Current State Analysis
+### Issue 2: Whitespace in CRM Names (Login Blocked)
+Two users currently have corrupted CRM names in the database:
+- ` EGLP-ibrahimmag` (leading space) -- generated a bad email: `eglp-ibrahimmag@assisthub.live` (prefix not stripped)
+- `EGLP-eslammohamed ` (trailing space) -- login works only if the user types the trailing space
 
-| Feature | Backend | Frontend | Status |
-|---------|---------|----------|--------|
-| Live Transcription | `transcribe-call` edge function exists | `LiveTranscription` component renders text | **Broken** -- sends 1-second webm chunks to a chat completion API that expects valid audio files |
-| AI Remark Generation | `generate-call-remark` edge function exists with 5-line format | `AIRemarkGenerator` button calls it | **Partially working** -- depends on transcription; quality guidelines are hardcoded in prompt, not pulled from DB |
-| Text-to-Speech | `elevenlabs-tts` edge function exists, ElevenLabs API key configured | `TextToSpeechButton` integrated in 51Talk Assist and Web Rater | **Working** -- needs verification that API key is active |
-| Small Team Management | `small_team_id` column on profiles, `get_small_team_members` RPC exists | `SmallTeamView` reads data but no management UI exists | **Missing management UI** |
-| Business Unit Creation | `business_units` table with RLS (admin/BLM can manage) | RoleOverview reads business units but has no create button | **Missing create UI** |
+Neither the credential creation form nor the backend function trims whitespace before saving.
 
----
+### Issue 3: No `is_active` Check at Login
+The `get_login_email_by_crm` function returns emails for **deactivated users** (`is_active = false`). User "Sahar Saleh" has `is_active = false` but could still attempt login. Conversely, there's no clear feedback that their account is deactivated.
 
-## Feature 1: Fix Live Transcription
-
-### Problem
-The current flow sends 1-second webm audio chunks to the `transcribe-call` edge function, which tries to pass them to Gemini as `input_audio`. This fails because:
-- 1-second webm fragments are not valid standalone audio files
-- The Gemini chat completion API needs a complete audio segment to transcribe
-- Result: transcription returns empty or errors silently
-
-### Solution
-Replace the chunk-by-chunk approach with a **buffered transcription** model:
-
-1. **Accumulate audio in the recorder** -- collect 10 seconds of audio before sending
-2. **Convert accumulated chunks to a single valid audio blob** before base64 encoding
-3. **Send the complete segment** to `transcribe-call` for transcription
-4. **Append each segment's transcription** to the running transcript
-
-### File Changes
-
-**`src/hooks/useAudioRecorder.ts`** -- MODIFY
-- Add a new callback option `onSegmentReady` that fires every 10 seconds with accumulated audio as a single blob
-- Keep the existing `onDataAvailable` for raw chunk collection
-- Accumulate chunks internally and merge them into a single blob on the 10-second interval
-
-**`src/pages/StartLiveCall.tsx`** -- MODIFY
-- Replace the current `onDataAvailable` callback (which sends every 1s chunk) with the new `onSegmentReady` callback
-- The `transcribeChunk` function receives a complete 10-second blob instead of a tiny fragment
-- Add a "Transcribing segment..." indicator between segments
-
-**`supabase/functions/transcribe-call/index.ts`** -- MODIFY
-- Add validation for minimum audio size (reject segments under 5KB which are likely empty/corrupt)
-- Improve the system prompt to handle segment-based transcription (each call returns one segment's text)
-- Add logging for audio size to help debug
+### Issue 4: Profile Query May Fail Silently (Post-Login)
+After successful authentication, the `AuthContext.fetchUserProfile` fetches the profile with `.single()`. If the profile query fails (e.g., RLS issue, missing profile), the error is caught and logged but the user gets a blank state -- no profile, no role, defaults to `agent`. The UI doesn't show any error to the user.
 
 ---
 
-## Feature 2: Enhance AI Remark Generation
+## Solution
 
-### Current State
-The `generate-call-remark` function already has a well-structured prompt with the 5-line CONCERN/OPTIONS/RESOLUTION/OUTCOME/FOLLOW-UP format. It supports multilingual input (Egyptian Arabic, Saudi Arabic, English).
+### Fix 1: Case-Insensitive + Trimmed CRM Lookup (Database Migration)
 
-### Enhancement
-Add quality guidelines context from the database so the remark is evaluated against actual scorecard criteria, not just generic guidelines.
+Update the `get_login_email_by_crm` function to:
+- Use `LOWER(TRIM(p.crm_name)) = LOWER(TRIM(crm_name_input))` for matching
+- Filter out `is_active = false` profiles
+- Return `is_active` status for better error messaging
 
-### File Changes
+```sql
+CREATE OR REPLACE FUNCTION public.get_login_email_by_crm(crm_name_input text)
+RETURNS TABLE(email text, gmail_email text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT p.email, p.gmail_email
+  FROM public.profiles p
+  WHERE LOWER(TRIM(p.crm_name)) = LOWER(TRIM(crm_name_input))
+    AND (p.is_active = true OR p.is_active IS NULL)
+  LIMIT 1;
+END;
+$$;
+```
 
-**`supabase/functions/generate-call-remark/index.ts`** -- MODIFY
-- Fetch active `quality_attributes` from the database (using service role key) at the start of each request
-- Inject the attribute names and categories into the system prompt as a reference section
-- Add a quality assessment line to the remark output: a brief note on which quality areas were demonstrated or missed
-- Keep the existing 5-line format as the primary structure; add quality notes as supplementary
+### Fix 2: Clean Up Existing Bad Data (Database Migration)
 
-**`src/components/live-call/AIRemarkGenerator.tsx`** -- MODIFY
-- Display the quality assessment notes below the generated remark (if returned by the function)
-- Add a "Copy to CRM" button that copies just the 5-line remark without the quality notes
+In the same migration, clean up whitespace in existing CRM names and fix the corrupted email:
 
----
+```sql
+UPDATE profiles SET crm_name = TRIM(crm_name) WHERE crm_name != TRIM(crm_name);
+UPDATE profiles SET email = 'ibrahimmag@assisthub.live' WHERE user_id = '0a6b0bbd-0166-402c-8621-427cdb0cdd97';
+```
 
-## Feature 3: Activate Text-to-Speech Across All Pages
+Also update the auth.users email for Ibrahim via the edge function (since we can't modify auth schema directly from SQL).
 
-### Current State
-TTS is already working in:
-- 51Talk Assist page (each assistant message has a speaker button)
-- Web Rater page (each assistant response has a speaker button)
+### Fix 3: Trim + Sanitize CRM Name at Creation Time
 
-### What Needs Checking/Adding
-- **Live Transcription page**: No TTS button currently -- add one so agents can listen back to the transcription
-- **Knowledge Base articles**: The `ArticleDetailView` already imports `TextToSpeechButton` -- verify it renders
+**`supabase/functions/create-user-credentials/index.ts`** -- Add `trim()` to the CRM name before processing:
 
-### File Changes
+```typescript
+const trimmedCrmName = crmName.trim();
+// Use trimmedCrmName everywhere instead of raw crmName
+```
 
-**`src/components/live-call/LiveTranscription.tsx`** -- MODIFY
-- Add a `TextToSpeechButton` in the header area next to "Live Transcription" title
-- Pass the current `transcription` text as the speech content
-- Only show when transcription text is non-empty
+**`src/components/credentials/CreateCredentialForm.tsx`** -- Add `trim()` before sending to the backend.
 
-**`src/components/live-call/AIRemarkGenerator.tsx`** -- MODIFY
-- Add a `TextToSpeechButton` next to the generated remark so agents can hear the AI remark read aloud
-- Position it near the Copy button in the remark header
+### Fix 4: Frontend Login -- Trim Input + Better Error Handling
 
----
+**`src/pages/Auth.tsx`** -- Changes:
+- Trim the identifier input before lookup: `const trimmedIdentifier = identifier.trim()`
+- Show specific error when user account is deactivated
+- Show clearer error messages for CRM lookup failures
 
-## Feature 4: Small Team Management
+### Fix 5: AuthContext Resilience
 
-### Current Architecture
-- `profiles.small_team_id` references `teams.id` -- small teams ARE teams (same table)
-- `get_small_team_members(user_id)` RPC returns all users sharing the same `small_team_id`
-- `SmallTeamView` component already renders small team metrics
-- RLS on `teams`: Admin and BLM can manage; all authenticated can view
+**`src/contexts/AuthContext.tsx`** -- Changes:
+- If `fetchUserProfile` fails, set an error state rather than silently defaulting to `agent`
+- Add a retry mechanism (one retry after 1 second) for profile fetch failures
+- Log meaningful error messages
 
-### What Needs Building
-A "Small Team Management" panel accessible to Admin and Team Leaders that allows:
-1. Creating a small team (insert into `teams` table with a descriptive name)
-2. Assigning members to that small team (update `profiles.small_team_id`)
-3. Viewing which members are in which small team
-4. Removing members from a small team (set `small_team_id = null`)
+### Fix 6: Fix Ibrahim's Auth Email (Edge Function Call)
 
-### File Changes
-
-**`src/components/role-overview/SmallTeamManager.tsx`** -- CREATE (new file)
-- A card component with:
-  - Dropdown to select an existing team (the "big team") to filter context
-  - A "Create Small Team" button that opens a dialog (name input + optional leader assignment)
-  - A table showing all small teams within the selected big team, with member counts
-  - Clicking a small team row expands to show members with Add/Remove buttons
-  - Member assignment uses a search dialog (same pattern as TeamProfileManager)
-  - Permission checks: `TEAM_CREATE` for creating, admin/TL role check for assignment
-
-**`src/pages/RoleOverview.tsx`** -- MODIFY
-- Add a new tab "Small Teams" (visible to admin and team_leader roles)
-- Render `SmallTeamManager` component in that tab
-
-### RLS Note
-The existing `teams` RLS policy allows Admin and BLM to manage (ALL), but Team Leaders cannot create teams. A migration is needed to add a TL policy:
-
-**Database Migration** -- ADD
-- Add RLS policy: "Team leaders can create teams" -- INSERT policy where `has_role(auth.uid(), 'team_leader')` with check `true`
-- This allows TLs to create small team entries
-
----
-
-## Feature 5: Business Unit Creation (Admin Only)
-
-### Current State
-- `business_units` table exists but has 0 rows
-- RLS already allows admin and BLM to manage
-- RoleOverview reads and displays business units but has no creation UI
-- `profiles.business_unit_id` can reference business units
-
-### File Changes
-
-**`src/pages/RoleOverview.tsx`** -- MODIFY
-- Add a "Create Business Unit" button in the header area (visible only to admin role)
-- The button opens a dialog with:
-  - Business Unit name (required text input)
-  - Manager assignment (optional -- dropdown of users with BLM/OM roles)
-- On submit: insert into `business_units`, optionally set `manager_id`
-- Log the action to `admin_audit_log`
-- Refresh the business units list after creation
-- Add a "Delete Business Unit" action on each business unit card (admin only, with confirmation)
+Create a one-time admin operation to update Ibrahim's auth email from `eglp-ibrahimmag@assisthub.live` to `ibrahimmag@assisthub.live` using the admin API. This will be done via the existing `update-user-password` pattern, or a direct admin call during the seed process.
 
 ---
 
@@ -166,31 +97,20 @@ The existing `teams` RLS policy allows Admin and BLM to manage (ALL), but Team L
 
 | File | Action | Description |
 |------|--------|-------------|
-| `src/hooks/useAudioRecorder.ts` | MODIFY | Add buffered segment mode (10s intervals) |
-| `src/pages/StartLiveCall.tsx` | MODIFY | Use segment-based transcription instead of per-chunk |
-| `supabase/functions/transcribe-call/index.ts` | MODIFY | Add minimum size validation, improve logging |
-| `supabase/functions/generate-call-remark/index.ts` | MODIFY | Fetch quality attributes from DB, add quality notes to output |
-| `src/components/live-call/AIRemarkGenerator.tsx` | MODIFY | Show quality notes, add TTS button |
-| `src/components/live-call/LiveTranscription.tsx` | MODIFY | Add TTS button for transcription playback |
-| `src/components/role-overview/SmallTeamManager.tsx` | CREATE | Small team creation and member assignment UI |
-| `src/pages/RoleOverview.tsx` | MODIFY | Add Small Teams tab + Business Unit creation dialog |
-| Database migration | CREATE | Add TL team creation RLS policy |
-
-**Total: 1 new component + 7 modified files + 1 database migration**
+| Database migration | CREATE | Fix `get_login_email_by_crm` (case-insensitive, trim, is_active check) + clean up bad CRM data |
+| `supabase/functions/create-user-credentials/index.ts` | MODIFY | Add `.trim()` to CRM name input before processing |
+| `src/components/credentials/CreateCredentialForm.tsx` | MODIFY | Trim CRM name before sending to backend |
+| `src/pages/Auth.tsx` | MODIFY | Trim identifier input, improve error messages for deactivated accounts |
+| `src/contexts/AuthContext.tsx` | MODIFY | Add retry logic for profile fetch, better error state handling |
 
 ---
 
 ## Technical Notes
 
-### Audio Buffering Strategy
-The 10-second interval is a balance between real-time feedback and audio quality. Shorter intervals (5s) would give faster updates but smaller audio segments may have lower transcription accuracy. The buffer merges webm chunks using `new Blob(chunks, { type: 'audio/webm' })` which produces a valid audio file.
-
-### Quality Attributes Integration
-The `generate-call-remark` function will fetch from `quality_attributes` table using the service role key (bypassing RLS). This adds ~50ms latency per request but ensures the remark is always aligned with the current scorecard configuration. Attributes are cached in the function's scope for the duration of the request.
-
-### Small Team vs Big Team
-Both use the `teams` table. The distinction is: `profiles.team_id` = big team assignment, `profiles.small_team_id` = small team (sub-group) assignment. A user can belong to one big team and one small team simultaneously. The `SmallTeamManager` UI will make this relationship clear by showing small teams nested under their parent big team context.
-
-### Business Unit Hierarchy
-Business units sit above teams in the hierarchy. When a business unit is created, teams can be associated with it (future enhancement). For now, the creation flow establishes the business unit record and optionally assigns a manager. Users are associated via `profiles.business_unit_id`.
+- The `get_login_email_by_crm` function is `SECURITY DEFINER` so it bypasses RLS -- this is correct since unauthenticated users need it to resolve CRM names at login
+- The `is_active` filter ensures deleted/deactivated users get a clean "CRM Name not found" error rather than an "Invalid credentials" error after auth fails
+- The `email_confirm: true` flag in `createUser` is already set correctly -- users don't need email verification
+- Existing users with `must_reset_password: true` (Lynn, Emma Zhu) can still log in; they just see the password change dialog
+- The profile RLS policy "Users can view own full profile" (`user_id = auth.uid()`) ensures every authenticated user can read their own profile -- no RLS issue there
+- The user_roles RLS policy "Users can view their own role" (`auth.uid() = user_id`) ensures every user can read their own role
 
