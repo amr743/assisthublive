@@ -98,3 +98,6 @@ verify_jwt = false
 
 [functions.seed-kb-articles]
 verify_jwt = false
+
+[functions.publish-team-plan]
+verify_jwt = false
