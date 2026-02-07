@@ -1,182 +1,196 @@
 
 
-# KB Publish Pack v1 -- Implementation Plan
+# Operating Systems Integration Plan -- Backend-to-Frontend Connectivity
 
 ## Summary
 
-Create a `seed-kb-articles` backend function containing all 75 knowledge articles with operational content, add an Admin UI button in System Settings to trigger seeding, and increase the article fetch limit so the KB tab renders all articles immediately after seeding.
-
-No database schema changes are needed. The existing `kb_categories`, `kb_topics`, and `knowledge_articles` tables have all required columns. RLS policies already allow admin/trainer roles to manage all KB tables, and all authenticated users can view published articles.
+This plan addresses five interconnected feature areas that need their backend logic properly connected to the frontend for the system to operate as designed. The work spans: (1) fixing live transcription to actually capture and transcribe speech, (2) enhancing AI remark generation with quality guidelines context, (3) verifying text-to-speech activation across all pages, (4) building small team management UI, and (5) adding business unit creation for admins.
 
 ---
 
-## Current State
+## Current State Analysis
 
-**Database (confirmed via live queries):**
-- 5 categories exist: Service Calls, Sales & Referrals, Technical Support, Customer Management, Policies & Guidelines
-- 15 topics exist (3 per category)
-- 3 legacy articles exist (no article_number, no topic_id -- these are kept as-is)
-- `knowledge_articles` columns include: article_number, title, content, summary, topic_id, is_published, visibility, difficulty_level, tags, embedding, created_by
-
-**Frontend:**
-- Full KB OS with Category sidebar, 4 view modes, Smart Search, AI Copilot -- all functional
-- QuickAnswerView queries `is_published = true`, sorted by `article_number`, limit 50
-
-**Missing:**
-- 4 new categories + ~12 new topics for the article pack
-- 75 articles with content
-- Admin UI to trigger seeding
-- Fetch limit needs increasing from 50 to 200
+| Feature | Backend | Frontend | Status |
+|---------|---------|----------|--------|
+| Live Transcription | `transcribe-call` edge function exists | `LiveTranscription` component renders text | **Broken** -- sends 1-second webm chunks to a chat completion API that expects valid audio files |
+| AI Remark Generation | `generate-call-remark` edge function exists with 5-line format | `AIRemarkGenerator` button calls it | **Partially working** -- depends on transcription; quality guidelines are hardcoded in prompt, not pulled from DB |
+| Text-to-Speech | `elevenlabs-tts` edge function exists, ElevenLabs API key configured | `TextToSpeechButton` integrated in 51Talk Assist and Web Rater | **Working** -- needs verification that API key is active |
+| Small Team Management | `small_team_id` column on profiles, `get_small_team_members` RPC exists | `SmallTeamView` reads data but no management UI exists | **Missing management UI** |
+| Business Unit Creation | `business_units` table with RLS (admin/BLM can manage) | RoleOverview reads business units but has no create button | **Missing create UI** |
 
 ---
 
-## Step 1: Create `seed-kb-articles` Backend Function
+## Feature 1: Fix Live Transcription
 
-**File:** `supabase/functions/seed-kb-articles/index.ts`
+### Problem
+The current flow sends 1-second webm audio chunks to the `transcribe-call` edge function, which tries to pass them to Gemini as `input_audio`. This fails because:
+- 1-second webm fragments are not valid standalone audio files
+- The Gemini chat completion API needs a complete audio segment to transcribe
+- Result: transcription returns empty or errors silently
 
-A new function that:
+### Solution
+Replace the chunk-by-chunk approach with a **buffered transcription** model:
 
-1. Accepts POST from an authenticated admin user
-2. Verifies admin role using the existing `_shared/auth.ts` helpers (`authenticateRequest` + `getUserRole`)
-3. Creates an admin client with `SUPABASE_SERVICE_ROLE_KEY` to bypass RLS for inserts
-4. Upserts 4 new categories (by slug), ~12 new topics (by slug), and 75 articles (by article_number)
-5. Sets `is_published = true` and `visibility = 'all'` for all articles
-6. Uses the authenticated admin's user ID as `created_by`
-7. Returns counts: categories created, topics created, articles inserted/updated
-8. Fires async embedding generation for new articles via `kb-generate-embeddings`
+1. **Accumulate audio in the recorder** -- collect 10 seconds of audio before sending
+2. **Convert accumulated chunks to a single valid audio blob** before base64 encoding
+3. **Send the complete segment** to `transcribe-call` for transcription
+4. **Append each segment's transcription** to the running transcript
 
-**Categories to add (4 new):**
+### File Changes
 
-| Name | Slug | Display Order |
-|---|---|---|
-| First Call & Onboarding | first-call-onboarding | 6 |
-| Class Consumption & Warnings | class-consumption | 7 |
-| Soft Skills & CX | soft-skills-cx | 8 |
-| Adults Business English | adults-business-english | 9 |
+**`src/hooks/useAudioRecorder.ts`** -- MODIFY
+- Add a new callback option `onSegmentReady` that fires every 10 seconds with accumulated audio as a single blob
+- Keep the existing `onDataAvailable` for raw chunk collection
+- Accumulate chunks internally and merge them into a single blob on the 10-second interval
 
-Existing categories are reused:
-- Service Calls (slug: `service-calls`) -- Call Handling & SOP articles
-- Customer Management (slug: `customer-management`) -- Customer Retention & Escalation articles
-- Sales & Referrals (slug: `sales`) -- Fixed Schedule & Referral Program articles
-- Technical Support (slug: `technical`) -- Testing & Technical Troubleshooting articles
+**`src/pages/StartLiveCall.tsx`** -- MODIFY
+- Replace the current `onDataAvailable` callback (which sends every 1s chunk) with the new `onSegmentReady` callback
+- The `transcribeChunk` function receives a complete 10-second blob instead of a tiny fragment
+- Add a "Transcribing segment..." indicator between segments
 
-**New topics (~12):**
-
-- Service Calls: "SOP Calls" (slug: `sop-calls`)
-- Customer Management: (uses existing "Retention" topic)
-- First Call & Onboarding: "Introduction & Setup", "Scheduling & Activation", "Follow-up & Coordination"
-- Class Consumption & Warnings: "Consumption Monitoring", "Low Consumption", "High Consumption", "Warnings & Policies"
-- Sales & Referrals: "Fixed Schedule", "Referral Strategy", "Referral Validation"
-- Soft Skills & CX: "Empathy & CARE", "Ownership & Proactivity", "Call Flow & Transitions", "Concern Handling"
-- Technical Support: "Oral Tests", "App Troubleshooting", "Time Zone Issues"
-- Adults Business English: "Product Knowledge", "Course Framework"
-
-**Article content strategy:**
-Each article will have:
-- `article_number`: "KB-1001", "KB-014", etc.
-- `title`: Matching the spec exactly
-- `summary`: 1-2 sentence TL;DR
-- `content`: 2-5 paragraphs of operational content aligned with 51Talk KSA operations
-- `tags`: Array of relevant keywords
-- `difficulty_level`: beginner (SOPs), intermediate (frameworks), advanced (strategy)
-- `category`: slug string matching the category
-- `topic_slug`: used to look up the topic_id at insert time
-- `is_published`: true
-- `visibility`: "all"
-
-**Upsert logic:** The function checks if an article with the same `article_number` already exists. If yes, it updates title/content/summary/tags. If no, it inserts a new row. This makes the function idempotent -- safe to run multiple times.
+**`supabase/functions/transcribe-call/index.ts`** -- MODIFY
+- Add validation for minimum audio size (reject segments under 5KB which are likely empty/corrupt)
+- Improve the system prompt to handle segment-based transcription (each call returns one segment's text)
+- Add logging for audio size to help debug
 
 ---
 
-## Step 2: Register Function in Config
+## Feature 2: Enhance AI Remark Generation
 
-**File:** `supabase/config.toml` -- Add entry:
+### Current State
+The `generate-call-remark` function already has a well-structured prompt with the 5-line CONCERN/OPTIONS/RESOLUTION/OUTCOME/FOLLOW-UP format. It supports multilingual input (Egyptian Arabic, Saudi Arabic, English).
 
-```
-[functions.seed-kb-articles]
-verify_jwt = false
-```
+### Enhancement
+Add quality guidelines context from the database so the remark is evaluated against actual scorecard criteria, not just generic guidelines.
 
-(Auth is verified in-code via the shared auth module, consistent with all other functions.)
+### File Changes
 
----
+**`supabase/functions/generate-call-remark/index.ts`** -- MODIFY
+- Fetch active `quality_attributes` from the database (using service role key) at the start of each request
+- Inject the attribute names and categories into the system prompt as a reference section
+- Add a quality assessment line to the remark output: a brief note on which quality areas were demonstrated or missed
+- Keep the existing 5-line format as the primary structure; add quality notes as supplementary
 
-## Step 3: Admin UI -- "Seed KB Pack v1" Button
-
-**File:** `src/pages/SystemSettings.tsx` -- Add a "Knowledge Base Management" card after the existing admin sections, visible only when `role === 'admin'`.
-
-The card contains:
-- A "Seed KB Pack v1" button with a Book icon
-- On click: shows a confirmation dialog ("This will insert/update 75+ knowledge articles. Proceed?")
-- During execution: shows loading spinner with "Seeding articles..." text
-- On success: toast with "Seeded X articles (Y new, Z updated) across N categories"
-- A "View Knowledge Base" link button to navigate to `/knowledge-base`
-- Error handling with toast on failure
+**`src/components/live-call/AIRemarkGenerator.tsx`** -- MODIFY
+- Display the quality assessment notes below the generated remark (if returned by the function)
+- Add a "Copy to CRM" button that copies just the 5-line remark without the quality notes
 
 ---
 
-## Step 4: Increase Article Fetch Limit
+## Feature 3: Activate Text-to-Speech Across All Pages
 
-**File:** `src/components/knowledge-base/QuickAnswerView.tsx`
+### Current State
+TTS is already working in:
+- 51Talk Assist page (each assistant message has a speaker button)
+- Web Rater page (each assistant response has a speaker button)
 
-Change line 43 from `.limit(50)` to `.limit(200)` so all 75+ articles are visible when browsing without a search query.
+### What Needs Checking/Adding
+- **Live Transcription page**: No TTS button currently -- add one so agents can listen back to the transcription
+- **Knowledge Base articles**: The `ArticleDetailView` already imports `TextToSpeechButton` -- verify it renders
+
+### File Changes
+
+**`src/components/live-call/LiveTranscription.tsx`** -- MODIFY
+- Add a `TextToSpeechButton` in the header area next to "Live Transcription" title
+- Pass the current `transcription` text as the speech content
+- Only show when transcription text is non-empty
+
+**`src/components/live-call/AIRemarkGenerator.tsx`** -- MODIFY
+- Add a `TextToSpeechButton` next to the generated remark so agents can hear the AI remark read aloud
+- Position it near the Copy button in the remark header
+
+---
+
+## Feature 4: Small Team Management
+
+### Current Architecture
+- `profiles.small_team_id` references `teams.id` -- small teams ARE teams (same table)
+- `get_small_team_members(user_id)` RPC returns all users sharing the same `small_team_id`
+- `SmallTeamView` component already renders small team metrics
+- RLS on `teams`: Admin and BLM can manage; all authenticated can view
+
+### What Needs Building
+A "Small Team Management" panel accessible to Admin and Team Leaders that allows:
+1. Creating a small team (insert into `teams` table with a descriptive name)
+2. Assigning members to that small team (update `profiles.small_team_id`)
+3. Viewing which members are in which small team
+4. Removing members from a small team (set `small_team_id = null`)
+
+### File Changes
+
+**`src/components/role-overview/SmallTeamManager.tsx`** -- CREATE (new file)
+- A card component with:
+  - Dropdown to select an existing team (the "big team") to filter context
+  - A "Create Small Team" button that opens a dialog (name input + optional leader assignment)
+  - A table showing all small teams within the selected big team, with member counts
+  - Clicking a small team row expands to show members with Add/Remove buttons
+  - Member assignment uses a search dialog (same pattern as TeamProfileManager)
+  - Permission checks: `TEAM_CREATE` for creating, admin/TL role check for assignment
+
+**`src/pages/RoleOverview.tsx`** -- MODIFY
+- Add a new tab "Small Teams" (visible to admin and team_leader roles)
+- Render `SmallTeamManager` component in that tab
+
+### RLS Note
+The existing `teams` RLS policy allows Admin and BLM to manage (ALL), but Team Leaders cannot create teams. A migration is needed to add a TL policy:
+
+**Database Migration** -- ADD
+- Add RLS policy: "Team leaders can create teams" -- INSERT policy where `has_role(auth.uid(), 'team_leader')` with check `true`
+- This allows TLs to create small team entries
+
+---
+
+## Feature 5: Business Unit Creation (Admin Only)
+
+### Current State
+- `business_units` table exists but has 0 rows
+- RLS already allows admin and BLM to manage
+- RoleOverview reads and displays business units but has no creation UI
+- `profiles.business_unit_id` can reference business units
+
+### File Changes
+
+**`src/pages/RoleOverview.tsx`** -- MODIFY
+- Add a "Create Business Unit" button in the header area (visible only to admin role)
+- The button opens a dialog with:
+  - Business Unit name (required text input)
+  - Manager assignment (optional -- dropdown of users with BLM/OM roles)
+- On submit: insert into `business_units`, optionally set `manager_id`
+- Log the action to `admin_audit_log`
+- Refresh the business units list after creation
+- Add a "Delete Business Unit" action on each business unit card (admin only, with confirmation)
 
 ---
 
 ## File Changes Summary
 
 | File | Action | Description |
-|---|---|---|
-| `supabase/functions/seed-kb-articles/index.ts` | CREATE | Backend function with 75 articles, category/topic upsert, admin auth |
-| `supabase/config.toml` | MODIFY | Add `[functions.seed-kb-articles]` entry |
-| `src/pages/SystemSettings.tsx` | MODIFY | Add KB Management card with seed button (admin only) |
-| `src/components/knowledge-base/QuickAnswerView.tsx` | MODIFY | Change `.limit(50)` to `.limit(200)` |
+|------|--------|-------------|
+| `src/hooks/useAudioRecorder.ts` | MODIFY | Add buffered segment mode (10s intervals) |
+| `src/pages/StartLiveCall.tsx` | MODIFY | Use segment-based transcription instead of per-chunk |
+| `supabase/functions/transcribe-call/index.ts` | MODIFY | Add minimum size validation, improve logging |
+| `supabase/functions/generate-call-remark/index.ts` | MODIFY | Fetch quality attributes from DB, add quality notes to output |
+| `src/components/live-call/AIRemarkGenerator.tsx` | MODIFY | Show quality notes, add TTS button |
+| `src/components/live-call/LiveTranscription.tsx` | MODIFY | Add TTS button for transcription playback |
+| `src/components/role-overview/SmallTeamManager.tsx` | CREATE | Small team creation and member assignment UI |
+| `src/pages/RoleOverview.tsx` | MODIFY | Add Small Teams tab + Business Unit creation dialog |
+| Database migration | CREATE | Add TL team creation RLS policy |
 
----
-
-## All 75 Articles (by Category)
-
-**Call Handling & SOP (category: service-calls)**
-- KB-1001: SOP Calls: Customer Contact Attempt Protocol
-- KB-1002: SOP Calls: No Answer Follow-Up Workflow
-- KB-1003: SOP Calls: Task Closure After Customer Contact
-- KB-2001: Service Calls: Single Call Attempt Standard
-- KB-2002: Service Calls: WhatsApp Follow-Up Standard
-- KB-2003: Service Calls: Request Finalization & Documentation
-
-**Customer Retention & Escalation (category: customer-management)**
-- KB-3001: Customer Retention: Retention Attempt Workflow
-- KB-3002: Customer Retention: Escalation to CC / TL
-- KB-3003: Customer Retention: No Response Escalation to CS Email
-- KB-3004: Customer Retention: Case Closure After Successful Retention
-
-**First Call & Onboarding (category: first-call-onboarding)**
-- KB-1101 through KB-1107: First Call SOP articles
-- KB-1201 through KB-1203: Contact Failure & Objection Handling articles
-
-**Class Consumption & Warnings (category: class-consumption)**
-- KB-1301 through KB-1802: 12 articles covering consumption monitoring, low/high consumption frameworks, warnings, and policies
-
-**Fixed Schedule & Referral Program (category: sales)**
-- KB-1901 through KB-2601: 16 articles covering fixed schedules, referral program, lifecycle funnels, lead targeting, and validation
-
-**Soft Skills & CX (category: soft-skills-cx)**
-- KB-3101 through KB-3402: 9 articles covering CARE framework, empathy, ownership, call flow, and concern handling
-
-**Testing & Technical Troubleshooting (category: technical)**
-- KB-2801 through KB-3003: 8 articles covering oral tests, app troubleshooting, and time zone issues
-
-**Adults Business English (category: adults-business-english)**
-- KB-014 through KB-019: 6 articles covering KSA product positioning, CEFR mapping, course value propositions, and Saudi business context
+**Total: 1 new component + 7 modified files + 1 database migration**
 
 ---
 
 ## Technical Notes
 
-- The `created_by` column is NOT NULL, so the function uses the authenticated admin's UUID
-- Article numbers use "KB-XXXX" format (e.g., "KB-1001", "KB-014")
-- The function uses `SUPABASE_SERVICE_ROLE_KEY` to bypass RLS for batch inserts -- consistent with the existing `seed-test-data` pattern
-- Embedding generation is triggered as a background task after seeding -- articles are immediately keyword-searchable, semantic search comes online as embeddings complete
-- The existing RLS policy "Authenticated users can view published articles" (`is_published = true`) ensures all logged-in users see the seeded content immediately
-- The function is idempotent: running it again updates existing articles rather than creating duplicates
+### Audio Buffering Strategy
+The 10-second interval is a balance between real-time feedback and audio quality. Shorter intervals (5s) would give faster updates but smaller audio segments may have lower transcription accuracy. The buffer merges webm chunks using `new Blob(chunks, { type: 'audio/webm' })` which produces a valid audio file.
+
+### Quality Attributes Integration
+The `generate-call-remark` function will fetch from `quality_attributes` table using the service role key (bypassing RLS). This adds ~50ms latency per request but ensures the remark is always aligned with the current scorecard configuration. Attributes are cached in the function's scope for the duration of the request.
+
+### Small Team vs Big Team
+Both use the `teams` table. The distinction is: `profiles.team_id` = big team assignment, `profiles.small_team_id` = small team (sub-group) assignment. A user can belong to one big team and one small team simultaneously. The `SmallTeamManager` UI will make this relationship clear by showing small teams nested under their parent big team context.
+
+### Business Unit Hierarchy
+Business units sit above teams in the hierarchy. When a business unit is created, teams can be associated with it (future enhancement). For now, the creation flow establishes the business unit record and optionally assigns a manager. Users are associated via `profiles.business_unit_id`.
 
