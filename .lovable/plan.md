@@ -1,113 +1,222 @@
 
-# Phase 2: Planner Overhaul -- Pool-Based Tasks, Plan Publishing, Coaching Integration
 
-This phase transforms the Planner from a basic task generator into a full team workflow engine. It covers 5 sub-features: pool-based lead breakdown, team plan publishing, follow-up auto-inclusion, coaching/ticket integration, and the "My Game Plan" tab for seniors/TLs.
+# Phase 3: Notifications, Calendar, Action Audit, Productivity KPI
 
----
-
-## 2A. Pool-Based Task Generation with Lead Breakdown
-
-**What changes:** When a plan specifies "70% zero pool", the system queries the `leads_database` for students assigned to the target user (by CRM name), filters by pool category (using `class_consumption_this_month`), calculates the count (e.g., 70% of zero-pool students), and creates a task with specific Student IDs listed as action items.
-
-**Backend (Edge Function):** `supabase/functions/generate-game-plan/index.ts`
-- After authorization, query `leads_database` where `cm_name = targetUserCrmName`
-- For each pool distribution entry:
-  - Pool 0: filter `class_consumption_this_month = 0`
-  - Pool 1-7: filter `class_consumption_this_month BETWEEN 1 AND 7`
-  - Pool 8+: filter `class_consumption_this_month >= 8`
-- Calculate percentage: e.g., 70% of 50 zero-pool students = 35 students
-- Select the first N students (ordered by `last_contact_date ASC` to prioritize least-recently-contacted)
-- Store selected Student IDs and names as structured JSON in the task description
-- Each pool task gets an `action_items` JSONB field with the student list
-
-**Database:** Add `action_items` column (JSONB, nullable) to `game_plan_tasks` table to store the breakdown of specific students per task.
+This phase adds the monitoring and audit infrastructure layer. It covers 5 sub-features: a real-time notification system, sound alerts, a calendar view for tasks, action audit logging, and a productivity KPI tab on the Metrics Dashboard.
 
 ---
 
-## 2B. Plan Publishing (Team Leader to Team)
+## 3A. Notification System
 
-**What changes:** Team Leaders can create a plan template with pool distributions and manual tasks, then "Publish to Team" to generate individual plans for each team member. They can exclude specific agents. Senior Agents get a "Publish to Small Team" option limited to their assigned small team members.
+**What changes:** A new `notifications` table stores system-generated alerts, and a `NotificationBell` component in the header replaces the current static bell icon with a live, clickable notification panel.
 
-**New component:** `src/components/planner/TeamPlanPublisher.tsx`
-- Renders a dialog with:
-  - Pool distribution sliders (same as existing Manual Plan)
-  - Manual tasks section
-  - Team member checkbox list (fetched via `get_team_member_ids` for TLs or `get_small_team_members` for Seniors)
-  - "Select All" / "Deselect All" controls
-  - "Publish" button
-- On publish, calls a new edge function `publish-team-plan`
-
-**New edge function:** `supabase/functions/publish-team-plan/index.ts`
-- Accepts: `planDate`, `poolDistributions`, `manualTasks`, `targetUserIds[]` (array of selected team members), `excludedUserIds[]`
-- Authentication: requires TL+ role
-- Authorization: verifies all target users are in caller's hierarchy
-- For each target user:
-  1. Resolves their CRM name from profiles
-  2. Calls the same pool-based logic as `generate-game-plan` (queries leads_database, calculates student breakdowns)
-  3. Auto-includes follow-ups and coaching tickets (logic from 2C and 2D below)
-  4. Creates/updates `daily_game_plans` and `game_plan_tasks` for that user
-- Returns summary of plans created per user
-
-**Frontend changes:** `src/pages/Planner.tsx`
-- Add "Publish to Team" button (visible for TL+) next to existing buttons
-- Integrate `TeamPlanPublisher` dialog
-- In the "Team Plans" tab (currently placeholder), show a list of published plans with status per team member
-
----
-
-## 2C. Follow-Up Auto-Inclusion
-
-**What changes:** The `generate-game-plan` edge function automatically checks for customer follow-ups due on the plan date and inserts them as priority tasks.
-
-**Backend logic in `generate-game-plan/index.ts`:**
-- Current code already queries `follow_up_schedules` -- enhance it to ALSO check `customers` table:
-  - Query `customers` where `created_by = userId` AND `follow_up_day` matches the day-of-week for `planDate` (e.g., "Monday")
-  - For each matching customer, create a follow-up task with `scheduled_time = follow_up_time`
-  - These tasks get `priority = 0` (highest) to appear at top of the schedule
-- Deduplicate: if a follow-up already exists in `follow_up_schedules` for the same customer and date, don't create a duplicate
-
----
-
-## 2D. Coaching Ticket and Ticket Auto-Integration
-
-**What changes:** Open coaching tickets and support tickets assigned to a user are automatically included as booked tasks in their daily plan.
-
-**Backend logic in `generate-game-plan/index.ts`:**
-- Query `coaching_tickets` where `agent_id = userId` AND `status = 'pending'` AND (`scheduled_date = planDate` OR `scheduled_date IS NULL`)
-  - Create a "coaching" task for the agent
-  - ALSO create a corresponding task for the coach (`created_by` field) -- requires creating/updating their plan too
-- Query `tickets` where `assigned_to = userId` AND `status IN ('open', 'in_progress')`
-  - Current code queries `submitted_by` -- change to `assigned_to` for correct behavior
-  - Create a "ticket" task for each open ticket
-- Coaching and ticket tasks appear as "booked" (non-deletable) slots in the plan
-
-**Frontend:** In the task card rendering in `Planner.tsx`, add a "Booked" badge for coaching and ticket tasks, and prevent deletion of auto-generated tasks.
-
----
-
-## 2E. "My Game Plan" Tab for Seniors/TLs
-
-**What changes:** Seniors and TLs see two tabs: "My Game Plan" (their personal daily workflow) and "Team Plans" (plans they created/manage for their team).
-
-**Frontend changes in `src/pages/Planner.tsx`:**
-- Rename existing tabs:
-  - For Seniors/TLs: "My Game Plan" + "Team Plans"
-  - For Agents/Trainees: Only "My Daily Workflow"
-- "Team Plans" tab content:
-  - Fetch all `daily_game_plans` for today where `created_by = currentUser` or `user_id` is in hierarchy
-  - Show a card per team member with task summary (total tasks, completed, overdue)
-  - Click a member card to expand and see their task list (read-only for agents' tasks, editable for plans they published)
-  - Seniors see only their small team members; TLs see the full team
-
----
-
-## Database Migration
+**Database (new table):**
 
 ```text
-ALTER TABLE game_plan_tasks ADD COLUMN IF NOT EXISTS action_items JSONB DEFAULT '[]';
-ALTER TABLE game_plan_tasks ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT FALSE;
-ALTER TABLE game_plan_tasks ADD COLUMN IF NOT EXISTS source_type TEXT DEFAULT 'manual';
--- source_type: 'manual', 'pool_distribution', 'follow_up', 'coaching', 'ticket', 'published'
+CREATE TABLE public.notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'system',
+    -- types: 'task_due', 'plan_published', 'ticket_assigned', 'coaching_booked', 'follow_up_due', 'system'
+  source_type TEXT,
+    -- e.g. 'game_plan_tasks', 'tickets', 'coaching_tickets'
+  source_id UUID,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- RLS: users see their own; management can insert for hierarchy
+-- Enable realtime for live updates
+ALTER PUBLICATION supabase_realtime ADD TABLE public.notifications;
+```
+
+**New component:** `src/components/layout/NotificationBell.tsx`
+- Replaces the hardcoded bell in `MainLayout.tsx`
+- Queries `notifications` where `user_id = auth.uid()` and `is_read = false` for the badge count
+- On click, opens a popover/dropdown with recent notifications (last 20)
+- Each notification shows title, message, time ago, and a "Mark read" button
+- "Mark all read" button at the top
+- Uses Supabase Realtime to subscribe to new notifications in real time
+- When a new notification arrives, updates the unread count badge instantly
+
+**Notification creation logic (server-side):**
+- Modify `publish-team-plan` edge function: after creating plans, insert a notification for each target user ("Your daily plan has been published")
+- Modify `generate-game-plan` edge function: if coaching tickets are auto-integrated, insert a notification for both the agent and the coach
+- Client-side: when a ticket is assigned (in Tickets page), insert a notification for the assignee
+- The nightly `process-daily-tasks` function: insert notifications for overdue tasks when it runs
+
+---
+
+## 3B. Sound Alerts
+
+**What changes:** When a new notification arrives via Realtime, play a short browser audio alert if the user's `sound_alerts` setting is enabled.
+
+**Implementation in `NotificationBell.tsx`:**
+- Read the user's `sound_alerts` preference from `user_settings` table (column already exists, defaults to `false`)
+- When the Realtime subscription fires a new notification:
+  - If `sound_alerts === true`, play a notification sound using the Web Audio API (generate a short beep tone programmatically -- no external audio file needed)
+- The `SystemSettings.tsx` page already has a toggle for `sound_alerts`; no UI changes needed there
+
+---
+
+## 3C. Calendar Integration
+
+**What changes:** Add a calendar view to the Planner page as a third tab ("Calendar"), showing today's tasks as time-slot events.
+
+**New component:** `src/components/planner/PlannerCalendar.tsx`
+- Uses the existing `react-day-picker` Calendar component for date selection
+- Below the calendar, renders a vertical time-slot grid (6 AM to 10 PM in 30-min increments)
+- Tasks from `game_plan_tasks` are positioned in the grid based on `scheduled_time` and `estimated_duration_minutes`
+- Color-coded by task type (same colors as existing: blue for lead_work, green for follow_up, orange for ticket, purple for coaching)
+- Clicking a task shows its detail (same expand/collapse as in the task list view)
+- Booked (locked) tasks show with a lock icon overlay
+- Overdue tasks show with a red border
+
+**Frontend changes in `src/pages/Planner.tsx`:**
+- Add a "Calendar" tab trigger after "My Game Plan" and "Team Plans"
+- Calendar tab content renders the `PlannerCalendar` component, passing the current tasks array
+- Date selection in the calendar re-fetches tasks for the selected date
+
+---
+
+## 3D. Action Audit Logging
+
+**What changes:** A new `user_action_log` table tracks all significant user operations, and a `useAuditLog` hook provides a simple interface for components to log actions.
+
+**Database (new table):**
+
+```text
+CREATE TABLE public.user_action_log (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL,
+  action_type TEXT NOT NULL,
+    -- 'button_click', 'form_submit', 'status_change', 'data_change', 'navigation'
+  action_detail TEXT NOT NULL,
+    -- Human-readable description, e.g. "Completed task: Call Zero Pool Students"
+  target_entity TEXT,
+    -- 'ticket', 'customer', 'task', 'coaching', 'plan', 'user'
+  target_id UUID,
+  metadata JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- RLS: Users can insert their own; Admins can view all; Management can view hierarchy
+```
+
+**New hook:** `src/hooks/useAuditLog.ts`
+- Exposes `logAction(actionType, actionDetail, targetEntity?, targetId?, metadata?)` function
+- Automatically includes the current user's ID from AuthContext
+- Inserts into `user_action_log` asynchronously (fire-and-forget, no blocking)
+- Silently catches errors to avoid disrupting user experience
+
+**Integration points (add `logAction` calls to existing components):**
+- `Planner.tsx`: Log task complete, task start, plan generate, plan publish
+- `Tickets.tsx`: Log ticket create, ticket assign, status change
+- `StartLiveCall.tsx`: Log call start, call end, remark submit
+- `Monitor.tsx`: Log audit start, audit submit, coaching ticket create
+- `MyCustomers.tsx`: Log customer profile create, update
+- `AdminDashboard.tsx`: Log user create, user delete, profile edit
+
+**Admin visibility:**
+- Extend the existing `AdminActivityHistory.tsx` component to ALSO query `user_action_log` and show it in a second sub-tab ("All User Actions") alongside the existing admin-only audit log
+- Add new action type configs for the user action types
+
+---
+
+## 3E. Productivity KPI on Metrics Dashboard
+
+**What changes:** Add a "Productivity" tab to the MetricsDashboard page (visible for Team Leaders and above) that reads from the existing `task_productivity_metrics` table.
+
+**New component:** `src/components/dashboard/ProductivityKPIView.tsx`
+- Fetches `task_productivity_metrics` for the date range (last 7 days and last 30 days toggleable)
+- For Team Leaders: shows metrics for all team members (via hierarchy query)
+- For Seniors: shows metrics for small team members only
+- Displays:
+  - Summary cards: Avg Tasks Planned, Avg Tasks Completed, On-Time Rate %, Avg Productivity Score
+  - Per-agent breakdown table: Agent Name, Tasks Planned, Completed, On-Time, Overdue, Rolled Over, Productivity Score
+  - Trend chart (using existing Recharts): daily productivity_score over time, with lines per agent or aggregated team view
+  - Duration analysis: total_estimated_minutes vs total_actual_minutes comparison (bar chart)
+
+**Frontend changes in `src/pages/MetricsDashboard.tsx`:**
+- Add "Productivity" tab trigger to the TL+/Manager/Trainer views (3 existing tabs + 1 new)
+- Tab content renders the `ProductivityKPIView` component
+
+---
+
+## Database Migration Summary
+
+```text
+-- 1. Notifications table
+CREATE TABLE public.notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'system',
+  source_type TEXT,
+  source_id UUID,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+-- Users can view their own notifications
+CREATE POLICY "Users can view own notifications" ON public.notifications
+  FOR SELECT USING (auth.uid() = user_id);
+
+-- Users can update (mark read) their own notifications
+CREATE POLICY "Users can update own notifications" ON public.notifications
+  FOR UPDATE USING (auth.uid() = user_id);
+
+-- Authenticated users can insert notifications (for cross-user notification creation)
+CREATE POLICY "Authenticated can insert notifications" ON public.notifications
+  FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+
+-- Admin can delete notifications
+CREATE POLICY "Admin can delete notifications" ON public.notifications
+  FOR DELETE USING (has_role(auth.uid(), 'admin'::app_role));
+
+-- Restrictive base policy
+CREATE POLICY "Require auth for notifications" ON public.notifications
+  AS RESTRICTIVE FOR ALL USING (auth.uid() IS NOT NULL);
+
+-- Enable realtime
+ALTER PUBLICATION supabase_realtime ADD TABLE public.notifications;
+
+-- 2. User action log table
+CREATE TABLE public.user_action_log (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL,
+  action_type TEXT NOT NULL,
+  action_detail TEXT NOT NULL,
+  target_entity TEXT,
+  target_id UUID,
+  metadata JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.user_action_log ENABLE ROW LEVEL SECURITY;
+
+-- Users can insert their own logs
+CREATE POLICY "Users can insert own action logs" ON public.user_action_log
+  FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+-- Users can view their own logs
+CREATE POLICY "Users can view own action logs" ON public.user_action_log
+  FOR SELECT USING (auth.uid() = user_id);
+
+-- Admin can view all logs
+CREATE POLICY "Admin can view all action logs" ON public.user_action_log
+  FOR SELECT USING (has_role(auth.uid(), 'admin'::app_role));
+
+-- Management can view hierarchy logs
+CREATE POLICY "Management can view hierarchy logs" ON public.user_action_log
+  FOR SELECT USING (user_id IN (SELECT get_hierarchy_members(auth.uid())));
+
+-- Restrictive base policy
+CREATE POLICY "Require auth for action logs" ON public.user_action_log
+  AS RESTRICTIVE FOR ALL USING (auth.uid() IS NOT NULL);
 ```
 
 ---
@@ -116,21 +225,28 @@ ALTER TABLE game_plan_tasks ADD COLUMN IF NOT EXISTS source_type TEXT DEFAULT 'm
 
 | File | Action | Description |
 |------|--------|-------------|
-| `supabase/migrations/...` | CREATE | Add action_items, is_locked, source_type to game_plan_tasks |
-| `supabase/functions/generate-game-plan/index.ts` | MODIFY | Pool-based lead breakdown, follow-up auto-inclusion, coaching/ticket integration, fix ticket query to use assigned_to |
-| `supabase/functions/publish-team-plan/index.ts` | CREATE | New edge function for batch plan publishing to team |
-| `supabase/config.toml` | MODIFY | Add publish-team-plan entry |
-| `src/components/planner/TeamPlanPublisher.tsx` | CREATE | Team plan publishing dialog with member selection |
-| `src/pages/Planner.tsx` | MODIFY | Add Publish button, enhance Team Plans tab, add task detail view with action items breakdown |
-| `src/components/planner/AIPlannerChat.tsx` | MINOR | No major changes needed -- AI generate already produces structured tasks |
-| `src/components/planner/TargetUserSelector.tsx` | MINOR | Already works for single-user selection; TeamPlanPublisher handles multi-select separately |
+| `supabase/migrations/...` | CREATE | notifications + user_action_log tables with RLS |
+| `src/components/layout/NotificationBell.tsx` | CREATE | Live notification bell with popover, realtime subscription, sound alerts |
+| `src/components/layout/MainLayout.tsx` | MODIFY | Replace static bell with NotificationBell component |
+| `src/components/planner/PlannerCalendar.tsx` | CREATE | Calendar time-slot view for daily tasks |
+| `src/pages/Planner.tsx` | MODIFY | Add Calendar tab |
+| `src/hooks/useAuditLog.ts` | CREATE | Action logging hook |
+| `src/components/dashboard/ProductivityKPIView.tsx` | CREATE | Productivity metrics with charts and per-agent breakdown |
+| `src/pages/MetricsDashboard.tsx` | MODIFY | Add Productivity tab for TL+ roles |
+| `src/components/admin/AdminActivityHistory.tsx` | MODIFY | Add sub-tab for user action logs |
+| `supabase/functions/publish-team-plan/index.ts` | MODIFY | Insert notifications on plan publish |
+| `supabase/functions/generate-game-plan/index.ts` | MODIFY | Insert notifications for coaching auto-integration |
+| `src/pages/Planner.tsx` | MODIFY | Add audit logging calls for task actions |
 
 ---
 
 ## Implementation Sequence
 
-1. Database migration (add columns to game_plan_tasks)
-2. Modify `generate-game-plan` edge function (pool breakdown, follow-ups, coaching, tickets)
-3. Create `publish-team-plan` edge function + config.toml update
-4. Create `TeamPlanPublisher.tsx` component
-5. Update `Planner.tsx` (Publish button, Team Plans tab, task detail with action items)
+1. Database migration (create notifications + user_action_log tables)
+2. Create `NotificationBell.tsx` with realtime + sound alerts, update `MainLayout.tsx`
+3. Create `useAuditLog.ts` hook, integrate into key pages
+4. Create `PlannerCalendar.tsx`, add Calendar tab to `Planner.tsx`
+5. Create `ProductivityKPIView.tsx`, add Productivity tab to `MetricsDashboard.tsx`
+6. Update edge functions (publish-team-plan, generate-game-plan) to create notifications
+7. Extend `AdminActivityHistory.tsx` with user action log sub-tab
+
