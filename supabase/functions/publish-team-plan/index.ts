@@ -411,6 +411,20 @@ serve(async (req) => {
             .insert(tasks.map(task => ({ ...task, plan_id: planId, user_id: targetUserId })));
         }
 
+        // Insert notification for target user
+        try {
+          await supabaseAdmin.from('notifications').insert({
+            user_id: targetUserId,
+            title: 'Daily Plan Published',
+            message: `Your daily game plan for ${planDate} has been published with ${tasks.length} tasks.`,
+            type: 'plan_published',
+            source_type: 'daily_game_plans',
+            source_id: planId,
+          });
+        } catch (notifErr) {
+          console.warn('Failed to insert notification for', targetUserId, notifErr);
+        }
+
         results.push({ userId: targetUserId, crmName, taskCount: tasks.length, success: true });
       } catch (err: any) {
         console.error('Error publishing plan for user', targetUserId, ':', err.message);

@@ -11,6 +11,7 @@ import { LeadershipDashboard } from '@/components/dashboard/LeadershipDashboard'
 import { ConformanceDashboard } from '@/components/dashboard/ConformanceDashboard';
 import { ExportReportsPanel } from '@/components/dashboard/ExportReportsPanel';
 import { MetricsExcelImporter } from '@/components/dashboard/MetricsExcelImporter';
+import { ProductivityKPIView } from '@/components/dashboard/ProductivityKPIView';
 
 export default function MetricsDashboard() {
   const { role } = useAuth();
@@ -98,6 +99,7 @@ export default function MetricsDashboard() {
             <TabsTrigger value="performance">Team Performance</TabsTrigger>
             <TabsTrigger value="leadership">Leadership Dashboard</TabsTrigger>
             <TabsTrigger value="conformance">Conformance</TabsTrigger>
+            <TabsTrigger value="productivity">Productivity</TabsTrigger>
           </TabsList>
 
           <TabsContent value="performance">
@@ -110,6 +112,10 @@ export default function MetricsDashboard() {
 
           <TabsContent value="conformance">
             <ConformanceDashboard />
+          </TabsContent>
+
+          <TabsContent value="productivity">
+            <ProductivityKPIView />
           </TabsContent>
         </Tabs>
       </div>
@@ -146,6 +152,7 @@ export default function MetricsDashboard() {
           <TabsTrigger value="performance">Team Performance</TabsTrigger>
           <TabsTrigger value="leadership">Leadership Dashboard</TabsTrigger>
           <TabsTrigger value="conformance">Conformance</TabsTrigger>
+          <TabsTrigger value="productivity">Productivity</TabsTrigger>
         </TabsList>
 
         <TabsContent value="performance">
@@ -158,6 +165,10 @@ export default function MetricsDashboard() {
 
         <TabsContent value="conformance">
           <ConformanceDashboard />
+        </TabsContent>
+
+        <TabsContent value="productivity">
+          <ProductivityKPIView />
         </TabsContent>
       </Tabs>
 
