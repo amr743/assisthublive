@@ -1241,6 +1241,7 @@ export type Database = {
       }
       game_plan_tasks: {
         Row: {
+          action_items: Json | null
           actual_end_time: string | null
           actual_start_time: string | null
           alarm_enabled: boolean | null
@@ -1251,6 +1252,7 @@ export type Database = {
           due_at: string | null
           estimated_duration_minutes: number | null
           id: string
+          is_locked: boolean | null
           is_overdue: boolean | null
           original_plan_id: string | null
           plan_id: string | null
@@ -1258,12 +1260,14 @@ export type Database = {
           priority: number | null
           rolled_from_date: string | null
           scheduled_time: string | null
+          source_type: string | null
           status: string | null
           task_type: string
           title: string
           user_id: string
         }
         Insert: {
+          action_items?: Json | null
           actual_end_time?: string | null
           actual_start_time?: string | null
           alarm_enabled?: boolean | null
@@ -1274,6 +1278,7 @@ export type Database = {
           due_at?: string | null
           estimated_duration_minutes?: number | null
           id?: string
+          is_locked?: boolean | null
           is_overdue?: boolean | null
           original_plan_id?: string | null
           plan_id?: string | null
@@ -1281,12 +1286,14 @@ export type Database = {
           priority?: number | null
           rolled_from_date?: string | null
           scheduled_time?: string | null
+          source_type?: string | null
           status?: string | null
           task_type: string
           title: string
           user_id: string
         }
         Update: {
+          action_items?: Json | null
           actual_end_time?: string | null
           actual_start_time?: string | null
           alarm_enabled?: boolean | null
@@ -1297,6 +1304,7 @@ export type Database = {
           due_at?: string | null
           estimated_duration_minutes?: number | null
           id?: string
+          is_locked?: boolean | null
           is_overdue?: boolean | null
           original_plan_id?: string | null
           plan_id?: string | null
@@ -1304,6 +1312,7 @@ export type Database = {
           priority?: number | null
           rolled_from_date?: string | null
           scheduled_time?: string | null
+          source_type?: string | null
           status?: string | null
           task_type?: string
           title?: string
