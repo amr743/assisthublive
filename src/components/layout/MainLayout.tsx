@@ -1,10 +1,9 @@
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from './AppSidebar';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
-import { Bell } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { UniversalSearch } from './UniversalSearch';
 import { LanguageToggle } from './LanguageToggle';
+import { NotificationBell } from './NotificationBell';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -67,12 +66,7 @@ export function MainLayout({
               <LanguageToggle />
               
               {/* Notification Bell */}
-              <Button variant="ghost" size="icon" className="relative">
-                <Bell className="h-5 w-5" />
-                <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
-                  3
-                </span>
-              </Button>
+              <NotificationBell />
               
               {/* Dev Role Switcher - kept for testing */}
               

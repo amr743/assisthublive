@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Calendar, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight } from 'lucide-react';
+import { Calendar as CalendarIcon, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight, CalendarDays } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,6 +16,8 @@ import { format } from 'date-fns';
 import { AIPlannerChat } from '@/components/planner/AIPlannerChat';
 import { TargetUserSelector } from '@/components/planner/TargetUserSelector';
 import { TeamPlanPublisher } from '@/components/planner/TeamPlanPublisher';
+import { PlannerCalendar } from '@/components/planner/PlannerCalendar';
+import { useAuditLog } from '@/hooks/useAuditLog';
 import {
   Dialog,
   DialogContent,
@@ -70,6 +72,7 @@ const DEFAULT_POOLS: PoolDistribution[] = [
 
 export default function Planner() {
   const { role, profile, user } = useAuth();
+  const { logAction } = useAuditLog();
   const [activeTab, setActiveTab] = useState('my-plan');
   const [pools, setPools] = useState<PoolDistribution[]>(DEFAULT_POOLS);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -86,6 +89,7 @@ export default function Planner() {
   const [targetCrmName, setTargetCrmName] = useState<string | null>(null);
   const [teamPlans, setTeamPlans] = useState<TeamMemberPlan[]>([]);
   const [expandedActionItems, setExpandedActionItems] = useState<Set<string>>(new Set());
+  const [calendarDate, setCalendarDate] = useState(new Date());
 
   // Role-based tab name
   const isBasicAgent = role === 'agent' || role === 'trainee';
@@ -268,6 +272,7 @@ export default function Planner() {
         setManualTaskTime('09:00');
         setManualTaskDuration(30);
         setShowManualDialog(false);
+        logAction('form_submit', 'Generated manual game plan', 'plan', undefined, { taskCount: data.tasks?.length });
       } else {
         toast.error(data?.message || 'Failed to generate plan');
       }
@@ -366,6 +371,7 @@ export default function Planner() {
         t.id === taskId ? { ...t, status: 'completed' } : t
       ));
       toast.success('Task completed!');
+      logAction('status_change', `Completed task: ${task?.title || taskId}`, 'task', taskId);
     } catch (error) {
       console.error('Error completing task:', error);
     }
@@ -387,6 +393,8 @@ export default function Planner() {
         t.id === taskId ? { ...t, status: 'in_progress', actual_start_time: new Date().toISOString() } : t
       ));
       toast.success('Task started!');
+      const task = tasks.find(t => t.id === taskId);
+      logAction('status_change', `Started task: ${task?.title || taskId}`, 'task', taskId);
     } catch (error) {
       console.error('Error starting task:', error);
     }
@@ -714,13 +722,17 @@ export default function Planner() {
             {isBasicAgent ? 'My Daily Workflow' : 'My Game Plan'}
           </TabsTrigger>
           {!isBasicAgent && <TabsTrigger value="team-plans">Team Plans</TabsTrigger>}
+          <TabsTrigger value="calendar">
+            <CalendarDays className="h-4 w-4 mr-1" />
+            Calendar
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="my-plan" className="space-y-4">
           {!planExists && tasks.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
-                <Calendar className="h-12 w-12 text-muted-foreground mb-4" />
+                <CalendarIcon className="h-12 w-12 text-muted-foreground mb-4" />
                 <h3 className="text-lg font-semibold mb-2">No Plan Generated Yet</h3>
                 <p className="text-muted-foreground text-center mb-4">
                   {canGeneratePlans 
@@ -815,6 +827,14 @@ export default function Planner() {
             </div>
           </TabsContent>
         )}
+
+        <TabsContent value="calendar">
+          <PlannerCalendar
+            tasks={tasks}
+            selectedDate={calendarDate}
+            onDateChange={(date) => setCalendarDate(date)}
+          />
+        </TabsContent>
       </Tabs>
     </div>
   );

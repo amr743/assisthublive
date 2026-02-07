@@ -1970,6 +1970,42 @@ export type Database = {
         }
         Relationships: []
       }
+      notifications: {
+        Row: {
+          created_at: string
+          id: string
+          is_read: boolean
+          message: string
+          source_id: string | null
+          source_type: string | null
+          title: string
+          type: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_read?: boolean
+          message: string
+          source_id?: string | null
+          source_type?: string | null
+          title: string
+          type?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_read?: boolean
+          message?: string
+          source_id?: string | null
+          source_type?: string | null
+          title?: string
+          type?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       password_reset_otp: {
         Row: {
           attempts: number
@@ -2593,6 +2629,39 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      user_action_log: {
+        Row: {
+          action_detail: string
+          action_type: string
+          created_at: string
+          id: string
+          metadata: Json | null
+          target_entity: string | null
+          target_id: string | null
+          user_id: string
+        }
+        Insert: {
+          action_detail: string
+          action_type: string
+          created_at?: string
+          id?: string
+          metadata?: Json | null
+          target_entity?: string | null
+          target_id?: string | null
+          user_id: string
+        }
+        Update: {
+          action_detail?: string
+          action_type?: string
+          created_at?: string
+          id?: string
+          metadata?: Json | null
+          target_entity?: string | null
+          target_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
       }
       user_google_tokens: {
         Row: {

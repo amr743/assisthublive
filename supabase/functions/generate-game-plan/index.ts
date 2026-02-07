@@ -565,6 +565,22 @@ serve(async (req) => {
 
     console.log('Game plan generated:', { userId, planDate, taskCount: tasks.length, createdBy: authenticatedUserId, crmName });
 
+    // Insert notification if plan was created for another user
+    if (userId !== authenticatedUserId) {
+      try {
+        await supabaseAdmin.from('notifications').insert({
+          user_id: userId,
+          title: 'Game Plan Generated',
+          message: `A game plan with ${tasks.length} tasks has been created for ${planDate}.`,
+          type: 'plan_published',
+          source_type: 'daily_game_plans',
+          source_id: planId,
+        });
+      } catch (notifErr) {
+        console.warn('Failed to insert notification:', notifErr);
+      }
+    }
+
     return new Response(
       JSON.stringify({
         success: true,
