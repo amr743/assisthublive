@@ -1,174 +1,136 @@
 
 
-# Phase 3: Knowledge Base OS Frontend
+# KB Publish Pack v1 -- Implementation Plan
 
 ## Summary
 
-Rewrite the Knowledge Base page from a flat article list into a full "KB Operating System" with hierarchical navigation (Category > Topic > Article), four view modes (Quick Answer, Workflow, Learning, Analytics), smart search powered by the `kb-smart-search` edge function, and an AI Copilot panel powered by `kb-copilot-answer`. This phase requires no database changes -- all tables and edge functions are already deployed from Phases 1-2.
+Seed 75+ knowledge articles into the existing KB system as published, searchable content. This requires expanding the category/topic taxonomy, creating a backend edge function for admin one-click seeding, adding an admin UI button in System Settings, and ensuring the existing KB frontend renders them immediately.
+
+The existing `knowledge_articles` table schema, KB OS frontend (Phase 3), and edge functions are already deployed and working. No structural database changes are needed -- only data insertion and a new edge function + admin UI.
 
 ---
 
 ## Current State
 
-- `KnowledgeBase.tsx`: Flat page with hardcoded CATEGORIES array, local keyword search, create dialog, NotionSearchModal, DataverseImportModal
-- Database: `kb_categories` and `kb_topics` tables exist but are empty. 3 articles exist without topics/categories assigned
-- Edge functions deployed: `kb-smart-search`, `kb-copilot-answer`, `kb-generate-embeddings`
-- No frontend currently calls these edge functions
+**What exists:**
+- 5 categories: Service Calls, Sales & Referrals, Technical Support, Customer Management, Policies & Guidelines
+- 15 topics (3 per category)
+- 3 legacy articles (no article_number, no topic_id assigned, already published)
+- Full KB OS frontend with Category sidebar, 4 view modes, Smart Search, AI Copilot
+- `knowledge_articles` table with all needed columns: article_number, title, content, summary, topic_id, is_published, visibility, tags
 
-## What Gets Built
+**What's missing:**
+- 4 new categories needed for the article pack
+- ~12 new topics needed
+- 75 articles to insert with content, article numbers, and topic assignments
+- Admin UI to trigger the seed operation
+- Edge function to perform the upsert
 
-### 1. Seed Initial Categories and Topics (Database Migration)
+---
 
-Insert starter data into `kb_categories` and `kb_topics` so the UI has content to render immediately:
+## Step 1: Expand Category and Topic Taxonomy
 
-**Categories:**
-| # | Name | Slug | Icon |
-|---|------|------|------|
-| 1 | Service Calls | service-calls | phone icon |
-| 2 | Sales & Referrals | sales | dollar icon |
-| 3 | Technical Support | technical | wrench icon |
-| 4 | Customer Management | customer-management | user icon |
-| 5 | Policies & Guidelines | policies | clipboard icon |
+Add 4 new categories and remap existing ones to match the article pack structure:
 
-**Topics (2-3 per category):**
-- Service Calls: Call Handling, Scheduling, Follow-ups
-- Sales & Referrals: Referral Program, Promotions, Lead Management
-- Technical Support: App Issues, Connection Problems, Account Access
-- Customer Management: Profile Updates, Complaints, Retention
-- Policies & Guidelines: Company Policies, Quality Standards, SOP
+| New Category | Slug | Maps To |
+|---|---|---|
+| First Call & Onboarding | first-call-onboarding | NEW (articles 1101-1107, 1201-1203) |
+| Class Consumption & Warnings | class-consumption | NEW (articles 1301-1802) |
+| Soft Skills & CX | soft-skills-cx | NEW (articles 3101-3402) |
+| Adults Business English | adults-business-english | NEW (articles 014-019) |
 
-### 2. Rewrite `KnowledgeBase.tsx` Page
+Existing categories are reused:
+- Service Calls -> Call Handling & SOP articles (1001-2003)
+- Customer Management -> Customer Retention & Escalation articles (3001-3004)
+- Sales & Referrals -> Fixed Schedule & Referral Program articles (1901-2601)
+- Technical Support -> Testing & Technical Troubleshooting articles (2801-3003)
 
-Replace the entire page with a new layout:
+New topics per category:
+- **Service Calls**: "SOP Calls" (new), keep existing "Call Handling"
+- **Customer Management**: keep existing "Retention"
+- **First Call & Onboarding**: "Introduction & Setup", "Scheduling & Activation", "Follow-up & Coordination"
+- **Class Consumption & Warnings**: "Consumption Monitoring", "Low Consumption", "High Consumption", "Warnings & Policies"
+- **Sales & Referrals**: "Fixed Schedule", "Referral Strategy", "Referral Validation", keep existing topics
+- **Soft Skills & CX**: "Empathy & CARE", "Ownership & Proactivity", "Call Flow & Transitions", "Concern Handling"
+- **Technical Support**: "Oral Tests", "App Troubleshooting", "Time Zone Issues"
+- **Adults Business English**: "Product Knowledge", "Course Framework"
 
-```
-+------------------------------------------+
-| Header: KB title + View Mode Tabs + New  |
-+------+-----------------------------------+
-| Left |  Smart Search Bar                 |
-| Cat  |  [Copilot Toggle Button]          |
-| Tree |                                   |
-|      |  Main Content Area                |
-|      |  (changes by view mode)           |
-|      |                                   |
-|      |  [Copilot Panel - slide-in right] |
-+------+-----------------------------------+
-```
+---
 
-**State management:**
-- `viewMode`: 'quick-answer' | 'workflow' | 'learning' | 'analytics'
-- `selectedCategoryId`: string | null
-- `selectedTopicId`: string | null
-- `selectedArticle`: full article object | null
-- `searchQuery` + `searchResults`: for smart search
-- `copilotOpen`: boolean
+## Step 2: Create `seed-kb-articles` Edge Function
 
-### 3. New Components (~12 files)
+A new edge function that:
 
-**Navigation & Layout:**
-- `KBCategorySidebar.tsx` -- Collapsible category/topic tree using Collapsible component. Fetches from `kb_categories` + `kb_topics`. Shows article counts per topic.
-- `KBViewModeSelector.tsx` -- Tab bar with 4 modes. Analytics mode only visible to admin/quality/blm/lnd_management roles.
-- `KBSmartSearchBar.tsx` -- Search input that calls `kb-smart-search` edge function with debounce. Shows loading spinner and result count.
+1. Accepts a POST request from an authenticated admin user
+2. Verifies the caller has the `admin` role (via service role key lookup)
+3. Inserts/upserts categories, topics, and articles in sequence
+4. Uses `article_number` as the unique key for upsert logic -- if an article with that number exists, update its content; if not, insert it
+5. Sets `is_published = true` and `visibility = 'all'` for all articles
+6. Returns counts: categories created, topics created, articles inserted, articles updated
+7. Fires embedding generation for each new article (fire-and-forget calls to `kb-generate-embeddings`)
 
-**Quick Answer Mode:**
-- `QuickAnswerView.tsx` -- Default view. Shows search results or all articles for selected category/topic. Each result is an `ArticleQuickCard`.
-- `ArticleQuickCard.tsx` -- Compact card: article number badge, title, summary (TL;DR), category badge, "View Scripts" and "View Workflow" action buttons. Clicking expands to full article detail.
+The function will contain the full article pack data (75 articles) as a hardcoded array within the function. Each article includes:
+- `article_number` (e.g., "KB-1001")
+- `title`
+- `content` (short operational content -- 2-5 paragraphs per article)
+- `summary` (TL;DR one-liner)
+- `tags` (array of relevant keywords)
+- `category_slug` and `topic_slug` (for mapping to parent records)
+- `difficulty_level` (beginner/intermediate/advanced)
 
-**Workflow Mode:**
-- `WorkflowView.tsx` -- Shows articles filtered to those with workflows. Displays step cards when an article is selected.
-- `WorkflowStepCard.tsx` -- Individual step: step number, title, description, SLA badge (if set), escalation rule (if set), required fields checklist.
+---
 
-**Learning Mode:**
-- `LearningModuleView.tsx` -- Articles shown as learning cards, grouped by difficulty level (beginner/intermediate/advanced). Full content with practice prompts.
+## Step 3: Admin UI -- "Seed KB Articles" Button
 
-**Analytics Mode (Admin only):**
-- `KBAnalyticsDashboard.tsx` -- Charts using Recharts: top searched queries from `kb_search_queries`, article view counts from `knowledge_articles.view_count`, copilot usage from `kb_usage_events`, "no-result" queries panel.
+Add a "Knowledge Base Management" card to the System Settings page (visible only to admin role) with:
 
-**AI Copilot:**
-- `KBCopilotPanel.tsx` -- Slide-in right panel with chat interface. Calls `kb-copilot-answer` edge function. Shows structured response: answer text with [KB-xxx] citations rendered as clickable badges, next actions list, related articles.
+- "Seed KB Pack v1" button with a confirmation dialog
+- On click: calls the `seed-kb-articles` edge function
+- Shows a progress/loading state during execution
+- Displays results toast: "Seeded X articles (Y new, Z updated) across N categories"
+- A secondary "View Knowledge Base" link button to navigate to /knowledge-base after seeding
 
-**Article Detail:**
-- `ArticleDetailView.tsx` -- Full article view with tabs: Content, Scripts (from `kb_article_scripts`), Workflow (from `kb_article_workflows`), Assets (from `kb_article_assets`), KPIs (from `kb_article_kpis`). Includes TTS button, back navigation.
+---
 
-### 4. Article Management Dialog Update
+## Step 4: Ensure KB Frontend Renders New Articles
 
-Update the existing create article dialog to:
-- Select a Topic (from `kb_topics`) instead of hardcoded category
-- Add summary field (TL;DR)
-- Add difficulty level selector
-- Add visibility selector (all/management/admin)
-- Trigger embedding generation after create
+The existing QuickAnswerView already queries `knowledge_articles` filtered by `is_published = true` and ordered by `article_number`. The KBCategorySidebar fetches from `kb_categories` and `kb_topics`. Both will automatically pick up the new data after seeding.
 
-### 5. Keep Existing Integrations
-
-- `NotionSearchModal` -- kept in header actions
-- `DataverseImportModal` -- kept in header actions (admin/trainer only)
-- `TextToSpeechButton` -- used in article detail view
-
-### 6. View Mode Access by Role
-
-| Mode | Allowed Roles |
-|------|--------------|
-| Quick Answer | All authenticated users |
-| Workflow | All authenticated users |
-| Learning | All authenticated users |
-| Analytics | admin, quality, business_line_manager, lnd_management |
+Minor adjustments needed:
+- Increase the article fetch limit from 50 to 200 in QuickAnswerView (to show all 75+ articles)
+- Ensure category sidebar shows article counts correctly for new categories
 
 ---
 
 ## File Changes
 
 | File | Action | Description |
-|------|--------|-------------|
-| Database migration | CREATE | Seed kb_categories (5 rows) + kb_topics (~15 rows) |
-| `src/pages/KnowledgeBase.tsx` | REWRITE | Full KB OS page with view modes, sidebar, copilot |
-| `src/components/knowledge-base/KBCategorySidebar.tsx` | CREATE | Category/Topic tree navigation |
-| `src/components/knowledge-base/KBViewModeSelector.tsx` | CREATE | View mode tab bar |
-| `src/components/knowledge-base/KBSmartSearchBar.tsx` | CREATE | Smart search calling edge function |
-| `src/components/knowledge-base/QuickAnswerView.tsx` | CREATE | Default quick answer mode |
-| `src/components/knowledge-base/ArticleQuickCard.tsx` | CREATE | Compact article card |
-| `src/components/knowledge-base/WorkflowView.tsx` | CREATE | Workflow mode with step cards |
-| `src/components/knowledge-base/WorkflowStepCard.tsx` | CREATE | Individual workflow step |
-| `src/components/knowledge-base/LearningModuleView.tsx` | CREATE | Learning mode |
-| `src/components/knowledge-base/KBAnalyticsDashboard.tsx` | CREATE | Analytics dashboard |
-| `src/components/knowledge-base/KBCopilotPanel.tsx` | CREATE | AI Copilot slide-in panel |
-| `src/components/knowledge-base/ArticleDetailView.tsx` | CREATE | Full article view with tabs |
-
-**Total: 1 migration + 1 page rewrite + 11 new components**
+|---|---|---|
+| `supabase/functions/seed-kb-articles/index.ts` | CREATE | Edge function with full article pack data + upsert logic |
+| `supabase/config.toml` | MODIFY | Add `[functions.seed-kb-articles]` entry |
+| `src/pages/SystemSettings.tsx` | MODIFY | Add KB Management card with seed button (admin only) |
+| `src/components/knowledge-base/QuickAnswerView.tsx` | MODIFY | Increase fetch limit from 50 to 200 |
 
 ---
 
-## Technical Details
+## Article Content Strategy
 
-### Data Fetching Strategy
+Each of the 75 articles will have:
+- A concise title matching the user's spec (e.g., "SOP Calls: Customer Contact Attempt Protocol")
+- A TL;DR summary (1-2 sentences)
+- Operational content (2-5 paragraphs covering the key procedures, rules, or framework)
+- Tags for searchability (e.g., ["sop", "call", "contact", "protocol"])
+- Difficulty level (mostly "beginner" for SOPs, "intermediate" for frameworks, "advanced" for strategy)
 
-- Categories + topics: fetched once on mount via Supabase client, cached in state
-- Articles: fetched per-topic or all, with client-side filtering for quick responsiveness
-- Smart search: debounced calls to `kb-smart-search` edge function (300ms delay)
-- Copilot: calls `kb-copilot-answer` edge function on user submit, maintains conversation history in state
-- Analytics: fetches from `kb_usage_events`, `kb_search_queries`, and `knowledge_articles.view_count`
-- View count increment: fires a lightweight update when article is viewed (`view_count + 1`)
+Content will be practical and aligned with 51Talk KSA operations -- covering call handling SOPs, customer retention workflows, referral program mechanics, class consumption rules, soft skills frameworks (CARE), technical troubleshooting scripts, and adults business English product knowledge.
 
-### Copilot Response Rendering
+---
 
-The `kb-copilot-answer` function returns structured JSON:
-```json
-{
-  "answer": "Text with [KB-001] inline citations...",
-  "cited_articles": [{"article_number": "KB-001", "title": "..."}],
-  "next_actions": [{"type": "script", "label": "...", "detail": "..."}],
-  "related_articles": [{"article_number": "KB-002", "title": "..."}],
-  "confidence": "high"
-}
-```
+## Technical Notes
 
-Citations like `[KB-001]` in the answer text will be parsed and rendered as clickable Badge components that navigate to the article detail view.
-
-### Role-Based View Filtering
-
-Uses the existing `useAuth()` hook to get the user's role. The Analytics tab is conditionally shown only for admin, quality, business_line_manager, and lnd_management roles. Article visibility filtering (all/management/admin) is applied server-side via the edge function, with a client-side fallback.
-
-### Embedding Generation
-
-When an admin/trainer creates a new article, the frontend will call the `kb-generate-embeddings` edge function with the new article's ID after successful insert. This is a fire-and-forget call -- the article is immediately available for keyword search while the embedding generates asynchronously.
+- The `created_by` field on `knowledge_articles` requires a valid user UUID. The edge function will use the authenticated admin's user ID as the creator.
+- Article numbers use the format "KB-XXXX" (e.g., "KB-1001", "KB-014") to match the user's numbering scheme.
+- The existing RLS policy "Authenticated users can view published articles" ensures all logged-in users can see the seeded articles.
+- The "Trainers and Admins can manage articles" policy ensures only admin/trainer roles can trigger the seed operation.
+- Embedding generation is triggered asynchronously after seeding -- articles are immediately searchable by keyword, and semantic search becomes available as embeddings complete.
 
