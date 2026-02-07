@@ -31,7 +31,7 @@ interface UserSettings {
 const defaultSettings: UserSettings = {
   email_notifications: true,
   push_notifications: true,
-  sound_alerts: false,
+  sound_alerts: true,
   two_factor_enabled: false,
   session_timeout_enabled: true,
 };
@@ -240,15 +240,11 @@ export default function SystemSettings() {
         )}
       </Tabs>
 
-      {/* AI Troubleshooting Panel - Available to all users */}
-      <TroubleshootingPanel />
-
-      {/* KB Management - Admin only */}
-      {canAccessAIControl && <KBManagementPanel />}
-
-      {/* Admin-only sections */}
+      {/* Admin-only bottom panels: Troubleshooting, KB Management, Integration, Deployment, Architecture */}
       {canAccessArchitecture && (
         <>
+          <TroubleshootingPanel />
+          <KBManagementPanel />
           <IntegrationFlowDashboard />
           <DeploymentStatusPanel />
           <SystemArchitecturePanel />

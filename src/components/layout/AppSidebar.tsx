@@ -41,6 +41,7 @@ import {
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { StatusSelector } from '@/components/dashboard/StatusSelector';
 import logo51Talk from '@/assets/51talk-logo.jpg';
+import { useTranslation } from '@/hooks/useTranslation';
 
 const roleLabels: Record<AppRole, string> = {
   business_line_manager: 'Business Line Manager',
@@ -56,6 +57,26 @@ const roleLabels: Record<AppRole, string> = {
   trainer: 'Trainer',
   trainee: 'Trainee',
   quality: 'Quality'
+};
+
+// Map nav slugs to translation keys
+const navTranslationKeys: Record<string, string> = {
+  'dashboard': 'nav.home',
+  'start-live-call': 'nav.startLiveCall',
+  'monitor': 'nav.monitor',
+  'metrics-dashboard': 'nav.metricsDashboard',
+  'web-rater': 'nav.webRater',
+  'coaching-hub': 'nav.coachingHub',
+  'tickets': 'nav.tickets',
+  'audit-history': 'nav.auditHistory',
+  'customer-feedback': 'nav.customerFeedback',
+  'knowledge-base': 'nav.knowledgeBase',
+  '51talk-assist': 'nav.51talkAssist',
+  'admin-dashboard': 'nav.adminDashboard',
+  'role-overview': 'nav.roleOverview',
+  'planner': 'nav.planner',
+  'system-settings': 'nav.systemSettings',
+  'sharepoint-database': 'nav.sharepointDatabase',
 };
 
 // Define tab access permissions based on role
@@ -126,6 +147,7 @@ export function AppSidebar() {
   const { profile, role, signOut } = useAuth();
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
+  const { t } = useTranslation();
 
   const hasAccess = (slug: string) => {
     if (slug === 'dashboard') return true;
@@ -150,7 +172,13 @@ export function AppSidebar() {
   const renderNavItems = (items: NavItem[]) => (
     <SidebarMenu>
       {items.map((item) => {
-        const displayTitle = item.dynamicTitle ? item.dynamicTitle(role) : item.title;
+        const translationKey = navTranslationKeys[item.slug];
+        const dynamicKeys: Record<string, string> = {
+          'tickets': role && ['agent', 'trainee'].includes(role) ? 'nav.myRequests' : 'nav.tickets',
+          'planner': role && ['agent', 'trainee'].includes(role) ? 'nav.myDailyWorkflow' : 'nav.planner',
+        };
+        const finalKey = dynamicKeys[item.slug] || translationKey;
+        const displayTitle = finalKey ? t(finalKey, item.dynamicTitle ? item.dynamicTitle(role) : item.title) : (item.dynamicTitle ? item.dynamicTitle(role) : item.title);
         return (
           <SidebarMenuItem key={item.title}>
             <SidebarMenuButton asChild>

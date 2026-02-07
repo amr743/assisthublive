@@ -20,6 +20,7 @@ interface LeadRecord {
   pool_category?: string;
   follow_up_status?: string;
   last_contact_date?: string;
+  student_level?: string;
 }
 
 interface ImportResult {
@@ -52,13 +53,14 @@ export function LeadsImporter() {
       return {
         student_id: findValue(['studentid', 'student_id', 'id', 'sid']) || '',
         student_name: findValue(['studentname', 'student_name', 'name']),
-        cm_name: findValue(['cmname', 'cm_name', 'crm', 'crmname', 'agent']),
+        cm_name: findValue(['cmname', 'cm_name', 'crm', 'crmname', 'agent', 'thelastcurrentnameofthelpassigned', 'thelastcurrentnameofthelpemployeeassigned', 'lpemployee', 'lpname']),
         team_name: findValue(['teamname', 'team_name', 'team']),
-        class_consumption_this_month: parseFloat(findValue(['classconsumptionthismonth', 'class_consumption_this_month', 'consumption', 'monthconsumption'])) || 0,
+        class_consumption_this_month: parseFloat(findValue(['classconsumptionthismonth', 'class_consumption_this_month', 'consumption', 'monthconsumption', 'classconsumptionlastmonth', 'class_consumption_last_month'])) || 0,
         class_consumption_total: parseFloat(findValue(['classconsumptiontotal', 'class_consumption_total', 'totalconsumption'])) || 0,
         pool_category: findValue(['poolcategory', 'pool_category', 'pool', 'category']),
         follow_up_status: findValue(['followupstatus', 'follow_up_status', 'status', 'followup']),
         last_contact_date: findValue(['lastcontactdate', 'last_contact_date', 'lastcontact']),
+        student_level: findValue(['studentlevel', 'student_level', 'level', 'currentlevel']),
       };
     }).filter(lead => lead.student_id);
   };
@@ -144,6 +146,7 @@ export function LeadsImporter() {
                   pool_category: lead.pool_category,
                   follow_up_status: lead.follow_up_status,
                   last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
+                  student_level: lead.student_level,
                   import_batch_id: batchId,
                   import_date: new Date().toISOString().split('T')[0],
                   updated_at: new Date().toISOString()
