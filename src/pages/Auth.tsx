@@ -56,17 +56,25 @@ export default function Auth() {
     setFormLoading(true);
 
     try {
-      let email = identifier;
+      const trimmedIdentifier = identifier.trim();
+      let email = trimmedIdentifier;
 
       // Check if identifier is a CRM name (no @ symbol)
-      if (!identifier.includes('@')) {
+      if (!trimmedIdentifier.includes('@')) {
         // Look up the email using secure RPC function (bypasses RLS for login)
         const { data: profile, error: profileError } = await supabase
-          .rpc('get_login_email_by_crm', { crm_name_input: identifier })
-          .single();
+          .rpc('get_login_email_by_crm', { crm_name_input: trimmedIdentifier })
+          .maybeSingle();
 
-        if (profileError || !profile) {
-          toast.error('CRM Name not found. Please check your credentials.');
+        if (profileError) {
+          console.error('CRM lookup error:', profileError);
+          toast.error('Login service error. Please try again.');
+          setFormLoading(false);
+          return;
+        }
+
+        if (!profile) {
+          toast.error('CRM Name not found or account is deactivated. Please contact your Team Leader.');
           setFormLoading(false);
           return;
         }

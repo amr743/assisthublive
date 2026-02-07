@@ -123,13 +123,13 @@ export function CreateCredentialForm() {
 
       const { data, error } = await supabase.functions.invoke('create-user-credentials', {
         body: {
-          employeeName,
-          crmName,
-          position,
+          employeeName: employeeName.trim(),
+          crmName: crmName.trim(),
+          position: position.trim(),
           role,
-          gmail: gmail || null,
-          fiftyoneEmail: fiftyoneEmail || null,
-          phoneNumber: phoneNumber || null,
+          gmail: gmail?.trim() || null,
+          fiftyoneEmail: fiftyoneEmail?.trim() || null,
+          phoneNumber: phoneNumber?.trim() || null,
         },
         headers: {
           Authorization: `Bearer ${session.access_token}`,
