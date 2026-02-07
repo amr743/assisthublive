@@ -16,6 +16,7 @@ import {
   Database,
   LogOut,
   Shield,
+  Contact,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -63,6 +64,7 @@ const roleLabels: Record<AppRole, string> = {
 const navTranslationKeys: Record<string, string> = {
   'dashboard': 'nav.home',
   'start-live-call': 'nav.startLiveCall',
+  'my-customers': 'nav.myCustomers',
   'monitor': 'nav.monitor',
   'metrics-dashboard': 'nav.metricsDashboard',
   'web-rater': 'nav.webRater',
@@ -82,6 +84,7 @@ const navTranslationKeys: Record<string, string> = {
 // Define tab access permissions based on role
 const tabPermissions: Record<string, AppRole[]> = {
   'start-live-call': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'my-customers': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'monitor': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
   'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
@@ -109,6 +112,7 @@ interface NavItem {
 const mainNavItems: NavItem[] = [
   { title: 'Home', url: '/', icon: Home, slug: 'dashboard' },
   { title: 'Start Live Call', url: '/start-live-call', icon: PhoneCall, slug: 'start-live-call' },
+  { title: 'My Customers', url: '/my-customers', icon: Contact, slug: 'my-customers' },
   { title: 'Monitor', url: '/monitor', icon: Monitor, slug: 'monitor' },
   { title: 'Metrics Dashboard', url: '/metrics-dashboard', icon: BarChart3, slug: 'metrics-dashboard' },
   { title: 'Web Rater', url: '/web-rater', icon: Star, slug: 'web-rater' },

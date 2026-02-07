@@ -28,6 +28,7 @@ import RoleOverview from "./pages/RoleOverview";
 import Planner from "./pages/Planner";
 import SystemSettings from "./pages/SystemSettings";
 import SharePointDatabase from "./pages/SharePointDatabase";
+import MyCustomers from "./pages/MyCustomers";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -50,6 +51,11 @@ const App = () => (
                 <Route path="/start-live-call" element={
                   <ProtectedRoute>
                     <MainLayout><StartLiveCall /></MainLayout>
+                  </ProtectedRoute>
+                } />
+                <Route path="/my-customers" element={
+                  <ProtectedRoute>
+                    <MainLayout><MyCustomers /></MainLayout>
                   </ProtectedRoute>
                 } />
                 <Route path="/customer/:id" element={

@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { Upload, FileSpreadsheet, CheckCircle, AlertCircle, Users } from 'lucide-react';
+import { Upload, FileSpreadsheet, CheckCircle, AlertCircle, Users, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -28,18 +28,21 @@ interface ImportResult {
   imported: number;
   updated: number;
   failed: number;
+  profilesCreated: number;
+  profilesUpdated: number;
   errors: string[];
 }
 
 export function LeadsImporter() {
   const [isImporting, setIsImporting] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [progressLabel, setProgressLabel] = useState('');
   const [result, setResult] = useState<ImportResult | null>(null);
   const [previewData, setPreviewData] = useState<LeadRecord[]>([]);
+  const [allParsedData, setAllParsedData] = useState<LeadRecord[]>([]);
 
   const parseExcelData = (data: any[]): LeadRecord[] => {
     return data.map(row => {
-      // Try to match common column names
       const findValue = (keys: string[]) => {
         for (const key of keys) {
           const found = Object.keys(row).find(k => 
@@ -54,12 +57,12 @@ export function LeadsImporter() {
         student_id: findValue(['studentid', 'student_id', 'id', 'sid']) || '',
         student_name: findValue(['studentname', 'student_name', 'name']),
         cm_name: findValue(['cmname', 'cm_name', 'crm', 'crmname', 'agent', 'thelastcurrentnameofthelpassigned', 'thelastcurrentnameofthelpemployeeassigned', 'lpemployee', 'lpname']),
-        team_name: findValue(['teamname', 'team_name', 'team']),
-        class_consumption_this_month: parseFloat(findValue(['classconsumptionthismonth', 'class_consumption_this_month', 'consumption', 'monthconsumption', 'classconsumptionlastmonth', 'class_consumption_last_month'])) || 0,
-        class_consumption_total: parseFloat(findValue(['classconsumptiontotal', 'class_consumption_total', 'totalconsumption'])) || 0,
+        team_name: findValue(['teamname', 'team_name', 'team', 'lastcurrentassignedlpemployeegroupname']),
+        class_consumption_this_month: parseFloat(findValue(['classconsumptionthismonth', 'class_consumption_this_month', 'classconsumptionlastmonth', 'class_consumption_last_month']) || '0') || 0,
+        class_consumption_total: parseFloat(findValue(['totalnumberofcards', 'classconsumptiontotal', 'class_consumption_total', 'totalconsumption']) || '0') || 0,
         pool_category: findValue(['poolcategory', 'pool_category', 'pool', 'category']),
         follow_up_status: findValue(['followupstatus', 'follow_up_status', 'status', 'followup']),
-        last_contact_date: findValue(['lastcontactdate', 'last_contact_date', 'lastcontact']),
+        last_contact_date: findValue(['lastcontactdate', 'last_contact_date', 'lastcontact', 'lplastnotetime']),
         student_level: findValue(['studentlevel', 'student_level', 'level', 'currentlevel']),
       };
     }).filter(lead => lead.student_id);
@@ -71,8 +74,8 @@ export function LeadsImporter() {
 
     setResult(null);
     setProgress(0);
+    setProgressLabel('');
 
-    // Check file type
     const isCSV = file.name.endsWith('.csv');
     const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
 
@@ -87,6 +90,7 @@ export function LeadsImporter() {
       complete: (results) => {
         const leads = parseExcelData(results.data);
         setPreviewData(leads.slice(0, 10));
+        setAllParsedData(leads);
         toast.success(`Parsed ${leads.length} leads. Ready to import.`);
       },
       error: (error) => {
@@ -96,89 +100,158 @@ export function LeadsImporter() {
   }, []);
 
   const handleImport = async () => {
-    if (previewData.length === 0) {
+    if (allParsedData.length === 0) {
       toast.error('No data to import');
       return;
     }
-
-    const fileInput = document.getElementById('leads-file') as HTMLInputElement;
-    const file = fileInput?.files?.[0];
-    if (!file) return;
 
     setIsImporting(true);
     setProgress(0);
     setResult(null);
 
     const importResult: ImportResult = {
-      total: 0,
+      total: allParsedData.length,
       imported: 0,
       updated: 0,
       failed: 0,
+      profilesCreated: 0,
+      profilesUpdated: 0,
       errors: []
     };
 
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: async (results) => {
-        const leads = parseExcelData(results.data);
-        importResult.total = leads.length;
+    const batchSize = 50;
 
-        const { data: { user } } = await supabase.auth.getUser();
-        const batchId = crypto.randomUUID();
+    // Phase 1: Import leads into leads_database
+    setProgressLabel('Importing leads...');
+    for (let i = 0; i < allParsedData.length; i += batchSize) {
+      const batch = allParsedData.slice(i, i + batchSize);
+      
+      for (const lead of batch) {
+        try {
+          const { error } = await supabase
+            .from('leads_database')
+            .upsert({
+              student_id: lead.student_id,
+              student_name: lead.student_name,
+              cm_name: lead.cm_name,
+              team_name: lead.team_name,
+              class_consumption_this_month: lead.class_consumption_this_month,
+              class_consumption_total: lead.class_consumption_total,
+              pool_category: lead.pool_category,
+              follow_up_status: lead.follow_up_status,
+              last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
+              student_level: lead.student_level,
+              import_batch_id: crypto.randomUUID(),
+              import_date: new Date().toISOString().split('T')[0],
+              updated_at: new Date().toISOString()
+            }, {
+              onConflict: 'student_id'
+            });
 
-        // Process in batches
-        const batchSize = 50;
-        for (let i = 0; i < leads.length; i += batchSize) {
-          const batch = leads.slice(i, i + batchSize);
-          
-          for (const lead of batch) {
-            try {
-              const { error } = await supabase
-                .from('leads_database')
-                .upsert({
-                  student_id: lead.student_id,
-                  student_name: lead.student_name,
-                  cm_name: lead.cm_name,
-                  team_name: lead.team_name,
-                  class_consumption_this_month: lead.class_consumption_this_month,
-                  class_consumption_total: lead.class_consumption_total,
-                  pool_category: lead.pool_category,
-                  follow_up_status: lead.follow_up_status,
-                  last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
-                  student_level: lead.student_level,
-                  import_batch_id: batchId,
-                  import_date: new Date().toISOString().split('T')[0],
-                  updated_at: new Date().toISOString()
-                }, {
-                  onConflict: 'student_id'
-                });
-
-              if (error) {
-                importResult.failed++;
-                importResult.errors.push(`${lead.student_id}: ${error.message}`);
-              } else {
-                importResult.imported++;
-              }
-            } catch (err: any) {
-              importResult.failed++;
-              importResult.errors.push(`${lead.student_id}: ${err.message}`);
-            }
+          if (error) {
+            importResult.failed++;
+            importResult.errors.push(`${lead.student_id}: ${error.message}`);
+          } else {
+            importResult.imported++;
           }
-
-          setProgress(Math.round(((i + batch.length) / leads.length) * 100));
-        }
-
-        setResult(importResult);
-        setIsImporting(false);
-        
-        if (importResult.failed === 0) {
-          toast.success(`Successfully imported ${importResult.imported} leads`);
-        } else {
-          toast.warning(`Imported ${importResult.imported} leads, ${importResult.failed} failed`);
+        } catch (err: any) {
+          importResult.failed++;
+          importResult.errors.push(`${lead.student_id}: ${err.message}`);
         }
       }
-    });
+
+      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 50));
+    }
+
+    // Phase 2: Smart sync — create/update customer profiles
+    setProgressLabel('Syncing customer profiles...');
+    
+    // Build a map of CRM name → user_id
+    const uniqueCrmNames = [...new Set(allParsedData.map(l => l.cm_name).filter(Boolean))] as string[];
+    const crmToUserId = new Map<string, string>();
+
+    // Batch lookup CRM names in profiles
+    if (uniqueCrmNames.length > 0) {
+      const { data: profileMatches } = await supabase
+        .from('profiles')
+        .select('user_id, crm_name')
+        .in('crm_name', uniqueCrmNames);
+
+      if (profileMatches) {
+        for (const p of profileMatches) {
+          if (p.crm_name) {
+            crmToUserId.set(p.crm_name.toLowerCase(), p.user_id);
+          }
+        }
+      }
+    }
+
+    // Now sync each lead to customer profile
+    for (let i = 0; i < allParsedData.length; i += batchSize) {
+      const batch = allParsedData.slice(i, i + batchSize);
+
+      for (const lead of batch) {
+        if (!lead.cm_name) continue;
+        
+        const userId = crmToUserId.get(lead.cm_name.toLowerCase());
+        if (!userId) continue; // No matching user found
+
+        try {
+          // Check if customer profile exists for this student + user
+          const { data: existing } = await supabase
+            .from('customers')
+            .select('id')
+            .eq('student_id', lead.student_id)
+            .eq('created_by', userId)
+            .maybeSingle();
+
+          if (existing) {
+            // Update existing profile with fresh data
+            const { error } = await supabase
+              .from('customers')
+              .update({
+                student_level: lead.student_level || null,
+                class_consumption_pct: lead.class_consumption_this_month ?? null,
+                pool_category: lead.pool_category || null,
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', existing.id);
+
+            if (!error) importResult.profilesUpdated++;
+          } else {
+            // Create new customer profile from lead data
+            const { error } = await supabase
+              .from('customers')
+              .insert({
+                student_id: lead.student_id,
+                name: lead.student_name || `Student ${lead.student_id}`,
+                age: 0,
+                phone: '—',
+                student_level: lead.student_level || null,
+                class_consumption_pct: lead.class_consumption_this_month ?? null,
+                pool_category: lead.pool_category || null,
+                created_by: userId,
+              });
+
+            if (!error) importResult.profilesCreated++;
+          }
+        } catch (err: any) {
+          console.error('Profile sync error for', lead.student_id, err.message);
+        }
+      }
+
+      setProgress(50 + Math.round(((i + batch.length) / allParsedData.length) * 50));
+    }
+
+    setResult(importResult);
+    setIsImporting(false);
+    setProgressLabel('');
+    
+    if (importResult.failed === 0) {
+      toast.success(`Imported ${importResult.imported} leads. Created ${importResult.profilesCreated} profiles, updated ${importResult.profilesUpdated}.`);
+    } else {
+      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
+    }
   };
 
   return (
@@ -189,7 +262,7 @@ export function LeadsImporter() {
           Leads Database Import
         </CardTitle>
         <CardDescription>
-          Upload daily leads data from Excel/CSV files
+          Upload daily leads data from Excel/CSV. Customer profiles are auto-synced to assigned agents.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -217,9 +290,9 @@ export function LeadsImporter() {
         </div>
 
         {/* Preview */}
-        {previewData.length > 0 && (
+        {previewData.length > 0 && !isImporting && !result && (
           <div className="space-y-2">
-            <h4 className="text-sm font-medium">Preview (first 10 records)</h4>
+            <h4 className="text-sm font-medium">Preview (first 10 of {allParsedData.length} records)</h4>
             <ScrollArea className="h-[200px] border rounded-lg">
               <div className="p-2 space-y-2">
                 {previewData.map((lead, idx) => (
@@ -227,13 +300,13 @@ export function LeadsImporter() {
                     <div>
                       <p className="font-medium text-sm">{lead.student_name || lead.student_id}</p>
                       <p className="text-xs text-muted-foreground">
-                        ID: {lead.student_id} • CM: {lead.cm_name || 'N/A'}
+                        ID: {lead.student_id} • LP: {lead.cm_name || 'N/A'} • Level: {lead.student_level || '—'}
                       </p>
                     </div>
                     <div className="text-right">
                       <Badge variant="outline">{lead.pool_category || 'No Pool'}</Badge>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Consumption: {lead.class_consumption_this_month || 0}%
+                        Consumption: {lead.class_consumption_this_month || 0}
                       </p>
                     </div>
                   </div>
@@ -245,7 +318,8 @@ export function LeadsImporter() {
               disabled={isImporting}
               className="w-full"
             >
-              {isImporting ? 'Importing...' : 'Import All Leads'}
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Import All Leads & Sync Profiles
             </Button>
           </div>
         )}
@@ -255,7 +329,7 @@ export function LeadsImporter() {
           <div className="space-y-2">
             <Progress value={progress} />
             <p className="text-sm text-center text-muted-foreground">
-              Importing... {progress}%
+              {progressLabel} {progress}%
             </p>
           </div>
         )}
@@ -263,18 +337,22 @@ export function LeadsImporter() {
         {/* Results */}
         {result && (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-primary">{result.imported}</p>
-                <p className="text-xs text-muted-foreground">Imported</p>
-              </div>
-              <div className="bg-muted/50 rounded-lg p-3 text-center">
-                <p className="text-2xl font-bold text-warning">{result.updated}</p>
-                <p className="text-xs text-muted-foreground">Updated</p>
+                <p className="text-xs text-muted-foreground">Leads Imported</p>
               </div>
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-destructive">{result.failed}</p>
                 <p className="text-xs text-muted-foreground">Failed</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-green-600">{result.profilesCreated}</p>
+                <p className="text-xs text-muted-foreground">Profiles Created</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-amber-600">{result.profilesUpdated}</p>
+                <p className="text-xs text-muted-foreground">Profiles Updated</p>
               </div>
             </div>
             

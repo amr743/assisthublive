@@ -1,0 +1,297 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Users, Search, ExternalLink, Phone, BookOpen } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
+
+interface CustomerRow {
+  id: string;
+  student_id: string;
+  name: string;
+  phone: string;
+  student_level: string | null;
+  class_consumption_pct: number | null;
+  pool_category: string | null;
+  follow_up_plan: string | null;
+  follow_up_day: string | null;
+  behavior_remark: string | null;
+  created_by: string;
+  updated_at: string;
+}
+
+export default function MyCustomers() {
+  const { user, role } = useAuth();
+  const navigate = useNavigate();
+  const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [filteredCustomers, setFilteredCustomers] = useState<CustomerRow[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [poolFilter, setPoolFilter] = useState<string>('all');
+  const [sortField, setSortField] = useState<string>('updated_at');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
+  const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
+
+  useEffect(() => {
+    fetchCustomers();
+  }, [user]);
+
+  const fetchCustomers = async () => {
+    if (!user) return;
+    setIsLoading(true);
+    try {
+      // RLS handles visibility: agents see own, TLs see team, management sees all
+      const { data, error } = await supabase
+        .from('customers')
+        .select('id, student_id, name, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at')
+        .order('updated_at', { ascending: false })
+        .limit(500);
+
+      if (error) throw error;
+      setCustomers(data || []);
+      setFilteredCustomers(data || []);
+    } catch (error: any) {
+      console.error('Error fetching customers:', error);
+      toast.error('Failed to load customers');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let result = [...customers];
+
+    // Search filter
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter(c =>
+        c.student_id.toLowerCase().includes(q) ||
+        c.name.toLowerCase().includes(q) ||
+        (c.phone && c.phone.includes(q))
+      );
+    }
+
+    // Pool filter
+    if (poolFilter !== 'all') {
+      result = result.filter(c => {
+        const consumption = c.class_consumption_pct ?? 0;
+        if (poolFilter === '0') return consumption === 0;
+        if (poolFilter === '1-7') return consumption >= 1 && consumption <= 7;
+        if (poolFilter === '8+') return consumption >= 8;
+        return true;
+      });
+    }
+
+    // Sort
+    result.sort((a, b) => {
+      let aVal: any = a[sortField as keyof CustomerRow];
+      let bVal: any = b[sortField as keyof CustomerRow];
+      if (aVal == null) aVal = '';
+      if (bVal == null) bVal = '';
+      if (typeof aVal === 'string') aVal = aVal.toLowerCase();
+      if (typeof bVal === 'string') bVal = bVal.toLowerCase();
+      if (sortDir === 'asc') return aVal > bVal ? 1 : -1;
+      return aVal < bVal ? 1 : -1;
+    });
+
+    setFilteredCustomers(result);
+  }, [searchQuery, poolFilter, sortField, sortDir, customers]);
+
+  const getPoolBadge = (consumption: number | null) => {
+    if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
+    if (consumption === 0) return <Badge variant="destructive">Zero Pool</Badge>;
+    if (consumption >= 1 && consumption <= 7) return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Pool 1-7</Badge>;
+    if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
+    return <Badge variant="outline">{consumption}</Badge>;
+  };
+
+  const handleSort = (field: string) => {
+    if (sortField === field) {
+      setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(field);
+      setSortDir('asc');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold text-foreground">My Customers</h1>
+        <p className="text-muted-foreground">
+          {isManagement ? 'All customer profiles in your scope' : 'Your assigned customer profiles'}
+        </p>
+      </div>
+
+      {/* Filters */}
+      <Card>
+        <CardContent className="pt-4">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search by Student ID, Name, or Phone..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+            <Select value={poolFilter} onValueChange={setPoolFilter}>
+              <SelectTrigger className="w-[180px]">
+                <SelectValue placeholder="Filter by Pool" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Pools</SelectItem>
+                <SelectItem value="0">Zero Pool</SelectItem>
+                <SelectItem value="1-7">Pool 1-7</SelectItem>
+                <SelectItem value="8+">Pool 8+</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Stats */}
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{customers.length}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Zero Pool</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-destructive">
+              {customers.filter(c => (c.class_consumption_pct ?? 0) === 0).length}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Pool 1-7</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-amber-600">
+              {customers.filter(c => {
+                const v = c.class_consumption_pct ?? 0;
+                return v >= 1 && v <= 7;
+              }).length}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Pool 8+</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-600">
+              {customers.filter(c => (c.class_consumption_pct ?? 0) >= 8).length}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Customer Table */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Customer Profiles</CardTitle>
+          <CardDescription>
+            {filteredCustomers.length} of {customers.length} customers shown
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12 text-muted-foreground">Loading...</div>
+          ) : filteredCustomers.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+              <Users className="h-12 w-12 mb-4 opacity-50" />
+              <p className="text-lg font-medium">No customers found</p>
+              <p className="text-sm">Try adjusting your search or filters</p>
+            </div>
+          ) : (
+            <ScrollArea className="h-[500px]">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('student_id')}>
+                      Student ID {sortField === 'student_id' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('name')}>
+                      Name {sortField === 'name' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
+                    <TableHead>Level</TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_pct')}>
+                      Consumption {sortField === 'class_consumption_pct' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
+                    <TableHead>Pool</TableHead>
+                    <TableHead>Follow-up</TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('updated_at')}>
+                      Last Updated {sortField === 'updated_at' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
+                    <TableHead>Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredCustomers.map((customer) => (
+                    <TableRow key={customer.id} className="cursor-pointer hover:bg-muted/50" onClick={() => navigate(`/customer/${customer.id}`)}>
+                      <TableCell className="font-mono text-sm">{customer.student_id}</TableCell>
+                      <TableCell className="font-medium">{customer.name}</TableCell>
+                      <TableCell>{customer.student_level || '—'}</TableCell>
+                      <TableCell>{customer.class_consumption_pct ?? '—'}</TableCell>
+                      <TableCell>{getPoolBadge(customer.class_consumption_pct)}</TableCell>
+                      <TableCell>
+                        {customer.follow_up_plan ? (
+                          <Badge variant="outline">{customer.follow_up_plan} / {customer.follow_up_day || '—'}</Badge>
+                        ) : '—'}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {new Date(customer.updated_at).toLocaleDateString()}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() => navigate(`/customer/${customer.id}`)}
+                            title="View Profile"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() => navigate(`/start-live-call?customerId=${customer.id}&callType=follow_up`)}
+                            title="Start Call"
+                          >
+                            <Phone className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ScrollArea>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

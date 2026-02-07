@@ -6,52 +6,29 @@ This is a large-scope implementation covering 8 major feature areas. Due to the 
 
 ---
 
-## Phase 1: User Creation + "My Customers" Tab + Leads Smart Sync
+## Phase 1: User Creation + "My Customers" Tab + Leads Smart Sync ✅ COMPLETED
 
-### 1A. Create 51chenling001 (Sophie) as BLM
+### 1A. Create 51chenling001 (Sophie) as BLM ✅
+- Created via create-user-credentials edge function
+- Email: 51chenling001@assisthub.live
+- Assigned as manager of "51talk Youth LOB" business unit
 
-Create user credentials via the `create-user-credentials` edge function:
-- Name: "Sophie"
-- CRM Name: "51chenling001"
-- Role: "business_line_manager"
-- Business Unit: Assign to "ME EGLP" site and link as manager of "51talk Youth LOB"
-- Store gmail_email as "chenling001@51talk.com"
+### 1B. "My Customers" Tab ✅
+- Created `src/pages/MyCustomers.tsx` with searchable, sortable customer table
+- Route `/my-customers` added to App.tsx
+- "My Customers" added to sidebar navigation for all relevant roles
+- Pool-based stats cards (Zero Pool, Pool 1-7, Pool 8+)
+- Links to customer profile and start live call
 
-### 1B. "My Customers" Tab
+### 1C. Leads Database Smart Sync on Import ✅
+- LeadsImporter now has 2-phase import: leads → customer profile sync
+- Looks up CRM names in profiles to find user_id
+- Auto-creates customer profiles for new students
+- Updates existing profiles with fresh student_level and class_consumption_pct
 
-Add a new page `src/pages/MyCustomers.tsx` and route `/my-customers` that:
-- Queries the `customers` table filtered by `created_by = auth.uid()` (agent's own customers)
-- Displays a searchable, sortable table of customer profiles with columns: Student ID, Name, Student Level, Class Consumption %, Pool Category, Last Contact Date
-- Each row links to the existing `/customer/:id` profile page
-- Team Leaders see all customers for their team members
-- Senior Agents see customers for their small team members
-- Add "My Customers" to the sidebar navigation for all users
-
-### 1C. Leads Database Smart Sync on Import
-
-Modify `src/components/sharepoint/LeadsImporter.tsx` to:
-- Parse the uploaded Excel file (the "All Leads" sheet) and recognize columns: "Student ID", "The last (current) name of the LP employee assigned" (maps to CRM name), "Student level", "Class consumption last month"
-- After importing each lead record into `leads_database`:
-  1. Look up the CRM name in `profiles` to find the `user_id`
-  2. Check if a `customers` record exists for this `student_id` and `created_by = user_id`
-  3. If not, auto-create an empty customer profile with `student_id`, `student_level`, `class_consumption_pct`, and `created_by = user_id`
-  4. If exists, update `student_level` and `class_consumption_pct` fields
-- This ensures every Student ID from the leads sheet has a corresponding customer profile linked to the correct agent
-
-### 1D. Link Customer Search to Leads Database
-
-Modify `src/components/live-call/CustomerSearch.tsx`:
-- When searching by Student ID, first check the `customers` table
-- If not found there, call `search_lead_by_student_id` RPC to check the leads database
-- If found in leads, auto-open the profile (even if partially empty) and prompt the user to complete missing fields
-
-### Database Changes (Phase 1)
-
-```text
-- Add 'class_consumption_pct' column to customers table (numeric, nullable)
-  to store the class consumption percentage from leads import
-- Update search_lead_by_student_id RPC to also return cm_name and class_consumption
-```
+### 1D. Link Customer Search to Leads Database ✅
+- CustomerSearch falls back to `search_lead_by_student_id` RPC when not found in customers
+- Shows lead data preview with option to create profile from lead
 
 ---
 
