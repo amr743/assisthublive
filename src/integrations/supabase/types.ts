@@ -969,6 +969,7 @@ export type Database = {
           phone: string
           pool_category: string | null
           student_id: string
+          student_level: string | null
           updated_at: string
         }
         Insert: {
@@ -987,6 +988,7 @@ export type Database = {
           phone: string
           pool_category?: string | null
           student_id: string
+          student_level?: string | null
           updated_at?: string
         }
         Update: {
@@ -1005,6 +1007,7 @@ export type Database = {
           phone?: string
           pool_category?: string | null
           student_id?: string
+          student_level?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -1848,6 +1851,7 @@ export type Database = {
           last_contact_date: string | null
           pool_category: string | null
           student_id: string
+          student_level: string | null
           student_name: string | null
           team_name: string | null
           updated_at: string
@@ -1864,6 +1868,7 @@ export type Database = {
           last_contact_date?: string | null
           pool_category?: string | null
           student_id: string
+          student_level?: string | null
           student_name?: string | null
           team_name?: string | null
           updated_at?: string
@@ -1880,6 +1885,7 @@ export type Database = {
           last_contact_date?: string | null
           pool_category?: string | null
           student_id?: string
+          student_level?: string | null
           student_name?: string | null
           team_name?: string | null
           updated_at?: string
@@ -2936,6 +2942,7 @@ export type Database = {
           last_contact_date: string
           pool_category: string
           student_id: string
+          student_level: string
           student_name: string
           team_name: string
         }[]
