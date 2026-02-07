@@ -1,13 +1,16 @@
 import { useState, useEffect } from 'react';
-import { Users, Shield, Building, GitBranch, ArrowRightLeft, Crown, UserCog } from 'lucide-react';
+import { Users, Shield, Building, GitBranch, ArrowRightLeft, Crown, UserCog, Plus, Trash2, UsersRound } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
 import { CreateCredentialsDialog } from '@/components/role-overview/CreateCredentialsDialog';
 import { OrganizationHierarchy } from '@/components/role-overview/OrganizationHierarchy';
 import { AdminCredentialsManager } from '@/components/role-overview/AdminCredentialsManager';
 import { TeamProfileManager } from '@/components/role-overview/TeamProfileManager';
+import { SmallTeamManager } from '@/components/role-overview/SmallTeamManager';
 import { supabase } from '@/integrations/supabase/client';
 import {
   Table,
@@ -24,6 +27,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
 
@@ -67,11 +90,14 @@ export default function RoleOverview() {
     permissions: 14
   });
 
-  // Admin only can create credentials
+  // Business Unit creation state
+  const [isCreateBUOpen, setIsCreateBUOpen] = useState(false);
+  const [newBUName, setNewBUName] = useState('');
+  const [newBUManagerId, setNewBUManagerId] = useState<string>('');
+  const [isBULoading, setIsBULoading] = useState(false);
+
   const canCreateCredentials = role === 'admin';
-  // Admin, OM, BLM can move agents
   const canMoveAgents = ['admin', 'business_line_manager', 'operation_manager'].includes(role);
-  // Only BLM and Admin can move Team Leaders between business units
   const canMoveTeamLeaders = ['admin', 'business_line_manager'].includes(role);
 
   useEffect(() => {
@@ -80,7 +106,6 @@ export default function RoleOverview() {
 
   const fetchData = async () => {
     try {
-      // Fetch users with roles
       const { data: profilesData } = await supabase
         .from('profiles')
         .select('*');
@@ -113,13 +138,8 @@ export default function RoleOverview() {
         setStats(prev => ({ ...prev, totalUsers: usersWithRoles.length }));
       }
 
-      if (teamsData) {
-        setTeams(teamsData);
-      }
-
-      if (businessUnitsData) {
-        setBusinessUnits(businessUnitsData);
-      }
+      if (teamsData) setTeams(teamsData);
+      if (businessUnitsData) setBusinessUnits(businessUnitsData);
     } catch (error) {
       console.error('Error fetching data:', error);
     } finally {
@@ -133,9 +153,7 @@ export default function RoleOverview() {
         .from('profiles')
         .update({ team_id: newTeamId })
         .eq('user_id', userId);
-
       if (error) throw error;
-
       toast.success('Agent moved to new team successfully');
       fetchData();
     } catch (error: any) {
@@ -149,13 +167,80 @@ export default function RoleOverview() {
         .from('profiles')
         .update({ business_unit_id: newBusinessUnitId })
         .eq('user_id', userId);
-
       if (error) throw error;
-
       toast.success('User moved to new business unit successfully');
       fetchData();
     } catch (error: any) {
       toast.error(error.message || 'Failed to move user');
+    }
+  };
+
+  const handleCreateBusinessUnit = async () => {
+    if (!newBUName.trim()) return;
+    setIsBULoading(true);
+    try {
+      const { data: newBU, error } = await supabase
+        .from('business_units')
+        .insert({
+          name: newBUName.trim(),
+          manager_id: newBUManagerId || null,
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      // Audit log
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('admin_audit_log').insert({
+          admin_id: user.id,
+          action_type: 'create_business_unit',
+          target_type: 'business_unit',
+          target_id: newBU?.id,
+          target_details: {
+            business_unit_name: newBUName.trim(),
+            manager_id: newBUManagerId || null,
+          }
+        });
+      }
+
+      toast.success(`Business Unit "${newBUName.trim()}" created`);
+      setNewBUName('');
+      setNewBUManagerId('');
+      setIsCreateBUOpen(false);
+      fetchData();
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to create business unit');
+    } finally {
+      setIsBULoading(false);
+    }
+  };
+
+  const handleDeleteBusinessUnit = async (buId: string, buName: string) => {
+    try {
+      const { error } = await supabase
+        .from('business_units')
+        .delete()
+        .eq('id', buId);
+
+      if (error) throw error;
+
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('admin_audit_log').insert({
+          admin_id: user.id,
+          action_type: 'delete_business_unit',
+          target_type: 'business_unit',
+          target_id: buId,
+          target_details: { business_unit_name: buName }
+        });
+      }
+
+      toast.success(`Business Unit "${buName}" deleted`);
+      fetchData();
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to delete business unit');
     }
   };
 
@@ -175,36 +260,24 @@ export default function RoleOverview() {
     quality: 'bg-pink-600 text-white'
   };
 
-  // Filter teams based on role
-  // OM can only see teams within their business unit
-  // BLM/Admin can see all teams
-  const getAvailableTeams = () => {
-    if (role === 'operation_manager' && currentProfile?.business_unit_id) {
-      // For OM, filter teams that are in their business unit
-      // This would require teams to have a business_unit_id field
-      // For now, show all teams
-      return teams;
-    }
-    return teams;
-  };
+  const getAvailableTeams = () => teams;
 
-  // Filter users based on role for the table
   const getFilteredUsers = () => {
     let filteredUsers = users;
-    
-    // Filter by selected business unit if not 'all'
     if (selectedBusinessUnit !== 'all') {
       filteredUsers = filteredUsers.filter(u => u.business_unit_id === selectedBusinessUnit);
     }
-    
     return filteredUsers;
   };
 
   const availableTeams = getAvailableTeams();
   const filteredUsers = getFilteredUsers();
-
-  // Check if user is a Team Leader (for BLM's team leader movement feature)
   const isTeamLeader = (userRole: string | undefined) => userRole === 'team_leader';
+
+  // Get managers for BU assignment (BLM/OM roles)
+  const managerCandidates = users.filter(u => 
+    ['business_line_manager', 'operation_manager'].includes(u.role || '')
+  );
 
   return (
     <div className="space-y-6">
@@ -213,7 +286,61 @@ export default function RoleOverview() {
           <h1 className="text-3xl font-bold text-foreground">Role Overview</h1>
           <p className="text-muted-foreground">User roles and permissions management</p>
         </div>
-        {canCreateCredentials && <CreateCredentialsDialog />}
+        <div className="flex items-center gap-2">
+          {role === 'admin' && (
+            <Dialog open={isCreateBUOpen} onOpenChange={setIsCreateBUOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline">
+                  <Building className="mr-2 h-4 w-4" />
+                  Create Business Unit
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Create Business Unit</DialogTitle>
+                  <DialogDescription>
+                    Add a new business unit to the organization structure
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4 py-4">
+                  <div className="space-y-2">
+                    <Label>Business Unit Name</Label>
+                    <Input
+                      value={newBUName}
+                      onChange={(e) => setNewBUName(e.target.value)}
+                      placeholder="e.g., Adult LOB, Kids LOB..."
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Manager (Optional)</Label>
+                    <Select value={newBUManagerId} onValueChange={setNewBUManagerId}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Assign a manager..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">No manager</SelectItem>
+                        {managerCandidates.map(u => (
+                          <SelectItem key={u.user_id} value={u.user_id}>
+                            {u.name} ({(u.role || '').replace('_', ' ')})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button 
+                    onClick={handleCreateBusinessUnit} 
+                    disabled={!newBUName.trim() || isBULoading}
+                  >
+                    Create Business Unit
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
+          {canCreateCredentials && <CreateCredentialsDialog />}
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-4">
@@ -259,6 +386,50 @@ export default function RoleOverview() {
         </Card>
       </div>
 
+      {/* Business Units list for admin with delete */}
+      {role === 'admin' && businessUnits.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Business Units</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-2 md:grid-cols-3">
+              {businessUnits.map(bu => (
+                <div key={bu.id} className="flex items-center justify-between p-3 border rounded-lg">
+                  <div>
+                    <p className="font-medium">{bu.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Manager: {users.find(u => u.user_id === bu.manager_id)?.name || 'None'}
+                    </p>
+                  </div>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button variant="ghost" size="sm">
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Delete Business Unit</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          Are you sure you want to delete "{bu.name}"? Users assigned to this unit will become unassigned.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => handleDeleteBusinessUnit(bu.id, bu.name)}>
+                          Delete
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Tabs defaultValue="hierarchy" className="space-y-4">
         <TabsList>
           <TabsTrigger value="hierarchy">
@@ -287,6 +458,12 @@ export default function RoleOverview() {
               Team Profile
             </TabsTrigger>
           )}
+          {(role === 'admin' || role === 'team_leader') && (
+            <TabsTrigger value="small-teams">
+              <UsersRound className="mr-2 h-4 w-4" />
+              Small Teams
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="hierarchy">
@@ -297,9 +474,7 @@ export default function RoleOverview() {
           <Card>
             <CardHeader>
               <CardTitle>User Directory</CardTitle>
-              <CardDescription>
-                View all users in the organization
-              </CardDescription>
+              <CardDescription>View all users in the organization</CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
@@ -364,9 +539,7 @@ export default function RoleOverview() {
                         <SelectContent>
                           <SelectItem value="all">All Business Units</SelectItem>
                           {businessUnits.map((bu) => (
-                            <SelectItem key={bu.id} value={bu.id}>
-                              {bu.name}
-                            </SelectItem>
+                            <SelectItem key={bu.id} value={bu.id}>{bu.name}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
@@ -387,8 +560,6 @@ export default function RoleOverview() {
                   </TableHeader>
                   <TableBody>
                     {filteredUsers.map((user) => {
-                      // OM can only move agents, seniors, coaches
-                      // BLM can also move team leaders
                       const canMoveThisUser = canMoveTeamLeaders 
                         ? ['agent', 'senior_agent', 'coach', 'team_leader'].includes(user.role || '')
                         : ['agent', 'senior_agent', 'coach'].includes(user.role || '');
@@ -414,9 +585,7 @@ export default function RoleOverview() {
                               </SelectTrigger>
                               <SelectContent>
                                 {availableTeams.map((team) => (
-                                  <SelectItem key={team.id} value={team.id}>
-                                    {team.name}
-                                  </SelectItem>
+                                  <SelectItem key={team.id} value={team.id}>{team.name}</SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
@@ -433,9 +602,7 @@ export default function RoleOverview() {
                                   </SelectTrigger>
                                   <SelectContent>
                                     {businessUnits.map((bu) => (
-                                      <SelectItem key={bu.id} value={bu.id}>
-                                        {bu.name}
-                                      </SelectItem>
+                                      <SelectItem key={bu.id} value={bu.id}>{bu.name}</SelectItem>
                                     ))}
                                   </SelectContent>
                                 </Select>
@@ -468,6 +635,12 @@ export default function RoleOverview() {
         {(role === 'admin' || role === 'team_leader') && (
           <TabsContent value="team-profile">
             <TeamProfileManager />
+          </TabsContent>
+        )}
+
+        {(role === 'admin' || role === 'team_leader') && (
+          <TabsContent value="small-teams">
+            <SmallTeamManager />
           </TabsContent>
         )}
       </Tabs>

@@ -93,6 +93,16 @@ serve(async (req) => {
       return validationErrorResponse(['Audio data must be a base64 string']);
     }
 
+    // Reject very small segments (likely empty/corrupt) - minimum ~5KB for useful audio
+    const MIN_BASE64_SIZE = 5000;
+    if (audio.length < MIN_BASE64_SIZE) {
+      console.log(`Audio segment too small (${audio.length} chars), skipping transcription`);
+      return new Response(
+        JSON.stringify({ text: "", skipped: true, reason: "segment_too_small" }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     // Limit to 10MB base64 (~7.5MB actual audio)
     const MAX_BASE64_SIZE = 10 * 1024 * 1024;
     if (audio.length > MAX_BASE64_SIZE) {
@@ -104,7 +114,8 @@ serve(async (req) => {
       return validationErrorResponse(['Invalid base64 audio data']);
     }
 
-    console.log("Transcribing audio for user:", auth.user?.id, "base64 length:", audio.length);
+    const audioSizeKB = (audio.length * 0.75 / 1024).toFixed(1);
+    console.log(`Transcribing audio segment for user: ${auth.user?.id}, base64 length: ${audio.length}, ~${audioSizeKB}KB audio`);
 
     // Use Gemini for transcription with multi-language support
     const messages = [
@@ -116,13 +127,14 @@ serve(async (req) => {
 - English (Standard/Business) - Clear business English as used in customer service
 
 INSTRUCTIONS:
-1. Transcribe the audio accurately, preserving all spoken words exactly as heard
+1. Transcribe the audio segment accurately, preserving all spoken words exactly as heard
 2. Auto-detect the primary language being spoken
 3. If code-switching occurs (mixing languages), transcribe each language as spoken
 4. Preserve Arabic text in Arabic script (not romanized)
 5. For mixed language calls, mark language transitions with [AR] or [EN] tags
 6. Output ONLY the transcription text, nothing else
-7. If you cannot process the audio or it's silent, respond with an empty string
+7. If the audio is silent or contains only noise, respond with an empty string
+8. This is a segment from a longer call -- transcribe only what you hear in this segment
 
 LANGUAGE DETECTION CUES:
 - Egyptian Arabic: "ايوه", "عايز", "كده", "يعني", "ماشي"
@@ -134,7 +146,7 @@ LANGUAGE DETECTION CUES:
         content: [
           {
             type: "text",
-            text: "Transcribe this audio recording, detecting whether it's in Egyptian Arabic, Saudi Arabic, or English:",
+            text: "Transcribe this audio segment, detecting whether it's in Egyptian Arabic, Saudi Arabic, or English:",
           },
           {
             type: "input_audio",
@@ -155,7 +167,7 @@ LANGUAGE DETECTION CUES:
 
     const text = data.choices?.[0]?.message?.content || "";
 
-    console.log("Transcription result:", text.substring(0, 100));
+    console.log(`Transcription result (${text.length} chars):`, text.substring(0, 100));
 
     return new Response(
       JSON.stringify({ text, usedFallback }),
