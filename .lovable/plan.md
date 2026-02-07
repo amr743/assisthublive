@@ -1,116 +1,261 @@
 
 
-# Fix User Access After Credential Creation
+# Comprehensive Feature Implementation Plan
 
-## Problem Identified
-
-After investigating the full authentication pipeline, I found **4 specific issues** that prevent created users from reliably accessing the system after their temporary password is generated.
-
-### Issue 1: Case-Sensitive CRM Name Lookup (Login Blocked)
-The `get_login_email_by_crm` database function uses an **exact match** (`p.crm_name = crm_name_input`). If a user types `eglp-amrwael` instead of `EGLP-AmrWael`, login fails silently with "CRM Name not found." This is the most common reason users can't log in.
-
-### Issue 2: Whitespace in CRM Names (Login Blocked)
-Two users currently have corrupted CRM names in the database:
-- ` EGLP-ibrahimmag` (leading space) -- generated a bad email: `eglp-ibrahimmag@assisthub.live` (prefix not stripped)
-- `EGLP-eslammohamed ` (trailing space) -- login works only if the user types the trailing space
-
-Neither the credential creation form nor the backend function trims whitespace before saving.
-
-### Issue 3: No `is_active` Check at Login
-The `get_login_email_by_crm` function returns emails for **deactivated users** (`is_active = false`). User "Sahar Saleh" has `is_active = false` but could still attempt login. Conversely, there's no clear feedback that their account is deactivated.
-
-### Issue 4: Profile Query May Fail Silently (Post-Login)
-After successful authentication, the `AuthContext.fetchUserProfile` fetches the profile with `.single()`. If the profile query fails (e.g., RLS issue, missing profile), the error is caught and logged but the user gets a blank state -- no profile, no role, defaults to `agent`. The UI doesn't show any error to the user.
+This is a large-scope implementation covering 8 major feature areas. Due to the complexity, I will implement them in 4 sequential phases to ensure stability at each step.
 
 ---
 
-## Solution
+## Phase 1: User Creation + "My Customers" Tab + Leads Smart Sync
 
-### Fix 1: Case-Insensitive + Trimmed CRM Lookup (Database Migration)
+### 1A. Create 51chenling001 (Sophie) as BLM
 
-Update the `get_login_email_by_crm` function to:
-- Use `LOWER(TRIM(p.crm_name)) = LOWER(TRIM(crm_name_input))` for matching
-- Filter out `is_active = false` profiles
-- Return `is_active` status for better error messaging
+Create user credentials via the `create-user-credentials` edge function:
+- Name: "Sophie"
+- CRM Name: "51chenling001"
+- Role: "business_line_manager"
+- Business Unit: Assign to "ME EGLP" site and link as manager of "51talk Youth LOB"
+- Store gmail_email as "chenling001@51talk.com"
 
-```sql
-CREATE OR REPLACE FUNCTION public.get_login_email_by_crm(crm_name_input text)
-RETURNS TABLE(email text, gmail_email text)
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-BEGIN
-  RETURN QUERY
-  SELECT p.email, p.gmail_email
-  FROM public.profiles p
-  WHERE LOWER(TRIM(p.crm_name)) = LOWER(TRIM(crm_name_input))
-    AND (p.is_active = true OR p.is_active IS NULL)
-  LIMIT 1;
-END;
-$$;
+### 1B. "My Customers" Tab
+
+Add a new page `src/pages/MyCustomers.tsx` and route `/my-customers` that:
+- Queries the `customers` table filtered by `created_by = auth.uid()` (agent's own customers)
+- Displays a searchable, sortable table of customer profiles with columns: Student ID, Name, Student Level, Class Consumption %, Pool Category, Last Contact Date
+- Each row links to the existing `/customer/:id` profile page
+- Team Leaders see all customers for their team members
+- Senior Agents see customers for their small team members
+- Add "My Customers" to the sidebar navigation for all users
+
+### 1C. Leads Database Smart Sync on Import
+
+Modify `src/components/sharepoint/LeadsImporter.tsx` to:
+- Parse the uploaded Excel file (the "All Leads" sheet) and recognize columns: "Student ID", "The last (current) name of the LP employee assigned" (maps to CRM name), "Student level", "Class consumption last month"
+- After importing each lead record into `leads_database`:
+  1. Look up the CRM name in `profiles` to find the `user_id`
+  2. Check if a `customers` record exists for this `student_id` and `created_by = user_id`
+  3. If not, auto-create an empty customer profile with `student_id`, `student_level`, `class_consumption_pct`, and `created_by = user_id`
+  4. If exists, update `student_level` and `class_consumption_pct` fields
+- This ensures every Student ID from the leads sheet has a corresponding customer profile linked to the correct agent
+
+### 1D. Link Customer Search to Leads Database
+
+Modify `src/components/live-call/CustomerSearch.tsx`:
+- When searching by Student ID, first check the `customers` table
+- If not found there, call `search_lead_by_student_id` RPC to check the leads database
+- If found in leads, auto-open the profile (even if partially empty) and prompt the user to complete missing fields
+
+### Database Changes (Phase 1)
+
+```text
+- Add 'class_consumption_pct' column to customers table (numeric, nullable)
+  to store the class consumption percentage from leads import
+- Update search_lead_by_student_id RPC to also return cm_name and class_consumption
 ```
 
-### Fix 2: Clean Up Existing Bad Data (Database Migration)
+---
 
-In the same migration, clean up whitespace in existing CRM names and fix the corrupted email:
+## Phase 2: Planner Overhaul -- Pool-Based Tasks, Plan Publishing, Coaching Integration
 
-```sql
-UPDATE profiles SET crm_name = TRIM(crm_name) WHERE crm_name != TRIM(crm_name);
-UPDATE profiles SET email = 'ibrahimmag@assisthub.live' WHERE user_id = '0a6b0bbd-0166-402c-8621-427cdb0cdd97';
+### 2A. Pool-Based Task Generation with Lead Breakdown
+
+When a plan specifies "70% zero pool", the `generate-game-plan` edge function will:
+1. Query `leads_database` for students assigned to the target user's CRM name
+2. Filter by the specified pool category (based on `class_consumption_this_month`)
+3. Calculate 70% of the total zero-pool students
+4. Create task action items listing specific Student IDs to contact
+5. Store the breakdown in the task's `description` field as a structured list
+
+Pool mapping logic:
+- Pool 0 = class_consumption_this_month == 0
+- Pool 1-7 = class_consumption_this_month between 1 and 7
+- Pool 8+ = class_consumption_this_month >= 8
+
+### 2B. Plan Publishing (Team Leader to Team)
+
+Add "Publish to Team" functionality to the Planner:
+- Team Leaders create a plan template with pool distributions and task rules
+- On publish, the system generates individual plans for each team member (or selected members)
+- "Exclude agents" checkbox list allows TLs to exclude specific agents
+- Senior Agents get a similar "Publish to Small Team" option, limited to their assigned small team members
+- Published plans appear in each agent's "My Daily Workflow" tab
+
+### 2C. Follow-Up Auto-Inclusion
+
+Modify `generate-game-plan` edge function:
+- Check `customers.follow_up_plan`, `follow_up_day`, and `follow_up_time` for all customers assigned to the user
+- If today matches the follow-up day, automatically insert a follow-up task with the customer's scheduled time
+- These follow-up tasks take priority over pool-based tasks in the daily schedule
+
+### 2D. Coaching Ticket & Ticket Auto-Integration
+
+Modify `generate-game-plan` edge function:
+- Query `coaching_tickets` where `agent_id = target_user` and `status = 'pending'`
+- Auto-add coaching sessions as booked tasks for BOTH the agent AND the coach/TL
+- Query `tickets` where `assigned_to = target_user` and status is open/in_progress
+- Auto-add ticket handling tasks to the daily plan
+- These appear as locked/booked time slots in the schedule
+
+### 2E. "My Game Plan" Tab for Seniors/TLs
+
+In the Planner page:
+- Seniors and TLs see "My Game Plan" (their personal plan) and "Team Plans" (plans they manage)
+- Seniors can create/update plans for their small team or receive plans from TL
+- TLs can create/update plans for the entire team
+- All changes sync bidirectionally through the database
+
+### Frontend Changes (Phase 2)
+
+```text
+Files to modify:
+- src/pages/Planner.tsx -- Add publish flow, exclude agents, team plan view
+- src/components/planner/AIPlannerChat.tsx -- Pool-based prompts
+- src/components/planner/TargetUserSelector.tsx -- Multi-select for team publishing
+- supabase/functions/generate-game-plan/index.ts -- Pool logic, coaching integration
 ```
 
-Also update the auth.users email for Ibrahim via the edge function (since we can't modify auth schema directly from SQL).
+---
 
-### Fix 3: Trim + Sanitize CRM Name at Creation Time
+## Phase 3: Notifications, Calendar, Action Audit, Productivity KPI
 
-**`supabase/functions/create-user-credentials/index.ts`** -- Add `trim()` to the CRM name before processing:
+### 3A. Notification System
 
-```typescript
-const trimmedCrmName = crmName.trim();
-// Use trimmedCrmName everywhere instead of raw crmName
+Create a `notifications` table and notification bell component:
+
+```text
+Table: notifications
+- id (uuid)
+- user_id (uuid) -- recipient
+- title (text)
+- message (text)
+- type (text) -- 'task_due', 'plan_published', 'ticket_assigned', 'coaching_booked', 'system'
+- source_type (text) -- 'game_plan_tasks', 'tickets', 'coaching_tickets'
+- source_id (uuid)
+- is_read (boolean, default false)
+- created_at (timestamp)
 ```
 
-**`src/components/credentials/CreateCredentialForm.tsx`** -- Add `trim()` before sending to the backend.
+- Add a `NotificationBell` component to the main layout header showing unread count
+- Notifications are created automatically when:
+  - A plan is published to a user
+  - A task becomes overdue
+  - A ticket is assigned
+  - A coaching session is booked
+  - Follow-up is due
 
-### Fix 4: Frontend Login -- Trim Input + Better Error Handling
+### 3B. Sound Alerts
 
-**`src/pages/Auth.tsx`** -- Changes:
-- Trim the identifier input before lookup: `const trimmedIdentifier = identifier.trim()`
-- Show specific error when user account is deactivated
-- Show clearer error messages for CRM lookup failures
+- When a notification arrives or a task becomes due, play a browser audio alert
+- Respect the user's `sound_alerts` setting from `user_settings`
+- Use the Web Audio API for lightweight notification sounds
 
-### Fix 5: AuthContext Resilience
+### 3C. Calendar Integration
 
-**`src/contexts/AuthContext.tsx`** -- Changes:
-- If `fetchUserProfile` fails, set an error state rather than silently defaulting to `agent`
-- Add a retry mechanism (one retry after 1 second) for profile fetch failures
-- Log meaningful error messages
+- Add a calendar view component to the Planner page showing tasks as events
+- Tasks from `game_plan_tasks` are displayed as calendar events with times
+- Coaching sessions and follow-ups appear as booked slots
+- Uses the existing `react-day-picker` and custom time-slot rendering
 
-### Fix 6: Fix Ibrahim's Auth Email (Edge Function Call)
+### 3D. Action Audit Logging
 
-Create a one-time admin operation to update Ibrahim's auth email from `eglp-ibrahimmag@assisthub.live` to `ibrahimmag@assisthub.live` using the admin API. This will be done via the existing `update-user-password` pattern, or a direct admin call during the seed process.
+Create a client-side audit middleware:
+
+```text
+Table: user_action_log
+- id (uuid)
+- user_id (uuid)
+- action_type (text) -- 'button_click', 'form_submit', 'navigation', 'data_change'
+- action_detail (text) -- human-readable description
+- target_entity (text) -- 'ticket', 'customer', 'task', 'coaching'
+- target_id (uuid)
+- metadata (jsonb) -- additional context
+- created_at (timestamp with time zone)
+```
+
+- Create a `useAuditLog` hook that components call when actions are taken
+- Key actions logged: create/update/delete of tickets, customer profiles, plans, coaching tickets, status changes, and remarks
+- All logs include timestamp and user ID
+- Admin can view logs in the existing Admin Dashboard Activity History tab
+
+### 3E. Productivity KPI on Metrics Dashboard
+
+Add a "Productivity" tab to MetricsDashboard for Team Leaders and above:
+- Reads from `task_productivity_metrics` table
+- Shows per-agent: tasks planned vs completed, on-time rate, duration variance
+- Aggregated view for team/small-team levels
+- Trend chart showing daily productivity scores over time
+
+---
+
+## Phase 4: Chinese Language, TTS, Organization Display
+
+### 4A. Full Chinese Language Activation
+
+The translations infrastructure already exists. Extend it:
+- Add Chinese translations for ALL page-level titles, section headers, button labels, and form fields across all pages (Dashboard, Planner, Tickets, Monitor, etc.)
+- When Chinese is selected in Language Settings, the entire UI switches language immediately
+- Ensure the sidebar, page headers, card titles, and action buttons all use `t()` function
+
+### 4B. TTS Smart Speech on Web Rater and 51Talk Assist
+
+Both pages already have `TextToSpeechButton` integrated. Enhancements:
+- Ensure TTS buttons are visible and enabled by default for all users
+- Add a persistent mute/unmute toggle per user (stored in `user_settings`)
+- When muted globally, TTS buttons are hidden across the app
+- Auto-play option: when enabled, new AI responses are automatically read aloud
+
+### 4C. Organization Hierarchy Display
+
+On the Role Overview page (`src/pages/RoleOverview.tsx`), display the organizational tree:
+
+```text
+51talk Adults LOB (Emma Zhu - zhujunyi)
+  ME EGLP (Sophie - 51chenling001)
+    ME EGLP-Adult-01 (Amr Wael - EGLP-AmrWael)
+      Prim Team (yehia adel - EGLP-yehiaad, Senior)
+        - EGLP-suhailaabuelmagd (New Agent)
+        - EGLP-saharsaleh (New Agent)
+        - EGLP-mohammednajdy (New Agent)
+      Alpha Team (Hassan Ibrahim - EGLP-Hassan01, Senior)
+        - EGLP-azzasoliman (New Agent)
+        - EGLP-emanelgamal (New Agent)
+        - EGLP-eslammohamed (New Agent)
+      Independent Agents (Tenured)
+        - EGLP-amiraabd
+        - EGLP-ibrahimmag
+
+51talk Youth LOB (Sophie - 51chenling001)
+  (managed by 51zhangmanlin001 - Lynn, Team Leader)
+```
 
 ---
 
 ## File Changes Summary
 
-| File | Action | Description |
-|------|--------|-------------|
-| Database migration | CREATE | Fix `get_login_email_by_crm` (case-insensitive, trim, is_active check) + clean up bad CRM data |
-| `supabase/functions/create-user-credentials/index.ts` | MODIFY | Add `.trim()` to CRM name input before processing |
-| `src/components/credentials/CreateCredentialForm.tsx` | MODIFY | Trim CRM name before sending to backend |
-| `src/pages/Auth.tsx` | MODIFY | Trim identifier input, improve error messages for deactivated accounts |
-| `src/contexts/AuthContext.tsx` | MODIFY | Add retry logic for profile fetch, better error state handling |
+| File | Action | Phase |
+|------|--------|-------|
+| Database migration (notifications, user_action_log, customers update) | CREATE | 1,3 |
+| `src/pages/MyCustomers.tsx` | CREATE | 1 |
+| `src/App.tsx` | MODIFY (add route) | 1 |
+| `src/components/layout/AppSidebar.tsx` | MODIFY (add nav item) | 1 |
+| `src/components/sharepoint/LeadsImporter.tsx` | MODIFY (smart sync) | 1 |
+| `src/components/live-call/CustomerSearch.tsx` | MODIFY (leads lookup) | 1 |
+| `src/pages/Planner.tsx` | MODIFY (publish, calendar) | 2 |
+| `supabase/functions/generate-game-plan/index.ts` | MODIFY (pool logic, coaching) | 2 |
+| `src/components/planner/TeamPlanPublisher.tsx` | CREATE | 2 |
+| `src/components/layout/NotificationBell.tsx` | CREATE | 3 |
+| `src/components/layout/MainLayout.tsx` | MODIFY (add notification bell) | 3 |
+| `src/hooks/useAuditLog.ts` | CREATE | 3 |
+| `src/pages/MetricsDashboard.tsx` | MODIFY (productivity tab) | 3 |
+| `src/components/dashboard/ProductivityKPIView.tsx` | CREATE | 3 |
+| `src/i18n/translations.ts` | MODIFY (expand Chinese) | 4 |
+| `src/hooks/useTranslation.tsx` | MODIFY (expand Chinese) | 4 |
+| `src/pages/RoleOverview.tsx` | MODIFY (org tree) | 4 |
+| Multiple page files | MODIFY (add t() calls) | 4 |
 
 ---
 
-## Technical Notes
+## Implementation Order
 
-- The `get_login_email_by_crm` function is `SECURITY DEFINER` so it bypasses RLS -- this is correct since unauthenticated users need it to resolve CRM names at login
-- The `is_active` filter ensures deleted/deactivated users get a clean "CRM Name not found" error rather than an "Invalid credentials" error after auth fails
-- The `email_confirm: true` flag in `createUser` is already set correctly -- users don't need email verification
-- Existing users with `must_reset_password: true` (Lynn, Emma Zhu) can still log in; they just see the password change dialog
-- The profile RLS policy "Users can view own full profile" (`user_id = auth.uid()`) ensures every authenticated user can read their own profile -- no RLS issue there
-- The user_roles RLS policy "Users can view their own role" (`auth.uid() = user_id`) ensures every user can read their own role
+I will implement these in the order listed (Phase 1 through 4). After each phase, the system will be functional and testable. Phase 1 is the foundation (customers + leads), Phase 2 builds the planner intelligence, Phase 3 adds monitoring infrastructure, and Phase 4 completes the UI polish.
 
