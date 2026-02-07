@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { TroubleshootingPanel } from '@/components/settings/TroubleshootingPanel';
+import { KBManagementPanel } from '@/components/settings/KBManagementPanel';
 import { AIAccessControlPanel } from '@/components/settings/AIAccessControlPanel';
 import { SystemArchitecturePanel } from '@/components/settings/SystemArchitecturePanel';
 import { IntegrationFlowDashboard } from '@/components/settings/IntegrationFlowDashboard';
@@ -241,6 +242,9 @@ export default function SystemSettings() {
 
       {/* AI Troubleshooting Panel - Available to all users */}
       <TroubleshootingPanel />
+
+      {/* KB Management - Admin only */}
+      {canAccessAIControl && <KBManagementPanel />}
 
       {/* Admin-only sections */}
       {canAccessArchitecture && (

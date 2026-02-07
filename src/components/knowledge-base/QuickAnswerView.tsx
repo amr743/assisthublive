@@ -40,7 +40,7 @@ export function QuickAnswerView({
         .select('id, title, summary, content, article_number, category, tags, is_published, topic_id')
         .eq('is_published', true)
         .order('article_number', { ascending: true })
-        .limit(50);
+        .limit(200);
 
       if (selectedTopicId) {
         query = query.eq('topic_id', selectedTopicId);
