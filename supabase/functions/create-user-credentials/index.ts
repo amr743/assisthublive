@@ -131,7 +131,10 @@ serve(async (req) => {
       );
     }
 
-    const { employeeName, crmName, position, role: newUserRole, gmail, fiftyoneEmail, phoneNumber } = await req.json();
+    const { employeeName, crmName: rawCrmName, position, role: newUserRole, gmail, fiftyoneEmail, phoneNumber } = await req.json();
+
+    // Trim CRM name to prevent whitespace issues
+    const crmName = rawCrmName?.trim() || '';
 
     // INPUT VALIDATION
     const errors: string[] = [];

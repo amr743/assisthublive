@@ -43,6 +43,7 @@ interface AuthContextType {
   role: AppRole;
   isLoading: boolean;
   isAuthenticated: boolean;
+  profileError: string | null;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signUp: (email: string, password: string, name: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
@@ -74,16 +75,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<Profile | null>(null);
   const [role, setRole] = useState<AppRole>('agent');
   const [isLoading, setIsLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
-  const fetchUserProfile = async (userId: string) => {
+  const fetchUserProfile = async (userId: string, retryCount = 0) => {
     try {
+      setProfileError(null);
+
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
         .select('*')
         .eq('user_id', userId)
-        .single();
+        .maybeSingle();
 
-      if (profileError) throw profileError;
+      if (profileError) {
+        console.error('Profile fetch error:', profileError);
+        throw new Error(`Profile fetch failed: ${profileError.message}`);
+      }
+
+      if (!profileData) {
+        console.warn('No profile found for user:', userId);
+        throw new Error('Profile not found. Please contact your administrator.');
+      }
+
       setProfile(profileData);
 
       // Fetch user role
@@ -91,13 +104,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .from('user_roles')
         .select('role')
         .eq('user_id', userId)
-        .single();
+        .maybeSingle();
 
-      if (!roleError && roleData) {
-        setRole(roleData.role as AppRole);
+      if (roleError) {
+        console.error('Role fetch error:', roleError);
       }
-    } catch (error) {
+
+      if (roleData) {
+        setRole(roleData.role as AppRole);
+      } else {
+        console.warn('No role found for user, defaulting to agent:', userId);
+        setRole('agent');
+      }
+    } catch (error: any) {
       console.error('Error fetching user data:', error);
+      
+      // Retry once after 1 second for transient failures
+      if (retryCount < 1) {
+        console.log('Retrying profile fetch in 1s...');
+        setTimeout(() => {
+          fetchUserProfile(userId, retryCount + 1);
+        }, 1000);
+        return;
+      }
+
+      setProfileError(error.message || 'Failed to load user profile');
     }
   };
 
@@ -116,6 +147,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } else {
           setProfile(null);
           setRole('agent');
+          setProfileError(null);
         }
         setIsLoading(false);
       }
@@ -162,6 +194,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await supabase.auth.signOut();
     setProfile(null);
     setRole('agent');
+    setProfileError(null);
   };
 
   const getDefaultRoute = (): string => {
@@ -176,6 +209,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       role,
       isLoading,
       isAuthenticated: !!session,
+      profileError,
       signIn,
       signUp,
       signOut,
