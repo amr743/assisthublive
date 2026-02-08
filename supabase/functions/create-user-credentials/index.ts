@@ -185,17 +185,124 @@ serve(async (req) => {
       tokenSource 
     });
 
-    // Check if CRM name already exists
-    const { data: existingProfile } = await supabaseAdmin
+    // Check if CRM name already exists — if so, perform a PASSWORD RESET (not rejection)
+    const { data: existingCrmProfile } = await supabaseAdmin
       .from('profiles')
-      .select('id')
+      .select('id, user_id, name, email, crm_name, gmail_email, position')
       .eq('crm_name', crmName)
-      .single();
+      .maybeSingle();
 
-    if (existingProfile) {
+    if (existingCrmProfile) {
+      console.log('CRM name exists — performing password reset for user:', existingCrmProfile.user_id);
+      
+      const resetTempPassword = generatePassword();
+      
+      // Update auth password
+      const { error: resetAuthError } = await supabaseAdmin.auth.admin.updateUserById(
+        existingCrmProfile.user_id,
+        { password: resetTempPassword }
+      );
+
+      if (resetAuthError) {
+        console.error('Error resetting password for existing CRM user:', resetAuthError);
+        throw resetAuthError;
+      }
+
+      // Set must_reset_password flag and update gmail if provided
+      const profileUpdate: Record<string, any> = { must_reset_password: true };
+      if (gmail) profileUpdate.gmail_email = gmail;
+      
+      await supabaseAdmin
+        .from('profiles')
+        .update(profileUpdate)
+        .eq('user_id', existingCrmProfile.user_id);
+
+      // Log credential reset
+      await logCredentialOperation(
+        supabaseAdmin,
+        'reset',
+        auth.user!.id,
+        existingCrmProfile.email,
+        existingCrmProfile.crm_name,
+        newUserRole,
+        existingCrmProfile.user_id,
+        { isPasswordReset: true, resetViaCrmLookup: true }
+      );
+
+      // Send reset email to gmail
+      const resetGmail = gmail || existingCrmProfile.gmail_email;
+      const resendApiKey = Deno.env.get('RESEND_API_KEY');
+      let emailSent = false;
+      
+      if (resendApiKey && resetGmail) {
+        const resend = new Resend(resendApiKey);
+        try {
+          const { error: emailError } = await resend.emails.send({
+            from: '51Talk AssistHub <noreply@assisthub.live>',
+            to: [resetGmail],
+            subject: '🔐 AssistHub - Password Reset',
+            html: `
+              <!DOCTYPE html>
+              <html>
+              <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+              <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #f4f4f5;">
+                <table role="presentation" style="width: 100%; border-collapse: collapse;">
+                  <tr><td align="center" style="padding: 40px 20px;">
+                    <table role="presentation" style="width: 100%; max-width: 600px; border-collapse: collapse; background-color: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
+                      <tr><td style="background: linear-gradient(135deg, #FFD700 0%, #0066CC 100%); padding: 30px 40px; text-align: center;">
+                        <h1 style="margin: 0; color: white; font-size: 24px; font-weight: 700;">51Talk AssistHub</h1>
+                        <p style="margin: 10px 0 0 0; color: rgba(255,255,255,0.9); font-size: 14px;">Password Reset Notification</p>
+                      </td></tr>
+                      <tr><td style="padding: 30px 40px;">
+                        <p style="margin: 0 0 20px 0; color: #333; font-size: 16px;">Hello <strong>${existingCrmProfile.name}</strong>,</p>
+                        <p style="margin: 0 0 24px 0; color: #666; font-size: 14px; line-height: 1.6;">Your password has been reset by an administrator. Please use the credentials below to log in and set a new password.</p>
+                        <div style="background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); border-radius: 12px; padding: 24px; margin: 0 0 24px 0; border: 1px solid #e2e8f0;">
+                          <table style="width: 100%; border-collapse: collapse;">
+                            <tr><td style="padding: 8px 0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">System Email</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${existingCrmProfile.email}</span></td></tr>
+                            <tr><td style="padding: 8px 0; border-top: 1px solid #e2e8f0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">CRM Name</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${existingCrmProfile.crm_name}</span></td></tr>
+                            <tr><td style="padding: 8px 0; border-top: 1px solid #e2e8f0;"><span style="color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;">New Temporary Password</span><br><span style="color: #0f172a; font-size: 16px; font-weight: 600; font-family: 'SF Mono', Monaco, monospace;">${resetTempPassword}</span></td></tr>
+                          </table>
+                        </div>
+                        <div style="background: #fef3c7; border-radius: 8px; padding: 14px 16px; margin: 0 0 24px 0; border-left: 4px solid #f59e0b;">
+                          <p style="color: #92400e; margin: 0; font-size: 13px; font-weight: 600;">⚠️ You MUST change your password on first login.</p>
+                        </div>
+                        <p style="text-align: center; margin: 0 0 24px 0;">
+                          <a href="${LOGIN_URL}" style="display: inline-block; background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: white; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: 600; font-size: 15px;">Login to AssistHub</a>
+                        </p>
+                      </td></tr>
+                      <tr><td style="background-color: #f9fafb; padding: 20px 40px; text-align: center; border-top: 1px solid #e5e5e5;">
+                        <p style="margin: 0; color: #999; font-size: 12px;">This is an automated notification from 51Talk AssistHub.</p>
+                        <p style="margin: 5px 0 0 0; color: #999; font-size: 12px;">© 2026 51Talk Adult LOB - Quality Assurance Team</p>
+                      </td></tr>
+                    </table>
+                  </td></tr>
+                </table>
+              </body>
+              </html>
+            `,
+          });
+          if (!emailError) emailSent = true;
+        } catch (e) {
+          console.error('Email error during CRM reset:', e);
+        }
+      }
+
+      const emailParts = existingCrmProfile.email.split('@');
+      const maskedEmail = emailParts[0].substring(0, 2) + '****@' + emailParts[1];
+
       return new Response(
-        JSON.stringify({ success: false, message: 'CRM name already exists' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({
+          success: true,
+          message: `Password reset for ${existingCrmProfile.name}`,
+          emailSent,
+          maskedEmail,
+          systemEmail: existingCrmProfile.email,
+          temporaryPassword: resetTempPassword,
+          crmName: existingCrmProfile.crm_name,
+          loginUrl: LOGIN_URL,
+          isReset: true
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 

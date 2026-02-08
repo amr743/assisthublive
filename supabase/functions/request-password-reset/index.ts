@@ -1,18 +1,16 @@
-import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.93.3";
-import { Resend } from "npm:resend@2.0.0";
+import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.0";
+import { Resend } from "https://esm.sh/resend@4.0.0";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
 };
-
-const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
 
 serve(async (req) => {
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: corsHeaders });
+    return new Response('ok', { headers: corsHeaders });
   }
 
   try {
@@ -25,7 +23,9 @@ serve(async (req) => {
     // Create Supabase admin client
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    const supabase = createClient(supabaseUrl, serviceRoleKey);
+    const supabase = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
 
     // Get user profile
     const { data: profile, error: profileError } = await supabase
@@ -38,6 +38,8 @@ serve(async (req) => {
       console.error('Error fetching profile:', profileError);
       throw new Error('User profile not found');
     }
+
+    console.log('Password reset requested for:', { name: profile.name, email: profile.email });
 
     // Get admin emails (users with admin role)
     const { data: adminRoles, error: rolesError } = await supabase
@@ -83,13 +85,27 @@ serve(async (req) => {
       );
     }
 
+    // Initialize Resend
+    const resendApiKey = Deno.env.get('RESEND_API_KEY');
+    if (!resendApiKey) {
+      console.error('RESEND_API_KEY not configured');
+      return new Response(
+        JSON.stringify({ success: true, message: 'Request created but email service not configured' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const resend = new Resend(resendApiKey);
+
     // Generate email HTML
     const emailHtml = `
       <!DOCTYPE html>
       <html>
         <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
           <style>
-            body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; }
             .container { max-width: 600px; margin: 0 auto; padding: 20px; }
             .header { background: linear-gradient(135deg, #FFD700 0%, #0066CC 100%); color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
             .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 8px 8px; }
@@ -113,7 +129,7 @@ serve(async (req) => {
                 <p><span class="label">System Email:</span> <span class="value">${profile.email}</span></p>
                 <p><span class="label">CRM Name:</span> <span class="value">${profile.crm_name || 'N/A'}</span></p>
                 <p><span class="label">Reason:</span> <span class="value">${reason || 'Not specified'}</span></p>
-                <p><span class="label">Requested:</span> <span class="value">${new Date().toLocaleString()}</span></p>
+                <p><span class="label">Requested:</span> <span class="value">${new Date().toISOString()}</span></p>
               </div>
               
               <p>Please review this request in the Credentials Management section of the Admin Dashboard.</p>
@@ -135,6 +151,8 @@ serve(async (req) => {
     `;
 
     // Send email to all admins
+    console.log('Sending notification to admins:', adminEmails);
+    
     const emailResponse = await resend.emails.send({
       from: '51Talk AssistHub <noreply@assisthub.live>',
       to: adminEmails,
@@ -150,7 +168,7 @@ serve(async (req) => {
       performed_by: userId,
       target_email: profile.email,
       target_crm_name: profile.crm_name,
-      details: { request_id: requestId, reason: reason || null },
+      details: { request_id: requestId, reason: reason || null, admins_notified: adminEmails.length },
     });
 
     return new Response(
