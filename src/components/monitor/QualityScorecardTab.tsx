@@ -6,6 +6,7 @@ import { Progress } from '@/components/ui/progress';
 import { ScorecardCategory } from './ScorecardCategory';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
+import { parseEdgeFunctionError } from '@/hooks/useApiDiagnostics';
 
 interface Attribute {
   id: string;
@@ -46,11 +47,11 @@ export function QualityScorecardTab({
 
         if (error) throw error;
         setAttributes(data || []);
-      } catch (error) {
+      } catch (error: any) {
         console.error('Error fetching attributes:', error);
         toast({
           title: 'Error',
-          description: 'Failed to load quality attributes.',
+          description: parseEdgeFunctionError(error),
           variant: 'destructive',
         });
       } finally {

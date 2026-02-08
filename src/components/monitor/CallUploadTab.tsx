@@ -4,8 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
 import { AudioUploader } from './AudioUploader';
 import { AgentSelector } from './AgentSelector';
 import { StudentSelector } from './StudentSelector';
@@ -14,6 +12,7 @@ import { AIAnalysisReport } from './AIAnalysisReport';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { useBackgroundTask } from '@/hooks/useBackgroundOperations';
+import { parseEdgeFunctionError, type ApiCallLog } from '@/hooks/useApiDiagnostics';
 
 interface CallUploadTabProps {
   auditData: {
@@ -28,15 +27,27 @@ interface CallUploadTabProps {
   };
   onUpdate: (data: Partial<CallUploadTabProps['auditData']>) => void;
   onFullAuditComplete?: (result: any) => void;
+  onApiCall?: (log: ApiCallLog) => void;
 }
 
-export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete }: CallUploadTabProps) {
+export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiCall }: CallUploadTabProps) {
   const [isAIMode, setIsAIMode] = useState(true);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [pipelineStep, setPipelineStep] = useState('');
   const [isRunningPipeline, setIsRunningPipeline] = useState(false);
   const { runTask } = useBackgroundTask();
+
+  const logApiCall = (functionName: string, status: 'success' | 'error', duration: number, error?: string) => {
+    onApiCall?.({
+      id: crypto.randomUUID(),
+      functionName,
+      status,
+      duration,
+      error,
+      timestamp: new Date(),
+    });
+  };
 
   const handleTranscribe = async () => {
     if (!auditData.audioUrl) {
@@ -49,23 +60,45 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete }: Call
     }
 
     setIsTranscribing(true);
+    const start = performance.now();
     try {
-      const { data, error } = await supabase.functions.invoke('transcribe-call', {
-        body: { audio_url: auditData.audioUrl },
+      // Fetch the audio and convert to base64 (edge function expects base64, not URL)
+      const audioResponse = await fetch(auditData.audioUrl);
+      const audioBlob = await audioResponse.blob();
+      const reader = new FileReader();
+      const audioBase64 = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => {
+          const result = reader.result as string;
+          resolve(result.split(',')[1] || result);
+        };
+        reader.onerror = () => reject(new Error('Failed to read audio file'));
+        reader.readAsDataURL(audioBlob);
       });
 
-      if (error) throw error;
+      const { data, error } = await supabase.functions.invoke('transcribe-call', {
+        body: { audio: audioBase64 },
+      });
 
+      const duration = Math.round(performance.now() - start);
+
+      if (error) {
+        logApiCall('transcribe-call', 'error', duration, error.message);
+        throw error;
+      }
+
+      logApiCall('transcribe-call', 'success', duration);
       onUpdate({ transcript: data.transcript || data.text || '' });
       toast({
         title: 'Transcription complete',
         description: 'Audio has been transcribed successfully.',
       });
-    } catch (error) {
+    } catch (error: any) {
+      const duration = Math.round(performance.now() - start);
+      logApiCall('transcribe-call', 'error', duration, error?.message);
       console.error('Transcription error:', error);
       toast({
         title: 'Transcription failed',
-        description: 'Failed to transcribe audio. Please try again.',
+        description: parseEdgeFunctionError(error),
         variant: 'destructive',
       });
     } finally {
@@ -84,23 +117,32 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete }: Call
     }
 
     setIsAnalyzing(true);
+    const start = performance.now();
     try {
       const { data, error } = await supabase.functions.invoke('analyze-call-quality', {
         body: { transcript: auditData.transcript },
       });
 
-      if (error) throw error;
+      const duration = Math.round(performance.now() - start);
 
+      if (error) {
+        logApiCall('analyze-call-quality', 'error', duration, error.message);
+        throw error;
+      }
+
+      logApiCall('analyze-call-quality', 'success', duration);
       onUpdate({ analysis: data.analysis });
       toast({
         title: 'Analysis complete',
         description: 'Call quality analysis generated.',
       });
-    } catch (error) {
+    } catch (error: any) {
+      const duration = Math.round(performance.now() - start);
+      logApiCall('analyze-call-quality', 'error', duration, error?.message);
       console.error('Analysis error:', error);
       toast({
         title: 'Analysis failed',
-        description: 'Failed to analyze transcript. Please try again.',
+        description: parseEdgeFunctionError(error),
         variant: 'destructive',
       });
     } finally {
@@ -124,6 +166,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete }: Call
       `Full AI Audit - ${auditData.agentName}`,
       'analysis',
       async (updateProgress) => {
+        const pipelineStart = performance.now();
         setPipelineStep('Preparing audio...');
         updateProgress(5);
 
@@ -153,9 +196,18 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete }: Call
           },
         });
 
-        if (fnError) throw fnError;
-        if (result?.error) throw new Error(result.error);
+        const duration = Math.round(performance.now() - pipelineStart);
 
+        if (fnError) {
+          logApiCall('full-call-audit', 'error', duration, fnError.message);
+          throw fnError;
+        }
+        if (result?.error) {
+          logApiCall('full-call-audit', 'error', duration, result.error);
+          throw new Error(result.error);
+        }
+
+        logApiCall('full-call-audit', 'success', duration);
         updateProgress(100);
         setPipelineStep('');
         return result;
@@ -177,45 +229,44 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete }: Call
         description: `Score: ${result.overallScore}%. All tabs auto-populated. Review before submitting.`,
       });
     } else {
-      toast({ title: 'Audit failed', description: error || 'Pipeline error', variant: 'destructive' });
+      toast({ title: 'Audit failed', description: parseEdgeFunctionError(error), variant: 'destructive' });
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Mode Toggle */}
-          {/* Full AI Audit Button */}
-          {isAIMode && (
-            <Card className="border-primary/30 bg-primary/5">
-              <CardContent className="p-4">
-                <Button
-                  className="w-full"
-                  size="lg"
-                  onClick={handleFullAudit}
-                  disabled={!auditData.audioUrl || !auditData.agentId || isRunningPipeline}
-                >
-                  {isRunningPipeline ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      {pipelineStep || 'Processing...'}
-                    </>
-                  ) : (
-                    <>
-                      <Zap className="h-4 w-4 mr-2" />
-                      Run Full AI Audit
-                    </>
-                  )}
-                </Button>
-                {isRunningPipeline && (
-                  <p className="text-xs text-muted-foreground text-center mt-2">
-                    Runs in background — you can navigate away
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          )}
+      {/* Full AI Audit Button */}
+      {isAIMode && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardContent className="p-4">
+            <Button
+              className="w-full"
+              size="lg"
+              onClick={handleFullAudit}
+              disabled={!auditData.audioUrl || !auditData.agentId || isRunningPipeline}
+            >
+              {isRunningPipeline ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  {pipelineStep || 'Processing...'}
+                </>
+              ) : (
+                <>
+                  <Zap className="h-4 w-4 mr-2" />
+                  Run Full AI Audit
+                </>
+              )}
+            </Button>
+            {isRunningPipeline && (
+              <p className="text-xs text-muted-foreground text-center mt-2">
+                Runs in background — you can navigate away
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
-          <Card>
+      <Card>
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

@@ -325,10 +325,15 @@ serve(async (req) => {
 
   } catch (error) {
     console.error("full-call-audit error:", error);
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    const statusCode = message.includes('rate limit') || message.includes('429') ? 429
+      : message.includes('402') || message.includes('payment') ? 402
+      : 500;
     return new Response(JSON.stringify({ 
-      error: error instanceof Error ? error.message : 'Unknown error' 
+      error: message,
+      errorType: statusCode === 429 ? 'rate_limited' : statusCode === 402 ? 'payment_required' : 'server_error'
     }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      status: statusCode, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   }
 });

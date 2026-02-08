@@ -8,7 +8,7 @@ import { ScreenshotUploader } from './ScreenshotUploader';
 import { RemarkAnalysisResult } from './RemarkAnalysisResult';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
-
+import { parseEdgeFunctionError } from '@/hooks/useApiDiagnostics';
 interface RemarkAuditTabProps {
   auditData: {
     screenshotUrl: string;
@@ -48,11 +48,11 @@ export function RemarkAuditTab({ auditData, onUpdate }: RemarkAuditTabProps) {
         title: 'Analysis complete',
         description: 'Remark has been audited successfully.',
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Remark analysis error:', error);
       toast({
         title: 'Analysis failed',
-        description: 'Failed to analyze remark. Please try again.',
+        description: parseEdgeFunctionError(error),
         variant: 'destructive',
       });
     } finally {

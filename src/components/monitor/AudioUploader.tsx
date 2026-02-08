@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
+import { useMonitorAudio } from '@/contexts/MonitorAudioContext';
 
 interface AudioUploaderProps {
   onAudioUploaded: (url: string, fileName: string) => void;
@@ -16,6 +17,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   const [uploadedFile, setUploadedFile] = useState<{ name: string; url: string } | null>(
     existingUrl ? { name: 'Existing recording', url: existingUrl } : null
   );
+  const { setAudioSource, clearAudio } = useMonitorAudio();
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -30,7 +32,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   const getSignedUrl = async (fileName: string): Promise<string | null> => {
     const { data, error } = await supabase.storage
       .from('audit-uploads')
-      .createSignedUrl(fileName, 3600); // 1 hour expiry
+      .createSignedUrl(fileName, 14400); // 4-hour expiry for long audit sessions
 
     if (error) {
       console.error('Error creating signed URL:', error);
@@ -72,7 +74,6 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
       if (uploadError) throw uploadError;
 
-      // Use signed URL instead of public URL for secure access
       const signedUrl = await getSignedUrl(fileName);
       
       if (!signedUrl) {
@@ -82,9 +83,12 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
       setUploadedFile({ name: file.name, url: signedUrl });
       onAudioUploaded(signedUrl, file.name);
       
+      // Set audio in persistent context so it plays across tab switches
+      setAudioSource(signedUrl, file.name);
+      
       toast({
         title: 'Audio uploaded',
-        description: 'File uploaded successfully.',
+        description: 'File uploaded successfully. Use the player bar to control playback.',
       });
     } catch (error) {
       console.error('Upload error:', error);
@@ -113,6 +117,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   const clearFile = () => {
     setUploadedFile(null);
     onAudioUploaded('', '');
+    clearAudio();
   };
 
   if (uploadedFile) {
@@ -124,18 +129,13 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
               <FileAudio className="h-8 w-8 text-primary" />
               <div>
                 <p className="font-medium text-sm">{uploadedFile.name}</p>
-                <p className="text-xs text-muted-foreground">Ready for transcription</p>
+                <p className="text-xs text-muted-foreground">Use the player bar above to control playback</p>
               </div>
             </div>
             <Button variant="ghost" size="icon" onClick={clearFile}>
               <X className="h-4 w-4" />
             </Button>
           </div>
-          {uploadedFile.url && (
-            <audio controls className="w-full mt-3" src={uploadedFile.url}>
-              Your browser does not support the audio element.
-            </audio>
-          )}
         </CardContent>
       </Card>
     );
