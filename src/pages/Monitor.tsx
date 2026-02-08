@@ -8,7 +8,7 @@ import { CoachingTicketTab } from '@/components/monitor/CoachingTicketTab';
 import { CoachingPoint } from '@/components/monitor/CoachingPointsList';
 import { ActionItem } from '@/components/monitor/ActionItemsList';
 import { toast } from '@/hooks/use-toast';
-
+import { useAuditLog } from '@/hooks/useAuditLog';
 interface ScorecardItemData {
   passed: boolean | null;
   notes: string;
@@ -16,6 +16,7 @@ interface ScorecardItemData {
 
 export default function Monitor() {
   const [activeTab, setActiveTab] = useState('upload');
+  const { logAction } = useAuditLog();
   
   // Call Upload & Analysis State
   const [auditData, setAuditData] = useState({
@@ -56,6 +57,12 @@ export default function Monitor() {
   };
 
   const handleCoachingSubmit = () => {
+    logAction('submit_coaching_ticket', `Coaching ticket submitted for ${auditData.agentName}`, 'coaching_ticket', undefined, {
+      agentId: auditData.agentId,
+      agentName: auditData.agentName,
+      overallScore: calculateOverallScore(),
+    });
+
     // Reset form after successful submission
     setAuditData({
       audioUrl: '',

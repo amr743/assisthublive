@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
+import { useAuditLog } from '@/hooks/useAuditLog';
 
 interface CoachingTicket {
   id: string;
@@ -27,6 +28,7 @@ interface CoachingTicket {
 
 export default function CoachingHub() {
   const { role } = useAuth();
+  const { logAction } = useAuditLog();
   const [myTickets, setMyTickets] = useState<CoachingTicket[]>([]);
   const [teamTickets, setTeamTickets] = useState<CoachingTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -87,6 +89,7 @@ export default function CoachingHub() {
 
       if (error) throw error;
 
+      logAction('complete_coaching', `Marked coaching ticket as reviewed`, 'coaching_ticket', ticketId);
       toast.success('Coaching ticket marked as reviewed');
       fetchTickets();
     } catch (error) {

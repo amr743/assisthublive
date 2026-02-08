@@ -11,6 +11,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
+import { useAuditLog } from '@/hooks/useAuditLog';
 
 interface CustomerRow {
   id: string;
@@ -30,6 +31,7 @@ interface CustomerRow {
 export default function MyCustomers() {
   const { user, role } = useAuth();
   const navigate = useNavigate();
+  const { logAction } = useAuditLog();
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [filteredCustomers, setFilteredCustomers] = useState<CustomerRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -248,7 +250,7 @@ export default function MyCustomers() {
                 </TableHeader>
                 <TableBody>
                   {filteredCustomers.map((customer) => (
-                    <TableRow key={customer.id} className="cursor-pointer hover:bg-muted/50" onClick={() => navigate(`/customer/${customer.id}`)}>
+                    <TableRow key={customer.id} className="cursor-pointer hover:bg-muted/50" onClick={() => { logAction('view_customer', `Viewed customer ${customer.name} (${customer.student_id})`, 'customer', customer.id); navigate(`/customer/${customer.id}`); }}>
                       <TableCell className="font-mono text-sm">{customer.student_id}</TableCell>
                       <TableCell className="font-medium">{customer.name}</TableCell>
                       <TableCell>{customer.student_level || '—'}</TableCell>

@@ -20,7 +20,7 @@ interface TeamMetrics {
 }
 
 export function TeamPerformanceDashboard() {
-  const { user, role } = useAuth();
+  const { user, role, profile } = useAuth();
   const [metrics, setMetrics] = useState<TeamMetrics>({
     totalAgents: 0,
     avgClassConsumption: 0,
@@ -34,23 +34,41 @@ export function TeamPerformanceDashboard() {
   const [agentData, setAgentData] = useState<any[]>([]);
   const [teamAgentIds, setTeamAgentIds] = useState<string[]>([]);
 
+  const isTeamLeader = role === 'team_leader';
+
   useEffect(() => {
-    fetchTeamMetrics();
-    fetchAgentPerformance();
+    fetchTeamData();
   }, [user]);
 
-  const fetchTeamMetrics = async () => {
-    // Fetch aggregated metrics from agent_metrics table
-    const { data: metricsData } = await supabase
-      .from('agent_metrics')
-      .select('*');
+  const fetchTeamData = async () => {
+    // For team leaders, get team member IDs first
+    let memberIds: string[] | null = null;
+    if (isTeamLeader && profile?.team_id) {
+      const { data: teamMembers } = await supabase
+        .rpc('get_team_member_ids', { _team_id: profile.team_id });
+      if (teamMembers) {
+        memberIds = teamMembers as string[];
+      }
+    }
+
+    await Promise.all([
+      fetchTeamMetrics(memberIds),
+      fetchAgentPerformance(memberIds),
+    ]);
+  };
+
+  const fetchTeamMetrics = async (memberIds: string[] | null) => {
+    let metricsQuery = supabase.from('agent_metrics').select('*');
+    if (memberIds && memberIds.length > 0) {
+      metricsQuery = metricsQuery.in('user_id', memberIds);
+    }
+    const { data: metricsData } = await metricsQuery;
 
     if (metricsData && metricsData.length > 0) {
       const total = metricsData.length;
       const avgClass = metricsData.reduce((sum, m) => sum + Number(m.class_12_plus_pct || 0), 0) / total;
       const avgReferrals = metricsData.reduce((sum, m) => sum + (m.referral_leads_achieved || 0), 0) / total;
       
-      // Calculate average SOP Total Score using the formula
       const avgSOP = metricsData.reduce((sum, m) => {
         const sopScore = calculateSOPTotalScore(
           Number(m.sop_first_call_ontime_pct) || 0,
@@ -63,11 +81,15 @@ export function TeamPerformanceDashboard() {
       const totalLeads = metricsData.reduce((sum, m) => sum + (m.total_leads || 0), 0);
       const totalReferrals = metricsData.reduce((sum, m) => sum + (m.referral_leads_achieved || 0), 0);
 
-      // Fetch quality scores from audits
-      const { data: audits } = await supabase
+      // Fetch quality scores from audits - scoped by RLS
+      let auditsQuery = supabase
         .from('call_audits')
-        .select('overall_score')
+        .select('overall_score, agent_id')
         .not('overall_score', 'is', null);
+      if (memberIds && memberIds.length > 0) {
+        auditsQuery = auditsQuery.in('agent_id', memberIds);
+      }
+      const { data: audits } = await auditsQuery;
 
       const avgQuality = audits && audits.length > 0
         ? audits.reduce((sum, a) => sum + (a.overall_score || 0), 0) / audits.length
@@ -84,47 +106,54 @@ export function TeamPerformanceDashboard() {
         totalAudits: audits?.length || 0,
       });
 
-      // Store agent IDs for DPR table
       setTeamAgentIds(metricsData.map(m => m.user_id));
     } else {
-      // Fallback with mock data for demo
       setMetrics({
-        totalAgents: 45,
-        avgClassConsumption: 65,
-        avgReferrals: 12,
-        avgQualityScore: 82,
-        avgSOPScore: 87,
-        totalLeads: 4500,
-        totalReferralsAchieved: 540,
-        totalAudits: 320,
+        totalAgents: 0,
+        avgClassConsumption: 0,
+        avgReferrals: 0,
+        avgQualityScore: 0,
+        avgSOPScore: 0,
+        totalLeads: 0,
+        totalReferralsAchieved: 0,
+        totalAudits: 0,
       });
     }
   };
 
-  const fetchAgentPerformance = async () => {
-    // Fetch profiles for agent names
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('user_id, name, crm_name')
-      .limit(20);
+  const fetchAgentPerformance = async (memberIds: string[] | null) => {
+    // Fetch profiles scoped to team
+    let profilesQuery = supabase.from('profiles').select('user_id, name, crm_name');
+    if (memberIds && memberIds.length > 0) {
+      profilesQuery = profilesQuery.in('user_id', memberIds);
+    } else {
+      profilesQuery = profilesQuery.limit(20);
+    }
+    const { data: profiles } = await profilesQuery;
 
-    // Fetch metrics for scoring
-    const { data: metricsData } = await supabase
-      .from('agent_metrics')
-      .select('*');
+    // Fetch metrics
+    let metricsQuery = supabase.from('agent_metrics').select('*');
+    if (memberIds && memberIds.length > 0) {
+      metricsQuery = metricsQuery.in('user_id', memberIds);
+    }
+    const { data: metricsData } = await metricsQuery;
 
-    // Fetch audits for quality scoring
-    const { data: audits } = await supabase
+    // Fetch audits scoped
+    let auditsQuery = supabase
       .from('call_audits')
       .select('agent_id, overall_score, created_at')
       .not('overall_score', 'is', null);
+    if (memberIds && memberIds.length > 0) {
+      auditsQuery = auditsQuery.in('agent_id', memberIds);
+    }
+    const { data: audits } = await auditsQuery;
 
     if (profiles) {
       const metricsMap = new Map(metricsData?.map(m => [m.user_id, m]) || []);
       
-      const agentPerf = profiles.map((profile) => {
-        const agentMetrics = metricsMap.get(profile.user_id);
-        const agentAudits = audits?.filter(a => a.agent_id === profile.user_id) || [];
+      const agentPerf = profiles.map((p) => {
+        const agentMetrics = metricsMap.get(p.user_id);
+        const agentAudits = audits?.filter(a => a.agent_id === p.user_id) || [];
         const avgScore = agentAudits.length > 0
           ? Math.round(agentAudits.reduce((sum, a) => sum + (a.overall_score || 0), 0) / agentAudits.length)
           : Math.floor(70 + Math.random() * 25);
@@ -138,8 +167,8 @@ export function TeamPerformanceDashboard() {
           : Math.floor(70 + Math.random() * 25);
 
         return {
-          agent_id: profile.user_id,
-          agent_name: profile.crm_name || profile.name,
+          agent_id: p.user_id,
+          agent_name: p.crm_name || p.name,
           total_audits: agentAudits.length || Math.floor(20 + Math.random() * 30),
           avg_score: avgScore,
           score_trend: avgScore >= 80 ? 'up' as const : avgScore < 70 ? 'down' as const : 'stable' as const,
@@ -165,11 +194,11 @@ export function TeamPerformanceDashboard() {
       <div>
         <h2 className="text-xl font-semibold mb-4">Team Performance</h2>
         <p className="text-muted-foreground text-sm mb-6">
-          Overall team metrics for class consumption, referrals, SOP, and quality
+          {isTeamLeader ? 'Performance metrics for your team members' : 'Overall team metrics for class consumption, referrals, SOP, and quality'}
         </p>
       </div>
 
-      {/* Team KPIs - Updated to show SOP Total Score */}
+      {/* Team KPIs */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -238,7 +267,7 @@ export function TeamPerformanceDashboard() {
         </Card>
       </div>
 
-      {/* Team DPR Report - Replaces Quality Trends Chart */}
+      {/* Team DPR Report */}
       <DPRReportTable 
         title="Team DPR Report"
         description="Live performance data for all team members"

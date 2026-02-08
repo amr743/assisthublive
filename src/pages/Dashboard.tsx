@@ -5,6 +5,7 @@ import { RankingCard } from '@/components/home/RankingCard';
 import { ActiveTaskCard } from '@/components/home/ActiveTaskCard';
 import { RecentInteractionsCard } from '@/components/home/RecentInteractionsCard';
 import { AnnouncementsPanel } from '@/components/home/AnnouncementsPanel';
+import { TeamPlanProgressCard } from '@/components/home/TeamPlanProgressCard';
 import { toast } from 'sonner';
 
 interface Task {
@@ -239,6 +240,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left Column */}
         <div className="space-y-6">
+          <TeamPlanProgressCard />
           <RankingCard
             floorRank={rankings.floorRank}
             bigTeamRank={rankings.bigTeamRank}
