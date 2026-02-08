@@ -1,200 +1,123 @@
 
 
-# Monitor Reliability Fix Pack v1
+# Add Edit and Delete for Planner Tasks
 
 ## Overview
 
-This fix pack addresses three core issues in the Monitor tab: audio playback interruption during UI interactions, silent button/action failures, and AI integration reliability. The fixes ensure stable audio playback across tab switches, proper error surfacing for all actions, and robust AI call handling with diagnostics.
+Add the ability for Senior Agents, Team Leaders, and Admins to edit and delete tasks and plans in the Planner page. Currently, tasks can only be created, started, and completed -- there is no way to modify or remove them.
 
-## Problem Analysis
+## What Changes
 
-### A) Audio Player Issue
-The `<audio>` element in `AudioUploader.tsx` (line 135) is rendered *inside* the component's conditional return block. When the user switches Monitor sub-tabs (Upload / Remark / Scorecard / Coaching), React's `TabsContent` unmounts the inactive tab content. This destroys the `<audio>` element, stopping playback and losing the current position.
+- Each task card in "My Plan" and "Team Plans" will show Edit (pencil) and Delete (trash) buttons for authorized roles
+- Editing opens a dialog to change the task title, description, type, time, and duration
+- Deleting a task shows a confirmation dialog before removing it
+- Team Leaders and Admins can also delete an entire daily plan (all tasks) for a team member from the Team Plans tab
+- Agents and Trainees can only edit/delete their own manually-created tasks (not locked/published ones)
 
-Additionally, the audio URL is a signed URL with a 1-hour expiry. If the user spends time on the audit, the URL can expire, making the audio unplayable without re-uploading.
+## Who Can Edit/Delete
 
-### B) Tabs & Buttons
-All Monitor tab buttons have proper `onClick` handlers and loading states. The actual risk is silent failures: when edge functions return errors (RLS blocks, rate limits, missing env vars), the error messages are generic ("Failed to analyze"). There is no diagnostics panel for admins to inspect what went wrong.
+| Role | Own Tasks | Team Member Tasks | Delete Entire Plan |
+|------|-----------|-------------------|-------------------|
+| Agent / Trainee | Own manual tasks only | No | No |
+| Senior Agent | Own tasks + small team tasks | Yes (small team) | Yes (small team) |
+| Team Leader | Own tasks + team tasks | Yes (team) | Yes (team) |
+| Admin | All tasks | All | All |
 
-### C) AI Integrations
-The edge functions (`kb-smart-search`, `kb-copilot-answer`, `analyze-call-quality`, `full-call-audit`) are all properly deployed and wired. The main reliability gaps are:
-- No explicit surfacing of rate limit (429) or payment required (402) errors to the user
-- No health check mechanism to verify connectivity before starting a long pipeline
-- The `transcribe-call` function receives `audio_url` from the client but the edge function expects `audio` (base64) -- parameter name mismatch
+Locked tasks (auto-generated follow-ups) cannot be deleted by agents but can be deleted by Senior Agents, Team Leaders, and Admins.
 
-## Technical Plan
+## Database Changes
 
-### A1. Persistent Audio Player Context
+A new migration is needed to add a DELETE policy on the `daily_game_plans` table, since currently no role can delete plans:
 
-Create a React context that holds audio playback state and a single `useRef<HTMLAudioElement>()` at the Monitor page level, so it survives tab switches.
+```sql
+-- Allow admins to delete daily game plans
+CREATE POLICY "Admin can delete daily_game_plans"
+  ON public.daily_game_plans FOR DELETE
+  USING (has_role(auth.uid(), 'admin'::app_role));
 
-**New file: `src/contexts/MonitorAudioContext.tsx`**
-
-```
-- audioUrl: string
-- isPlaying: boolean
-- currentTime: number
-- duration: number
-- volume: number
-- playbackRate: number
-- setAudioUrl(url): void
-- play/pause/seek/setVolume/setRate methods
-```
-
-The context renders a hidden `<audio>` element that persists across all Monitor sub-tabs.
-
-### A2. Persistent Audio Bar in Monitor Page
-
-**File: `src/pages/Monitor.tsx`**
-
-- Wrap the entire Monitor page in `<MonitorAudioProvider>`
-- Add a sticky audio player bar at the bottom of the Monitor page (above tabs) that shows:
-  - File name
-  - Play/Pause button
-  - Progress bar with seek
-  - Current time / duration
-  - Playback speed selector (0.5x, 1x, 1.5x, 2x)
-  - Volume control
-- This bar renders only when `audioUrl` is set
-- It stays visible regardless of which sub-tab is active
-
-### A3. Update AudioUploader to Use Context
-
-**File: `src/components/monitor/AudioUploader.tsx`**
-
-- Remove the inline `<audio>` element from the component
-- After successful upload, call `setAudioUrl(signedUrl)` from the context
-- Show a "File uploaded" card with file name and a play button that triggers context play
-- On clear, call `setAudioUrl('')` to stop and reset
-
-### A4. Longer Signed URL Expiry
-
-**File: `src/components/monitor/AudioUploader.tsx`**
-
-Change `createSignedUrl(fileName, 3600)` to `createSignedUrl(fileName, 14400)` (4 hours) to prevent expiry during long audit sessions.
-
-### B1. Enhanced Error Surfacing
-
-**File: `src/components/monitor/CallUploadTab.tsx`**
-
-Update all `catch` blocks to parse and display specific error types:
-- If error contains "rate limit" or status 429: show "AI rate limit reached. Please wait a moment and try again."
-- If error contains "402" or "payment": show "AI credits exhausted. Contact admin."
-- If error contains "RLS" or "policy": show "Permission denied. Check your role access."
-- If error contains "not found" or "404": show "Service endpoint not available."
-- Default: show the actual error message instead of generic text
-
-Apply the same pattern to:
-- `RemarkAuditTab.tsx` (handleAnalyze)
-- `CoachingTicketTab.tsx` (handleGenerateCoaching, handleSubmit)
-- `QualityScorecardTab.tsx` (fetchAttributes)
-
-### B2. Fix Transcribe Call Parameter Mismatch
-
-**File: `src/components/monitor/CallUploadTab.tsx`**
-
-The `handleTranscribe` function sends `{ audio_url: auditData.audioUrl }` but the edge function `transcribe-call` expects `{ audio }` (base64 data). Fix by:
-- Fetching the audio file from the signed URL
-- Converting to base64
-- Sending as `{ audio: base64String }`
-
-### B3. Admin Diagnostics Panel
-
-**New file: `src/components/monitor/DiagnosticsPanel.tsx`**
-
-An admin-only collapsible panel at the bottom of the Monitor page showing:
-- Last 5 API calls made (function name, status code, duration, error message)
-- Current user role and scopes (team_id, business_line_id)
-- AI service status (Lovable API key configured, OpenAI fallback configured)
-- Storage bucket accessibility
-
-Track API calls by wrapping `supabase.functions.invoke` in a logging utility:
-
-**New file: `src/hooks/useApiDiagnostics.ts`**
-
-```
-- apiCalls: Array<{ fn, status, duration, error, timestamp }>
-- invokeWithDiagnostics(fnName, body): wraps supabase.functions.invoke and logs result
-- clearLogs()
+-- Allow management hierarchy to delete plans for their members
+CREATE POLICY "Management can delete plans in hierarchy"
+  ON public.daily_game_plans FOR DELETE
+  USING (user_id IN (SELECT get_hierarchy_members(auth.uid())));
 ```
 
-### C1. AI Error Handling in Edge Functions
+The existing `game_plan_tasks` RLS already supports:
+- Admin DELETE via the existing "Admin can delete game_plan_tasks" policy
+- Management ALL via the "Management can manage all tasks in hierarchy" policy
+- Users UPDATE their own tasks via "Users can update their own tasks"
 
-**Files: `supabase/functions/full-call-audit/index.ts`, `supabase/functions/analyze-call-quality/index.ts`**
+A new policy is needed so agents can delete their own non-locked tasks:
 
-Update the `callAI` helper to:
-- Return structured error information including the HTTP status code
-- On 429: return `{ error: "rate_limited", retryAfter: response.headers.get('retry-after') }`
-- On 402: return `{ error: "payment_required" }`
-- Pass these through to the client response so the frontend can display specific messages
-
-### C2. Health Check Edge Function
-
-**New file: `supabase/functions/monitor-health-check/index.ts`**
-
-An admin-only endpoint that tests:
-1. Auth session validation (is the token valid?)
-2. Database read (can we read 1 row from `quality_attributes`?)
-3. Storage access (can we list files in `audit-uploads`?)
-4. AI gateway ping (send a minimal 1-token request to Lovable AI)
-5. OpenAI fallback ping (if `assisthub` key is set, test with minimal request)
-
-Returns pass/fail for each check with response times.
-
-**Frontend: Add health check button to `DiagnosticsPanel.tsx`**
-
-### C3. Update config.toml
-
-Add the new edge function:
-
-```
-[functions.monitor-health-check]
-verify_jwt = false
+```sql
+-- Allow users to delete their own tasks
+CREATE POLICY "Users can delete their own tasks"
+  ON public.game_plan_tasks FOR DELETE
+  USING (auth.uid() = user_id);
 ```
 
-## File Change Summary
+## Technical Details
 
-| File | Action | Description |
-|------|--------|-------------|
-| `src/contexts/MonitorAudioContext.tsx` | New | Audio player context with persistent `<audio>` element |
-| `src/pages/Monitor.tsx` | Edit | Wrap in audio provider, add sticky player bar, add diagnostics panel |
-| `src/components/monitor/AudioUploader.tsx` | Edit | Remove inline `<audio>`, use context, extend signed URL expiry |
-| `src/components/monitor/CallUploadTab.tsx` | Edit | Fix transcribe parameter mismatch, enhanced error messages |
-| `src/components/monitor/RemarkAuditTab.tsx` | Edit | Enhanced error messages |
-| `src/components/monitor/CoachingTicketTab.tsx` | Edit | Enhanced error messages |
-| `src/components/monitor/QualityScorecardTab.tsx` | Edit | Enhanced error messages |
-| `src/components/monitor/DiagnosticsPanel.tsx` | New | Admin-only diagnostics panel |
-| `src/hooks/useApiDiagnostics.ts` | New | API call logging and diagnostics hook |
-| `supabase/functions/monitor-health-check/index.ts` | New | Health check endpoint |
-| `supabase/functions/full-call-audit/index.ts` | Edit | Better error classification in AI calls |
-| `supabase/functions/analyze-call-quality/index.ts` | Edit | Better error classification in AI calls |
-| `supabase/config.toml` | Edit | Add monitor-health-check function |
+### File: `src/pages/Planner.tsx`
 
-## Audio Player Behavior After Fix
+1. **Add state for edit/delete dialogs**:
+   - `editingTask`: holds the task being edited (or null)
+   - `showEditDialog`: boolean
+   - `deletingTaskId`: task ID pending deletion confirmation
+   - `showDeleteConfirm`: boolean
+   - `deletingPlanMember`: member whose entire plan is being deleted
 
-```text
-User uploads audio file
-  |
-  v
-AudioUploader uploads to Supabase Storage
-  |
-  v
-Gets signed URL (4-hour expiry) -> sets context audioUrl
-  |
-  v
-Sticky player bar appears at bottom of Monitor page
-  |
-  v
-User clicks Play -> audio starts
-  |
-  v
-User switches to Scorecard tab -> audio KEEPS PLAYING
-  (TabsContent unmounts Upload tab, but audio element is in context)
-  |
-  v
-User switches to Coaching tab -> audio KEEPS PLAYING
-  |
-  v
-User clicks "Clear" in Upload tab -> context resets, player bar hides
-```
+2. **Add `handleTaskEdit` function**:
+   - Updates the task in `game_plan_tasks` via Supabase
+   - Refreshes the plan after save
+   - Logs the action via `useAuditLog`
 
+3. **Add `handleTaskDelete` function**:
+   - Deletes from `game_plan_tasks` by task ID
+   - Shows confirmation toast
+   - Refreshes plan after delete
+   - Logs the action
+
+4. **Add `handleDeleteEntirePlan` function** (Team Plans tab):
+   - Deletes all `game_plan_tasks` where `plan_id` matches
+   - Deletes the `daily_game_plans` record
+   - Refreshes team plans
+   - Logs the action
+
+5. **Update `renderTaskCard` function**:
+   - Add Edit (Pencil icon) and Delete (Trash2 icon) buttons next to existing Start/Complete buttons
+   - Show based on role permissions:
+     - If `readonly` is false (own plan): show for all roles on own manual tasks; show for senior_agent/team_leader/admin on all tasks
+     - If `readonly` is true (team view): show for senior_agent/team_leader/admin only
+   - Locked tasks show delete only for management roles
+   - Completed tasks show delete but not edit
+
+6. **Add Edit Task Dialog**:
+   - Pre-fills with current task values (title, description, type, time, duration)
+   - Save button calls `handleTaskEdit`
+   - Reuses the same form layout as "Add Task" dialog
+
+7. **Add Delete Confirmation Dialog**:
+   - Shows task title being deleted
+   - "Delete" and "Cancel" buttons
+   - Red destructive styling
+
+8. **Update Team Plans section**:
+   - Add a "Delete Plan" button (Trash2 icon) next to "Create Plan" and "AI" buttons for each team member who has tasks
+   - Only visible for roles with `canPublish` permission
+   - Triggers `handleDeleteEntirePlan` with confirmation
+
+### File changes summary
+
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Add edit/delete task handlers, edit dialog, delete confirmation dialog, update renderTaskCard with action buttons, add "Delete Plan" to team member rows |
+| SQL Migration | Add DELETE policies for `daily_game_plans` and `game_plan_tasks` |
+
+## User Experience After This Change
+
+- In "My Plan" tab: each task card shows small Edit and Delete icons on the right side
+- Clicking Edit opens a dialog pre-filled with the task details; user modifies and saves
+- Clicking Delete shows a confirmation: "Delete task 'Lead Work - Pool 0'?" with Cancel/Delete buttons
+- In "Team Plans" tab: expanded task cards for team members also show Edit/Delete for authorized roles
+- Each team member row shows a "Delete Plan" button (trash icon) next to "Create Plan" to wipe all tasks for that day
+- All operations are logged to audit history
