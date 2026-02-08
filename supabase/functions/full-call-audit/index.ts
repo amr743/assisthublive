@@ -133,6 +133,8 @@ serve(async (req) => {
       });
     }
 
+    const adminClient = getAdminClient();
+
     // Resolve audio: prefer storage download over direct base64
     let audioBase64: string;
     if (storagePath && bucket) {
@@ -154,7 +156,6 @@ serve(async (req) => {
       });
     }
 
-    const adminClient = getAdminClient();
     console.log(`Starting full audit pipeline for agent ${agentId} by auditor ${user.id}`);
 
     // Get agent profile for CRM name
