@@ -18,6 +18,7 @@ import { AIPlannerChat } from '@/components/planner/AIPlannerChat';
 import { TargetUserSelector } from '@/components/planner/TargetUserSelector';
 import { TeamPlanPublisher } from '@/components/planner/TeamPlanPublisher';
 import { PlannerCalendar } from '@/components/planner/PlannerCalendar';
+import { QuickPlanDialog } from '@/components/planner/QuickPlanDialog';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import {
   Dialog,
@@ -129,6 +130,13 @@ export default function Planner() {
   // Team AI target
   const [teamAITarget, setTeamAITarget] = useState<{ userId: string; crmName: string; name: string } | null>(null);
   const [showTeamAIChat, setShowTeamAIChat] = useState(false);
+
+  // Quick plan dialog state
+  const [quickPlanTarget, setQuickPlanTarget] = useState<{ userId: string; crmName: string; name: string } | null>(null);
+  const [showQuickPlanDialog, setShowQuickPlanDialog] = useState(false);
+
+  // Multi-select for team members
+  const [selectedTeamMembers, setSelectedTeamMembers] = useState<Set<string>>(new Set());
 
   // Manual plan dialog state
   const [manualTaskTitle, setManualTaskTitle] = useState('');
@@ -1095,6 +1103,16 @@ export default function Planner() {
         }}
       />
 
+      {/* Quick Plan Dialog */}
+      <QuickPlanDialog
+        open={showQuickPlanDialog}
+        onOpenChange={setShowQuickPlanDialog}
+        targetUser={quickPlanTarget}
+        onPlanCreated={() => {
+          fetchTeamPlans();
+        }}
+      />
+
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -1204,6 +1222,24 @@ export default function Planner() {
                       onChange={(e) => setTeamSearch(e.target.value)}
                     />
                   </div>
+                  {canPublish && selectedTeamMembers.size > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        // Use first selected member for AI batch — in future could iterate
+                        const firstId = Array.from(selectedTeamMembers)[0];
+                        const member = teamPlans.find(m => m.userId === firstId);
+                        if (member) {
+                          setTeamAITarget({ userId: member.userId, crmName: member.crmName, name: member.name });
+                          setShowTeamAIChat(true);
+                        }
+                      }}
+                    >
+                      <Sparkles className="mr-2 h-4 w-4" />
+                      AI Generate ({selectedTeamMembers.size})
+                    </Button>
+                  )}
                   {canPublish && (
                     <Button variant="outline" size="sm" onClick={() => setShowPublishDialog(true)}>
                       <Users className="mr-2 h-4 w-4" />
@@ -1212,6 +1248,25 @@ export default function Planner() {
                   )}
                 </div>
               </div>
+
+              {/* Select All toggle */}
+              {canPublish && filteredTeamPlans.length > 0 && (
+                <div className="flex items-center gap-2 px-1">
+                  <Checkbox
+                    checked={selectedTeamMembers.size === filteredTeamPlans.length && filteredTeamPlans.length > 0}
+                    onCheckedChange={(checked) => {
+                      if (checked) {
+                        setSelectedTeamMembers(new Set(filteredTeamPlans.map(m => m.userId)));
+                      } else {
+                        setSelectedTeamMembers(new Set());
+                      }
+                    }}
+                  />
+                  <span className="text-sm text-muted-foreground">
+                    {selectedTeamMembers.size > 0 ? `${selectedTeamMembers.size} selected` : 'Select All'}
+                  </span>
+                </div>
+              )}
 
               {filteredTeamPlans.length === 0 ? (
                 <Card>
@@ -1226,16 +1281,32 @@ export default function Planner() {
                     <Card key={member.userId}>
                       <CardContent className="py-4">
                         <div className="flex items-center justify-between">
-                          <div
-                            className="flex items-center gap-3 cursor-pointer flex-1"
-                            onClick={() => toggleTeamMemberExpand(member.userId)}
-                          >
-                            {member.expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                            <div>
-                              <span className="font-medium">{member.name}</span>
-                              {member.crmName && (
-                                <Badge variant="outline" className="ml-2 text-xs">{member.crmName}</Badge>
-                              )}
+                          <div className="flex items-center gap-3 flex-1">
+                            {canPublish && (
+                              <Checkbox
+                                checked={selectedTeamMembers.has(member.userId)}
+                                onCheckedChange={(checked) => {
+                                  setSelectedTeamMembers(prev => {
+                                    const next = new Set(prev);
+                                    if (checked) next.add(member.userId);
+                                    else next.delete(member.userId);
+                                    return next;
+                                  });
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            )}
+                            <div
+                              className="flex items-center gap-3 cursor-pointer flex-1"
+                              onClick={() => toggleTeamMemberExpand(member.userId)}
+                            >
+                              {member.expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                              <div>
+                                <span className="font-medium">{member.name}</span>
+                                {member.crmName && (
+                                  <Badge variant="outline" className="ml-2 text-xs">{member.crmName}</Badge>
+                                )}
+                              </div>
                             </div>
                           </div>
                           <div className="flex items-center gap-3">
@@ -1257,6 +1328,19 @@ export default function Planner() {
                             {/* Per-agent action buttons */}
                             {canPublish && (
                               <div className="flex items-center gap-1 ml-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setQuickPlanTarget({ userId: member.userId, crmName: member.crmName, name: member.name });
+                                    setShowQuickPlanDialog(true);
+                                  }}
+                                >
+                                  <Plus className="h-3 w-3 mr-1" />
+                                  Create Plan
+                                </Button>
                                 <Button
                                   variant="ghost"
                                   size="sm"

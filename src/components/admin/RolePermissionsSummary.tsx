@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Shield, AlertTriangle, Lock, LayoutGrid, List } from 'lucide-react';
+import { Shield, AlertTriangle, Lock, LayoutGrid, List, Plus, Trash2, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,11 +24,21 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Checkbox } from '@/components/ui/checkbox';
 import { supabase } from '@/integrations/supabase/client';
 import { AppRole } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
 
 interface PermissionRecord {
   role: AppRole;
@@ -36,6 +46,17 @@ interface PermissionRecord {
   action_name: string;
   category: string;
   scope_type: string;
+  requires_confirmation: boolean;
+  is_dangerous: boolean;
+  action_id: string;
+  permission_id: string;
+}
+
+interface SystemAction {
+  id: string;
+  action_code: string;
+  action_name: string;
+  category: string;
   requires_confirmation: boolean;
   is_dangerous: boolean;
 }
@@ -79,6 +100,8 @@ const scopeColors: Record<string, string> = {
   self: 'bg-muted text-muted-foreground border-border',
 };
 
+const SCOPE_OPTIONS = ['all', 'team', 'small_team', 'self'];
+
 const formatRole = (r: string) =>
   r
     .split('_')
@@ -93,9 +116,14 @@ const formatCategory = (c: string) =>
 
 export function RolePermissionsSummary() {
   const [permissions, setPermissions] = useState<PermissionRecord[]>([]);
+  const [allActions, setAllActions] = useState<SystemAction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedRole, setSelectedRole] = useState<string>('agent');
   const [viewMode, setViewMode] = useState<'detail' | 'matrix'>('detail');
+  const [showGrantDialog, setShowGrantDialog] = useState(false);
+  const [grantSelections, setGrantSelections] = useState<Set<string>>(new Set());
+  const [grantScope, setGrantScope] = useState('all');
+  const [isMutating, setIsMutating] = useState(false);
 
   useEffect(() => {
     fetchPermissions();
@@ -104,26 +132,20 @@ export function RolePermissionsSummary() {
   const fetchPermissions = async () => {
     setIsLoading(true);
     try {
-      // Fetch action_permissions with system_actions join
-      const { data: apData, error: apError } = await supabase
-        .from('action_permissions')
-        .select('role, scope_type, action_id')
-        .eq('can_execute', true);
+      const [apRes, saRes] = await Promise.all([
+        supabase.from('action_permissions').select('id, role, scope_type, action_id, can_execute'),
+        supabase.from('system_actions').select('id, action_code, action_name, category, requires_confirmation, is_dangerous'),
+      ]);
 
-      if (apError) throw apError;
+      if (apRes.error) throw apRes.error;
+      if (saRes.error) throw saRes.error;
 
-      const { data: saData, error: saError } = await supabase
-        .from('system_actions')
-        .select('id, action_code, action_name, category, requires_confirmation, is_dangerous');
+      setAllActions(saRes.data || []);
 
-      if (saError) throw saError;
+      const actionsMap = new Map((saRes.data || []).map((sa: any) => [sa.id, sa]));
 
-      // Join client-side
-      const actionsMap = new Map(
-        (saData || []).map((sa: any) => [sa.id, sa])
-      );
-
-      const joined: PermissionRecord[] = (apData || [])
+      const joined: PermissionRecord[] = (apRes.data || [])
+        .filter((ap: any) => ap.can_execute)
         .map((ap: any) => {
           const sa = actionsMap.get(ap.action_id);
           if (!sa) return null;
@@ -135,6 +157,8 @@ export function RolePermissionsSummary() {
             scope_type: ap.scope_type || 'all',
             requires_confirmation: sa.requires_confirmation || false,
             is_dangerous: sa.is_dangerous || false,
+            action_id: ap.action_id,
+            permission_id: ap.id,
           };
         })
         .filter(Boolean) as PermissionRecord[];
@@ -144,6 +168,71 @@ export function RolePermissionsSummary() {
       console.error('Failed to fetch permissions:', err);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // Grant permission handler
+  const handleGrantPermissions = async () => {
+    if (grantSelections.size === 0) {
+      toast.error('Select at least one action to grant');
+      return;
+    }
+    setIsMutating(true);
+    try {
+      const inserts = Array.from(grantSelections).map(actionId => ({
+        role: selectedRole as AppRole,
+        action_id: actionId,
+        scope_type: grantScope,
+        can_execute: true,
+      }));
+
+      const { error } = await supabase.from('action_permissions').insert(inserts);
+      if (error) throw error;
+
+      toast.success(`Granted ${grantSelections.size} permission(s) to ${formatRole(selectedRole)}`);
+      setShowGrantDialog(false);
+      setGrantSelections(new Set());
+      setGrantScope('all');
+      fetchPermissions();
+    } catch (err: any) {
+      console.error('Grant error:', err);
+      toast.error(err.message || 'Failed to grant permissions');
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  // Revoke permission handler
+  const handleRevoke = async (permissionId: string, actionName: string) => {
+    setIsMutating(true);
+    try {
+      const { error } = await supabase.from('action_permissions').delete().eq('id', permissionId);
+      if (error) throw error;
+
+      toast.success(`Revoked: ${actionName}`);
+      fetchPermissions();
+    } catch (err: any) {
+      console.error('Revoke error:', err);
+      toast.error(err.message || 'Failed to revoke permission');
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  // Change scope handler
+  const handleScopeChange = async (permissionId: string, newScope: string) => {
+    try {
+      const { error } = await supabase
+        .from('action_permissions')
+        .update({ scope_type: newScope })
+        .eq('id', permissionId);
+      if (error) throw error;
+
+      toast.success('Scope updated');
+      fetchPermissions();
+    } catch (err: any) {
+      console.error('Scope change error:', err);
+      toast.error(err.message || 'Failed to update scope');
     }
   };
 
@@ -167,7 +256,6 @@ export function RolePermissionsSummary() {
       arr.push(p);
       grouped.set(p.category, arr);
     }
-    // Sort categories
     return new Map([...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)));
   }, [permsByRole, selectedRole]);
 
@@ -180,6 +268,23 @@ export function RolePermissionsSummary() {
     }
     return counts;
   }, [permsByRole, selectedRole]);
+
+  // Actions NOT yet granted to selected role (for grant dialog)
+  const ungrantedActions = useMemo(() => {
+    const grantedIds = new Set((permsByRole.get(selectedRole) || []).map(p => p.action_id));
+    return allActions.filter(a => !grantedIds.has(a.id));
+  }, [allActions, permsByRole, selectedRole]);
+
+  // Group ungranted by category
+  const ungrantedByCategory = useMemo(() => {
+    const grouped = new Map<string, SystemAction[]>();
+    for (const a of ungrantedActions) {
+      const arr = grouped.get(a.category) || [];
+      arr.push(a);
+      grouped.set(a.category, arr);
+    }
+    return new Map([...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)));
+  }, [ungrantedActions]);
 
   // Matrix data: categories x roles
   const matrixData = useMemo(() => {
@@ -207,7 +312,6 @@ export function RolePermissionsSummary() {
     return { categories: sortedCategories, roles: activeRoles, matrix };
   }, [permissions]);
 
-  // Roles that actually have permissions
   const rolesWithData = useMemo(
     () => ALL_ROLES.filter((r) => permsByRole.has(r)),
     [permsByRole]
@@ -243,6 +347,9 @@ export function RolePermissionsSummary() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={fetchPermissions} disabled={isMutating}>
+            <RefreshCw className={`h-4 w-4 ${isMutating ? 'animate-spin' : ''}`} />
+          </Button>
           <Button
             variant={viewMode === 'detail' ? 'default' : 'outline'}
             size="sm"
@@ -267,13 +374,86 @@ export function RolePermissionsSummary() {
           selectedRole={selectedRole}
           onRoleChange={setSelectedRole}
           rolesWithData={rolesWithData}
+          allRoles={ALL_ROLES}
           selectedRolePerms={selectedRolePerms}
           scopeBreakdown={scopeBreakdown}
           totalCount={permsByRole.get(selectedRole)?.length || 0}
+          onGrant={() => { setGrantSelections(new Set()); setGrantScope('all'); setShowGrantDialog(true); }}
+          onRevoke={handleRevoke}
+          onScopeChange={handleScopeChange}
+          isMutating={isMutating}
         />
       ) : (
         <MatrixView data={matrixData} permsByRole={permsByRole} />
       )}
+
+      {/* Grant Permission Dialog */}
+      <Dialog open={showGrantDialog} onOpenChange={setShowGrantDialog}>
+        <DialogContent className="max-w-lg max-h-[80vh]">
+          <DialogHeader>
+            <DialogTitle>Grant Permissions to {formatRole(selectedRole)}</DialogTitle>
+            <DialogDescription>
+              Select actions to grant. {ungrantedActions.length} ungranted action(s) available.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <label className="text-sm font-medium">Scope for all selected</label>
+              <Select value={grantScope} onValueChange={setGrantScope}>
+                <SelectTrigger className="mt-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SCOPE_OPTIONS.map(s => (
+                    <SelectItem key={s} value={s}>{s.replace('_', ' ')}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <ScrollArea className="h-[40vh] border rounded-md p-3">
+              {ungrantedByCategory.size === 0 ? (
+                <p className="text-center text-muted-foreground py-4">All actions are already granted to this role.</p>
+              ) : (
+                <div className="space-y-4">
+                  {[...ungrantedByCategory.entries()].map(([category, actions]) => (
+                    <div key={category}>
+                      <h4 className="text-sm font-semibold text-muted-foreground mb-2">{formatCategory(category)}</h4>
+                      <div className="space-y-1">
+                        {actions.sort((a, b) => a.action_code.localeCompare(b.action_code)).map(action => (
+                          <label key={action.id} className="flex items-center gap-3 py-1.5 px-2 rounded hover:bg-muted/50 cursor-pointer">
+                            <Checkbox
+                              checked={grantSelections.has(action.id)}
+                              onCheckedChange={(checked) => {
+                                setGrantSelections(prev => {
+                                  const next = new Set(prev);
+                                  if (checked) next.add(action.id);
+                                  else next.delete(action.id);
+                                  return next;
+                                });
+                              }}
+                            />
+                            <div className="flex-1 min-w-0">
+                              <span className="text-sm font-medium">{action.action_name}</span>
+                              <code className="text-xs bg-muted px-1.5 py-0.5 rounded font-mono text-muted-foreground ml-2">{action.action_code}</code>
+                            </div>
+                            {action.is_dangerous && <AlertTriangle className="h-3.5 w-3.5 text-destructive flex-shrink-0" />}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </ScrollArea>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowGrantDialog(false)}>Cancel</Button>
+            <Button onClick={handleGrantPermissions} disabled={isMutating || grantSelections.size === 0}>
+              {isMutating ? 'Granting...' : `Grant ${grantSelections.size} Permission(s)`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -284,18 +464,27 @@ interface DetailViewProps {
   selectedRole: string;
   onRoleChange: (role: string) => void;
   rolesWithData: AppRole[];
+  allRoles: AppRole[];
   selectedRolePerms: Map<string, PermissionRecord[]>;
   scopeBreakdown: Record<string, number>;
   totalCount: number;
+  onGrant: () => void;
+  onRevoke: (permissionId: string, actionName: string) => void;
+  onScopeChange: (permissionId: string, newScope: string) => void;
+  isMutating: boolean;
 }
 
 function DetailView({
   selectedRole,
   onRoleChange,
-  rolesWithData,
+  allRoles,
   selectedRolePerms,
   scopeBreakdown,
   totalCount,
+  onGrant,
+  onRevoke,
+  onScopeChange,
+  isMutating,
 }: DetailViewProps) {
   return (
     <div className="space-y-4">
@@ -309,7 +498,7 @@ function DetailView({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {rolesWithData.map((role) => (
+                  {allRoles.map((role) => (
                     <SelectItem key={role} value={role}>
                       <div className="flex items-center gap-2">
                         <Badge className={`${roleColors[role]} text-xs`}>
@@ -337,6 +526,13 @@ function DetailView({
                   </Badge>
                 ))}
             </div>
+
+            <div className="ml-auto">
+              <Button size="sm" onClick={onGrant}>
+                <Plus className="h-4 w-4 mr-1.5" />
+                Grant Permission
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -346,6 +542,12 @@ function DetailView({
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">
             No permissions granted for this role.
+            <div className="mt-3">
+              <Button size="sm" variant="outline" onClick={onGrant}>
+                <Plus className="h-4 w-4 mr-1.5" />
+                Grant First Permission
+              </Button>
+            </div>
           </CardContent>
         </Card>
       ) : (
@@ -367,7 +569,13 @@ function DetailView({
                       {actions
                         .sort((a, b) => a.action_code.localeCompare(b.action_code))
                         .map((action) => (
-                          <ActionRow key={action.action_code} action={action} />
+                          <ActionRow
+                            key={action.action_code}
+                            action={action}
+                            onRevoke={onRevoke}
+                            onScopeChange={onScopeChange}
+                            isMutating={isMutating}
+                          />
                         ))}
                     </div>
                   </AccordionContent>
@@ -383,11 +591,18 @@ function DetailView({
 
 /* ─── Action Row ─── */
 
-function ActionRow({ action }: { action: PermissionRecord }) {
+interface ActionRowProps {
+  action: PermissionRecord;
+  onRevoke: (permissionId: string, actionName: string) => void;
+  onScopeChange: (permissionId: string, newScope: string) => void;
+  isMutating: boolean;
+}
+
+function ActionRow({ action, onRevoke, onScopeChange, isMutating }: ActionRowProps) {
   return (
     <TooltipProvider>
       <div className="flex items-center justify-between py-2 px-3 rounded-md hover:bg-muted/50 transition-colors">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <span className="text-sm font-medium truncate">{action.action_name}</span>
           <code className="text-xs bg-muted px-1.5 py-0.5 rounded font-mono text-muted-foreground hidden sm:inline">
             {action.action_code}
@@ -410,12 +625,33 @@ function ActionRow({ action }: { action: PermissionRecord }) {
               <TooltipContent>Requires confirmation</TooltipContent>
             </Tooltip>
           )}
-          <Badge
-            variant="outline"
-            className={`text-xs ${scopeColors[action.scope_type] || ''}`}
+          <Select
+            value={action.scope_type}
+            onValueChange={(val) => onScopeChange(action.permission_id, val)}
           >
-            {action.scope_type.replace('_', ' ')}
-          </Badge>
+            <SelectTrigger className="h-7 w-28 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SCOPE_OPTIONS.map(s => (
+                <SelectItem key={s} value={s} className="text-xs">{s.replace('_', ' ')}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                onClick={() => onRevoke(action.permission_id, action.action_name)}
+                disabled={isMutating}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Revoke permission</TooltipContent>
+          </Tooltip>
         </div>
       </div>
     </TooltipProvider>
