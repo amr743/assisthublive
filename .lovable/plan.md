@@ -1,162 +1,179 @@
 
 
-# Activate Team Leader Hierarchy Access Across the System
+# Link Leads Database Excel to Customer Profiles and My Customers
 
 ## Overview
 
-This plan connects the team leader's logged-in account to the full hierarchy of features: viewing team members' actions, performance metrics, customer profiles, and ensuring every action taken by the team leader is logged and visible. Several pages currently restrict team leader access or do not properly scope data to their team.
+When the admin uploads the daily Excel sheet, the system will:
+1. Import all student records into the `leads_database` table
+2. Match each student to a system user via the LP CRM name column
+3. Auto-create customer profiles for students that don't have one yet (with placeholder data for name/age/phone)
+4. Update existing customer profiles with fresh class consumption, student level, and pool category
+5. Display all linked data on the Customer Profile page and My Customers tab
 
-## Current Issues Found
+The agents will then see their assigned students appear automatically, with the data from the sheet already filled in. They only need to add the missing personal information (name, age, phone, behavior, follow-up plan).
 
-1. **Role Overview page blocked for team leaders**: The sidebar `tabPermissions` for `role-overview` only allows `admin`, `business_line_manager`, and `operation_manager`. Team leaders cannot access it at all, yet they need to see their team composition, member profiles, and small team structure.
+## What Already Works
 
-2. **Customer Feedback page blocked for team leaders**: The sidebar restricts `customer-feedback` to management above TL level, plus `reporting_team`, `trainer`, and `quality`. Team leaders should see feedback for their team's agents.
+The `LeadsImporter` component already handles most of the import logic:
+- Parses Excel/CSV files using PapaParse
+- Maps LP employee name to CRM name in the profiles table
+- Creates/updates customer profiles with `class_consumption_pct`, `student_level`, and `pool_category`
 
-3. **TeamPerformanceDashboard not scoped to team leader's team**: The `fetchTeamMetrics` and `fetchAgentPerformance` functions in `TeamPerformanceDashboard.tsx` query `agent_metrics` and `profiles` without filtering -- they show all data returned by RLS. While RLS on `agent_metrics` correctly limits results for team leaders, the `profiles` query fetches up to 20 profiles without team-based filtering, resulting in showing unrelated agents if RLS allows broader read access (the `profiles` RLS policies are more open for name lookups). The component should explicitly filter to team members.
+## What Needs to Be Fixed/Enhanced
 
-4. **LeadershipDashboard not scoped to team leader's team**: `LeadershipDashboard.tsx` queries `coaching_tickets` and `call_audits` globally without filtering by the team leader's team. It counts all completed coaching tickets and all audits across the entire org.
+### Problem 1: Pool Category Is Not in the Excel
 
-5. **Audit logging gaps**: Only the Planner page uses `useAuditLog`. Key team leader actions on other pages (creating coaching tickets in Monitor, assigning tickets in Tickets page, viewing customer profiles, exporting reports) are not logged.
+The Excel sheet does not have a "pool category" column. Pool must be **calculated** from `Class consumption this month`:
+- 0 classes = "Pool 0" (zero consumption)
+- 1-7 classes = "Pool 1-7"
+- 8+ classes = "Pool 8+"
 
-6. **Dashboard for team leaders lacks team overview**: The Dashboard (Home page) shows only the TL's own active task and personal interactions. Team leaders should also see a summary of team plan progress and pending coaching items.
+The current code tries to find a `pool_category` column in the Excel and falls back to nothing.
 
-## What Will Change
+**Fix**: Calculate pool category automatically from the consumption value during import.
 
-### For Team Leaders Specifically
-- Access to the Role Overview page (scoped to their team only)
-- Access to the Customer Feedback page (scoped to their team's agents)
-- Team Performance Dashboard scoped to only show agents in their team
-- Leadership Dashboard scoped to coaching tickets and audits for their team's agents only
-- Comprehensive audit logging for all key actions (coaching creation, ticket management, customer profile views, report exports)
-- Dashboard summary card showing team plan completion for the day
+### Problem 2: Column Name Matching Is Incomplete
+
+The Excel header `The last (current) name of the LP employee assigned` does not match any of the current lookup keys in `parseExcelData()`. The key normalization strips underscores and spaces but the actual header is very long.
+
+**Fix**: Add the exact normalized version of this header to the lookup keys for `cm_name`. Also add `Class consumption this month` normalization.
+
+### Problem 3: CRM Name Case Sensitivity
+
+The Excel uses `EGLP-amrwael` but the profile may have `EGLP-AmrWael`. The current code does case-insensitive matching on the CRM-to-userId map (`.toLowerCase()`), which is good. But need to verify the initial query also handles this.
+
+**Fix**: Use `.ilike()` or lowercase comparison in the profiles query.
+
+### Problem 4: Customer Profile Card Missing Fields
+
+The `CustomerProfileCard` component does not display:
+- Student Level
+- Class Consumption
+- Pool Category
+
+**Fix**: Add these fields as visible data sections in the profile card.
+
+### Problem 5: Customer Type Interface Missing Fields
+
+The `Customer` TypeScript interface in `CustomerSearch.tsx` does not include `student_level`, `class_consumption_pct`, or `pool_category`.
+
+**Fix**: Add these fields to the interface.
+
+### Problem 6: Incomplete Profiles Need UI Indicator
+
+When a profile is auto-created from the leads sheet, it has placeholder data (name = "Student {id}", age = 0, phone = "--"). Users need to see clearly that this profile needs completion.
+
+**Fix**: Add a "Profile Incomplete" badge in `MyCustomers.tsx` and `CustomerProfileCard` when `age === 0` or `phone === '--'`.
 
 ## Technical Plan
 
-### 1. Grant Sidebar Access to Team Leaders
+### 1. Enhance LeadsImporter Column Parsing
 
-**File: `src/components/layout/AppSidebar.tsx`**
+**File: `src/components/sharepoint/LeadsImporter.tsx`**
 
-Update `tabPermissions`:
-- `role-overview`: Add `team_leader` to the allowed roles array
-- `customer-feedback`: Add `team_leader` to the allowed roles array
+Update `parseExcelData()`:
+- Add more header variants for `cm_name`: include `thelast(current)nameofthelpemployeeassigned` and other normalized forms
+- Add header variant for `classconsumptionthismonth`
+- Calculate `pool_category` automatically from `class_consumption_this_month`:
+  ```
+  const consumption = parsed class_consumption_this_month;
+  pool_category = consumption === 0 ? 'Pool 0' : consumption <= 7 ? 'Pool 1-7' : 'Pool 8+';
+  ```
+- Also store `class_consumption_total` from the "Total number of cards" column
 
-These are simple additions to the existing arrays at lines 97 and 94 respectively.
+### 2. Fix CRM Name Matching in Import
 
-### 2. Scope Role Overview for Team Leaders
+**File: `src/components/sharepoint/LeadsImporter.tsx`**
 
-**File: `src/pages/RoleOverview.tsx`**
+In `handleImport()`:
+- Change the profiles query to use case-insensitive matching: fetch all profiles with `crm_name IS NOT NULL` and build the map with both original case and lowercase keys
+- This ensures `EGLP-amrwael` matches `EGLP-AmrWael`
 
-Currently, the page fetches all profiles and shows all business units and teams. For team leaders:
-- Filter `fetchData()` to only show profiles within the TL's own team (matching `profile.team_id`)
-- Hide the Business Unit creation UI (only admins/BLMs can manage BUs)
-- Hide the "Move Agent" and "Move Team Leader" buttons (team leaders cannot reassign)
-- Show the Team Profile and Small Team Manager tabs since TLs already have access via the component-level checks
+### 3. Update Customer Interface
 
-The key change is wrapping the profiles query with a team filter when role is `team_leader`:
+**File: `src/components/live-call/CustomerSearch.tsx`**
+
+Add to the `Customer` interface:
 ```
-if (role === 'team_leader' && currentProfile?.team_id) {
-  query = query.eq('team_id', currentProfile.team_id);
-}
-```
-
-### 3. Scope TeamPerformanceDashboard to Team
-
-**File: `src/components/dashboard/TeamPerformanceDashboard.tsx`**
-
-In `fetchAgentPerformance()`:
-- For team leaders: use the RPC `get_team_member_ids` to get team member IDs, then filter the profiles query to only those IDs
-- The `agent_metrics` query already benefits from RLS scoping, but add explicit `.in('user_id', teamMemberIds)` for clarity and performance
-
-In `fetchTeamMetrics()`:
-- Same approach: restrict to team member IDs for the metrics aggregation
-
-### 4. Scope LeadershipDashboard to Team
-
-**File: `src/components/dashboard/LeadershipDashboard.tsx`**
-
-In `fetchLeadershipMetrics()`:
-- For team leaders: fetch team member IDs first, then filter coaching_tickets to those where `agent_id` is in the team member list
-- Similarly filter `call_audits` to where `agent_id` is in the team member list
-- This ensures the coaching attainment % and monitor attainment % reflect only the TL's own team
-
-### 5. Add Audit Logging to Key Pages
-
-Add `useAuditLog` and `logAction()` calls to the following pages:
-
-**`src/pages/Monitor.tsx`**: Log when a coaching ticket is submitted (via `handleCoachingSubmit`)
-
-**`src/pages/Tickets.tsx`**: Log when a ticket is created, when a ticket is assigned, and when a ticket is deleted
-
-**`src/pages/MyCustomers.tsx`**: Log when a customer profile is opened (navigation to `/customer/:id`)
-
-**`src/pages/CustomerFeedback.tsx`**: Log when sentiment analysis is triggered
-
-**`src/pages/CoachingHub.tsx`**: Log when a coaching ticket is acknowledged/completed
-
-**`src/pages/MetricsDashboard.tsx`**: Log when a data import or export is triggered
-
-Each log call follows the existing pattern:
-```
-logAction('action_type', 'Human-readable detail', 'entity_type', 'entity_id', { metadata });
+student_level: string | null;
+class_consumption_pct: number | null;
+pool_category: string | null;
 ```
 
-### 6. Add Team Summary Card to Dashboard
+### 4. Enhance CustomerProfileCard with Sheet Data
 
-**File: `src/pages/Dashboard.tsx`**
+**File: `src/components/live-call/CustomerProfileCard.tsx`**
 
-For team leaders (and higher management):
-- Add a "Team Plan Progress" summary card in the left column
-- Fetch today's `game_plan_tasks` for all team members using the hierarchy function
-- Display: total tasks, completed tasks, overdue tasks, completion percentage
-- This gives the TL an at-a-glance view of their team's daily progress on the home page
+Add new data sections between the basic info and follow-up plan:
+- **Student Level**: Shows the level from the leads sheet (e.g., "3", "4", "-99")
+- **Class Consumption**: Shows the number of classes this month
+- **Pool Category**: Shows the calculated pool badge (Zero Pool / Pool 1-7 / Pool 8+)
+- **Profile Incomplete indicator**: A warning banner at the top when `age === 0` or `phone === '--'` or `name` starts with "Student"
 
-### 7. Scope Customer Feedback Page for Team Leaders
+### 5. Add Incomplete Profile Badge to My Customers
 
-**File: `src/pages/CustomerFeedback.tsx`**
+**File: `src/pages/MyCustomers.tsx`**
 
-For team leaders:
-- The `customer_feedback` table's RLS already restricts to management level 2+, but team leaders (level 3) are included via `has_role_or_higher(auth.uid(), 2)`. Since team leaders are level 3 and `has_role_or_higher` checks if the user's level is <= the given threshold, TLs at level 3 are NOT included when threshold is 2.
-- Check if the RLS policy needs updating: the "Management can view all feedback" policy uses `has_role_or_higher(auth.uid(), 2)` which only includes levels 0-2 (admin, BLM, OM). Team leaders at level 3 are excluded.
-- Add a new RLS policy: "Team leaders can view team feedback" allowing team leaders to view feedback where `agent_id` is in their team member list.
+- Add a new stat card: "Incomplete Profiles" showing count of customers with age=0 or phone='--'
+- Add a visual indicator (orange dot or badge) on rows with incomplete profiles
+- Add a filter option: "Incomplete" to quickly find profiles that need to be filled in
 
-**Database Migration (SQL):**
-```text
-CREATE POLICY "Team leaders can view team feedback"
-ON public.customer_feedback FOR SELECT
-TO authenticated
-USING (
-  has_role(auth.uid(), 'team_leader'::app_role) AND
-  agent_id IN (SELECT get_team_member_ids(get_user_team_id(auth.uid())))
-);
-```
+### 6. Enhance Customer Profile Page with Level/Pool Data
 
-Similarly for `customer_sentiment_analysis`:
-```text
-CREATE POLICY "Team leaders can view team sentiment"
-ON public.customer_sentiment_analysis FOR SELECT
-TO authenticated
-USING (
-  has_role(auth.uid(), 'team_leader'::app_role) AND
-  agent_id IN (SELECT get_team_member_ids(get_user_team_id(auth.uid())))
-);
-```
+**File: `src/pages/CustomerProfile.tsx`**
 
----
+The customer data is already loaded from Supabase via `select('*')`, so no query changes needed. The `CustomerProfileCard` enhancement (step 4) will automatically show the new fields.
 
 ## File Change Summary
 
 | File | Change Type | Description |
 |------|-------------|-------------|
-| SQL Migration | Database | Add RLS policies for team leader access to `customer_feedback` and `customer_sentiment_analysis` |
-| `src/components/layout/AppSidebar.tsx` | Minor edit | Add `team_leader` to `role-overview` and `customer-feedback` sidebar permissions |
-| `src/pages/RoleOverview.tsx` | Enhancement | Scope data fetching and hide management-only controls for team leaders |
-| `src/components/dashboard/TeamPerformanceDashboard.tsx` | Enhancement | Filter metrics and profiles to team member IDs for team leaders |
-| `src/components/dashboard/LeadershipDashboard.tsx` | Enhancement | Scope coaching and audit queries to team member IDs |
-| `src/pages/Dashboard.tsx` | Enhancement | Add team plan progress summary card for management roles |
-| `src/pages/CustomerFeedback.tsx` | No code changes needed (RLS handles visibility after migration) |
-| `src/pages/Monitor.tsx` | Minor | Add audit logging for coaching ticket submission |
-| `src/pages/Tickets.tsx` | Minor | Add audit logging for ticket create/assign/delete |
-| `src/pages/MyCustomers.tsx` | Minor | Add audit logging for customer profile navigation |
-| `src/pages/CoachingHub.tsx` | Minor | Add audit logging for ticket acknowledgment |
-| `src/pages/MetricsDashboard.tsx` | Minor | Add audit logging for import/export actions |
+| `src/components/sharepoint/LeadsImporter.tsx` | Enhancement | Fix column header matching, auto-calculate pool category, improve CRM name matching |
+| `src/components/live-call/CustomerSearch.tsx` | Minor | Add `student_level`, `class_consumption_pct`, `pool_category` to Customer interface |
+| `src/components/live-call/CustomerProfileCard.tsx` | Enhancement | Display student level, class consumption, pool badge, and incomplete profile warning |
+| `src/pages/MyCustomers.tsx` | Enhancement | Add "Incomplete Profiles" stat card, filter option, and row indicator |
 
+### No Database Changes Needed
+
+The `customers` table already has `student_level`, `class_consumption_pct`, and `pool_category` columns. The `leads_database` table already has all required columns. No migration is needed.
+
+### Data Flow After Admin Upload
+
+```text
+Admin uploads Excel in SharePoint Database > Import Data tab
+  |
+  v
+LeadsImporter parses Excel headers
+  - Maps "Student ID" -> student_id
+  - Maps "The last (current) name of the LP employee assigned" -> cm_name
+  - Maps "Class consumption this month" -> class_consumption_this_month
+  - Maps "Student level" -> student_level
+  - Maps "Total number of cards" -> class_consumption_total
+  - Calculates pool_category from consumption value
+  |
+  v
+Phase 1: Upsert all rows into leads_database (by student_id)
+  |
+  v
+Phase 2: Match cm_name to profiles.crm_name (case-insensitive)
+  - For each matched lead:
+    - If customer profile exists (by student_id + created_by):
+        UPDATE student_level, class_consumption_pct, pool_category
+    - If no customer profile exists:
+        INSERT new customer with:
+          student_id, name="Student {id}", age=0, phone="--"
+          student_level, class_consumption_pct, pool_category
+          created_by = matched user_id
+  |
+  v
+Agent opens My Customers tab
+  - Sees all assigned students (created_by = their user_id)
+  - Incomplete profiles flagged for completion
+  - Level, consumption, and pool data pre-filled from sheet
+  |
+  v
+Agent opens a customer profile
+  - Sees student level, class consumption, pool badge
+  - Completes missing data (name, age, phone, behavior, follow-up)
+```
