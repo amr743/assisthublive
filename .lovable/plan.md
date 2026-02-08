@@ -1,92 +1,122 @@
 
 
-# Add Role Permissions Summary Panel to Admin Dashboard
+# Fix and Enhance the Planner Tab
 
 ## Overview
 
-A new "Permissions" tab will be added to the Admin Dashboard that displays a comprehensive, interactive summary of every role's granted actions, organized by category. This gives admins a single view to audit and understand the full permission matrix across all 13 roles without needing to query the database directly.
+The Planner tab has several bugs preventing it from working correctly, and needs enhancements to fully support the intended workflow: team leaders and upper management creating and publishing plans to agents, agents viewing their own daily workflow, follow-ups reflecting in the calendar, and expanded task categories beyond just lead work.
 
-## What You'll See
+## Current Issues Identified
 
-- A new **"Permissions"** tab in the Admin Dashboard (alongside Overview, Credentials, User Profiles, Activity History)
-- A **role selector** at the top to pick which role to inspect (defaulting to "Agent")
-- A **summary bar** showing total permission count and a breakdown of scope types (all / team / small_team / self)
-- An **accordion-style layout** grouped by category (e.g., "User Management", "Coaching Management", "Knowledge Base"), each showing:
-  - Action name and code
-  - Scope badge (color-coded: blue for "all", green for "team", teal for "small_team", gray for "self")
-  - Warning icon for dangerous actions
-  - Confirmation-required indicator
-- A **comparison mode** toggle that shows a compact table with all roles as columns and categories as rows, with permission counts in each cell
+1. **Critical Bug -- CRM Name Resolution Fails**: Both `generate-game-plan` and `publish-team-plan` edge functions query `profiles` using `.eq('id', userId)` but the profiles table uses `user_id` as the auth identifier. The `id` column is a separate internal UUID. This means pool-based lead breakdowns silently return no data.
+
+2. **Agents Cannot Create Their Own Plans**: The "My Game Plan" tab for agents only shows a message saying "Your team leader will assign your daily tasks" with no self-service option. Agents and senior agents should be able to create their own tasks manually.
+
+3. **Limited Task Categories**: Currently only 5 types exist (lead_work, follow_up, ticket, coaching, manual). The business needs more categories like call monitoring, learning reports, meetings, and breaks.
+
+4. **No AI Generate in Team Plans Tab**: The AI Generate button is only available in the top header. The Team Plans tab needs its own integrated AI generation flow that targets selected team members directly.
+
+5. **Follow-Ups Not Reflected in Calendar**: Customer follow-ups booked in customer profiles should appear as locked tasks in the Calendar tab, but the calendar only shows tasks from the current plan -- it does not independently query `follow_up_schedules`.
+
+6. **Team Plans Tab Missing Create-for-Individual**: Team leaders cannot click on a specific agent in the team list and generate a plan for that individual directly from the team plans view.
+
+## What Will Change
+
+### For Agents (My Daily Workflow)
+- A new "Add Task" button to manually add individual tasks to their own plan
+- Tasks published by their team leader appear automatically and are marked as "Published"
+- Follow-ups from their customer profiles appear as locked calendar entries
+- Expanded task type selection when creating manual tasks
+
+### For Team Leaders (Planner)
+- **My Game Plan**: Can create their own plan via Manual or AI Generate (their BLM can also publish to them)
+- **Team Plans**: See all agents in the team with progress bars, plus a "Create Plan" button per agent and "AI Generate for Team" button
+- AI Generate within Team Plans targets selected team members
+- Can select entire team or specific agents when publishing
+
+### For Senior Agents
+- Same as Team Leader but scoped to their small team only
+- My Game Plan shows their own daily tasks
+
+### For BLMs (Emma/Sophie)
+- Can create plans for team leaders (like Amr Wael) via Team Plans
+- Full visibility into all team progress
 
 ## Technical Plan
 
-### New Component: `src/components/admin/RolePermissionsSummary.tsx`
+### 1. Fix Edge Function Bugs
 
-This component will:
+**File: `supabase/functions/generate-game-plan/index.ts`**
+- Line ~99: Change `.eq('id', userId)` to `.eq('user_id', userId)` in `resolveCrmName()`
 
-1. **Fetch data** from `action_permissions` joined with `system_actions` using the Supabase client:
-   ```text
-   SELECT ap.role, sa.action_code, sa.action_name, sa.category,
-          ap.scope_type, sa.requires_confirmation, sa.is_dangerous
-   FROM action_permissions ap
-   JOIN system_actions sa ON ap.action_id = sa.id
-   WHERE ap.can_execute = true
-   ORDER BY ap.role, sa.category, sa.action_code
-   ```
+**File: `supabase/functions/publish-team-plan/index.ts`**
+- Line ~348: Change `.eq('id', targetUserId)` to `.eq('user_id', targetUserId)` in the CRM name lookup
 
-2. **State management:**
-   - `selectedRole`: which role to view in detail (default: 'agent')
-   - `viewMode`: 'detail' or 'matrix' for toggling between single-role detail and multi-role comparison
-   - `permissionsData`: the full fetched dataset, grouped client-side
+### 2. Expand Task Categories
 
-3. **Detail View** (single role selected):
-   - Role selector dropdown using existing `Select` component
-   - Stats row: total actions count, scope breakdown badges
-   - Accordion per category with individual action rows inside
-   - Each action row shows: action name, action code (monospace), scope badge, and danger/confirmation icons
+**File: `supabase/functions/ai-generate-plan/index.ts`**
+- Add new task types to the system prompt and function schema: `monitoring`, `learning_report`, `meeting`, `break`
+- Update the guidelines to map keywords like "monitor calls" to `monitoring`, "learning report" to `learning_report`, etc.
 
-4. **Matrix View** (comparison):
-   - Table with categories as rows and roles as columns
-   - Each cell shows the count of granted actions for that role+category
-   - Roles with 0 actions in a category show a dash
-   - Column headers use the existing `roleColors` map for visual distinction
+**File: `src/pages/Planner.tsx`**
+- Add new task type colors for `monitoring`, `learning_report`, `meeting`, `break`
+- Update `taskTypeColors` mapping
 
-### Modify: `src/pages/AdminDashboard.tsx`
+**File: `src/components/home/ActiveTaskCard.tsx`**
+- Add the new task type colors to `taskTypeColors`
 
-Minimal changes:
+**File: `src/components/planner/PlannerCalendar.tsx`**
+- Add new TASK_COLORS entries for the expanded types
 
-1. Import the new `RolePermissionsSummary` component
-2. Add a new `TabsTrigger` with value `"permissions"` labeled "Permissions" with a `Shield` icon
-3. Add a corresponding `TabsContent` rendering `<RolePermissionsSummary />`
+### 3. Enable Agent Self-Service Task Creation
 
-### Data Flow
+**File: `src/pages/Planner.tsx`**
+- Remove the restriction that hides the "Add Task" button from agents
+- Add a lightweight "Add Task" dialog (not the full plan generator) in the My Game Plan tab that lets agents create single manual tasks with: title, description, task type (dropdown of all categories), scheduled time, and duration
+- When an agent adds a task and no daily plan exists yet, auto-create the `daily_game_plans` record with `created_by = user_id` and insert the task
+- Keep the existing "Your team leader will assign your daily tasks" message but alongside an "Add My Own Task" button
 
-```text
-AdminDashboard (Tabs)
-  |-- TabsTrigger "permissions"
-  |-- TabsContent
-       |-- RolePermissionsSummary
-            |-- Fetches action_permissions + system_actions via Supabase client
-            |-- Groups by role -> category -> actions
-            |-- Renders detail view or matrix view
-```
+### 4. Add AI Generate to Team Plans Tab
+
+**File: `src/pages/Planner.tsx`**
+- Add an "AI Generate for Team" button inside the Team Plans tab header (next to "Publish Plans")
+- This opens the existing `AIPlannerChat` dialog but pre-configured to target the selected agent
+- Add a "Create Plan" action button on each team member row that opens the AI planner for that specific agent
+- Add a "Manual Plan" action on each team member row for individual plan creation
+
+### 5. Integrate Follow-Ups into Calendar
+
+**File: `src/components/planner/PlannerCalendar.tsx` and `src/pages/Planner.tsx`**
+- When the Calendar tab is active, independently fetch `follow_up_schedules` for the selected date for the current user
+- Merge follow-up entries with existing plan tasks, marking them with `is_locked: true` and `source_type: 'follow_up'`
+- Display these as green-colored locked entries in the time grid
+- Also fetch customer recurring follow-ups (from `customers.follow_up_day`) matching the selected day-of-week
+
+### 6. Improve Team Plans View with Per-Agent Actions
+
+**File: `src/pages/Planner.tsx`**
+- Add action buttons to each team member card in the team plans view:
+  - "AI Generate" -- opens AI planner targeting that agent
+  - "Manual Create" -- opens manual plan dialog targeting that agent  
+- After generating/publishing, auto-refresh the team plans list
+- Add a filter/search to quickly find specific agents in large teams
+
+### 7. Connect Published Plans to Dashboard
+
+The Dashboard already fetches from `game_plan_tasks` for the active task card, so published plans will automatically appear once the edge function bugs are fixed. No additional code changes needed here -- the fix in step 1 ensures plans are created with proper task data.
+
+### File Change Summary
+
+| File | Change Type | Description |
+|------|-------------|-------------|
+| `supabase/functions/generate-game-plan/index.ts` | Bug fix | Fix `.eq('id')` to `.eq('user_id')` |
+| `supabase/functions/publish-team-plan/index.ts` | Bug fix | Fix `.eq('id')` to `.eq('user_id')` |
+| `supabase/functions/ai-generate-plan/index.ts` | Enhancement | Add 4 new task type categories to AI prompt and function schema |
+| `src/pages/Planner.tsx` | Major rewrite | Add agent self-service, per-agent team actions, follow-up calendar integration, expanded task types |
+| `src/components/planner/PlannerCalendar.tsx` | Enhancement | Add follow-up schedule fetching and new task type colors |
+| `src/components/home/ActiveTaskCard.tsx` | Enhancement | Add new task type color mappings |
 
 ### No Database Changes Required
 
-All data already exists in `action_permissions` and `system_actions` tables. The existing RLS policy "All authenticated users can view permissions" on `action_permissions` (SELECT with `true` expression) means any authenticated admin can read this data. The `system_actions` table is also readable.
-
-### Existing Patterns Followed
-
-- Uses the same `Card`, `Badge`, `Accordion`, `Select`, `Table`, `Tabs`, `ScrollArea` components already imported throughout the dashboard
-- Follows the same data-fetching pattern with `supabase.from(...).select(...)` used in `AdminActivityHistory` and `UserProfileEditor`
-- Uses the same `roleColors` map from `UserProfileEditor` for visual consistency
-- Uses the same `formatRole` helper for displaying role names
-
-### Accessibility and UX
-
-- Category accordions default to collapsed for clean initial view
-- Scope badges use distinct colors for quick scanning
-- Dangerous actions highlighted with a red warning icon
-- Loading skeleton shown during data fetch
-- "No permissions" empty state for roles with zero grants
+All the needed tables and columns already exist (`daily_game_plans`, `game_plan_tasks`, `follow_up_schedules`, `customers`). The `task_type` column in `game_plan_tasks` is a plain text field, so new categories work without schema changes.
 
