@@ -39,7 +39,7 @@ interface ActionAccessState {
  * ```
  */
 export function useActionAccess(actionCodes: string[] = []) {
-  const { user } = useAuth();
+  const { user, permissionsVersion } = useAuth();
   const [state, setState] = useState<ActionAccessState>({
     permissions: {},
     loading: true,
@@ -99,7 +99,7 @@ export function useActionAccess(actionCodes: string[] = []) {
     };
 
     fetchPermissions();
-  }, [user?.id, memoizedActionCodes]);
+  }, [user?.id, memoizedActionCodes, permissionsVersion]);
 
   /**
    * Check if user can perform a specific action
