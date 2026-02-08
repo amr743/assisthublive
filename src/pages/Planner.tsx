@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Calendar as CalendarIcon, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight, CalendarDays } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Calendar as CalendarIcon, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight, CalendarDays, Search, Wand2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -25,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DialogFooter,
 } from '@/components/ui/dialog';
 
 interface PoolDistribution {
@@ -56,6 +58,7 @@ interface TeamMemberPlan {
   userId: string;
   name: string;
   crmName: string;
+  role?: string;
   planId: string | null;
   totalTasks: number;
   completedTasks: number;
@@ -70,32 +73,74 @@ const DEFAULT_POOLS: PoolDistribution[] = [
   { pool: '8+', percentage: 0, label: 'Pool 8+ (Mature)' },
 ];
 
+const ALL_TASK_TYPES = [
+  { value: 'lead_work', label: 'Lead Work' },
+  { value: 'follow_up', label: 'Follow-Up' },
+  { value: 'ticket', label: 'Ticket / Case' },
+  { value: 'coaching', label: 'Coaching' },
+  { value: 'monitoring', label: 'Call Monitoring' },
+  { value: 'learning_report', label: 'Learning Report' },
+  { value: 'meeting', label: 'Meeting' },
+  { value: 'break', label: 'Break' },
+  { value: 'manual', label: 'Other / Manual' },
+];
+
+const taskTypeColors: Record<string, string> = {
+  'lead_work': 'bg-blue-500/10 text-blue-500 border-blue-500/30',
+  'follow_up': 'bg-green-500/10 text-green-500 border-green-500/30',
+  'ticket': 'bg-orange-500/10 text-orange-500 border-orange-500/30',
+  'coaching': 'bg-purple-500/10 text-purple-500 border-purple-500/30',
+  'monitoring': 'bg-indigo-500/10 text-indigo-500 border-indigo-500/30',
+  'learning_report': 'bg-teal-500/10 text-teal-500 border-teal-500/30',
+  'meeting': 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30',
+  'break': 'bg-rose-500/10 text-rose-500 border-rose-500/30',
+  'manual': 'bg-gray-500/10 text-gray-500 border-gray-500/30',
+};
+
 export default function Planner() {
   const { role, profile, user } = useAuth();
   const { logAction } = useAuditLog();
   const [activeTab, setActiveTab] = useState('my-plan');
   const [pools, setPools] = useState<PoolDistribution[]>(DEFAULT_POOLS);
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [manualTaskTitle, setManualTaskTitle] = useState('');
-  const [manualTaskDesc, setManualTaskDesc] = useState('');
-  const [manualTaskTime, setManualTaskTime] = useState('09:00');
-  const [manualTaskDuration, setManualTaskDuration] = useState(30);
   const [isGenerating, setIsGenerating] = useState(false);
   const [planExists, setPlanExists] = useState(false);
   const [showAIChat, setShowAIChat] = useState(false);
   const [showManualDialog, setShowManualDialog] = useState(false);
   const [showPublishDialog, setShowPublishDialog] = useState(false);
+  const [showAddTaskDialog, setShowAddTaskDialog] = useState(false);
   const [targetUserId, setTargetUserId] = useState<string | null>(null);
   const [targetCrmName, setTargetCrmName] = useState<string | null>(null);
   const [teamPlans, setTeamPlans] = useState<TeamMemberPlan[]>([]);
   const [expandedActionItems, setExpandedActionItems] = useState<Set<string>>(new Set());
   const [calendarDate, setCalendarDate] = useState(new Date());
+  const [calendarTasks, setCalendarTasks] = useState<Task[]>([]);
+  const [teamSearch, setTeamSearch] = useState('');
 
-  // Role-based tab name
+  // Add Task dialog state
+  const [addTaskTitle, setAddTaskTitle] = useState('');
+  const [addTaskDesc, setAddTaskDesc] = useState('');
+  const [addTaskType, setAddTaskType] = useState('manual');
+  const [addTaskTime, setAddTaskTime] = useState('09:00');
+  const [addTaskDuration, setAddTaskDuration] = useState(30);
+  const [addTaskSaving, setAddTaskSaving] = useState(false);
+
+  // Team AI target
+  const [teamAITarget, setTeamAITarget] = useState<{ userId: string; crmName: string; name: string } | null>(null);
+  const [showTeamAIChat, setShowTeamAIChat] = useState(false);
+
+  // Manual plan dialog state
+  const [manualTaskTitle, setManualTaskTitle] = useState('');
+  const [manualTaskDesc, setManualTaskDesc] = useState('');
+  const [manualTaskTime, setManualTaskTime] = useState('09:00');
+  const [manualTaskDuration, setManualTaskDuration] = useState(30);
+
+  // Role-based configuration
   const isBasicAgent = role === 'agent' || role === 'trainee';
   const pageTitle = isBasicAgent ? 'My Daily Workflow' : 'Planner';
   const canGeneratePlans = ['team_leader', 'coach', 'senior_agent', 'operation_manager', 'business_line_manager', 'admin', 'trainer'].includes(role);
   const canPublish = ['team_leader', 'senior_agent', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
+  const canViewTeamPlans = !isBasicAgent;
 
   useEffect(() => {
     fetchTodaysPlan();
@@ -149,7 +194,7 @@ export default function Planner() {
     }
   };
 
-  const fetchTeamPlans = async () => {
+  const fetchTeamPlans = useCallback(async () => {
     try {
       const { data: { user: authUser } } = await supabase.auth.getUser();
       if (!authUser) return;
@@ -163,11 +208,8 @@ export default function Planner() {
         const { data } = await supabase.rpc('get_small_team_members', { _user_id: authUser.id });
         memberIds = (data || []).filter((id: string) => id !== authUser.id);
       } else {
-        const { data: teamId } = await supabase.rpc('get_user_team_id', { _user_id: authUser.id });
-        if (teamId) {
-          const { data } = await supabase.rpc('get_team_member_ids', { _team_id: teamId });
-          memberIds = (data || []).filter((id: string) => id !== authUser.id);
-        }
+        const { data: hierarchyData } = await supabase.rpc('get_hierarchy_members', { _user_id: authUser.id });
+        memberIds = (hierarchyData || []).filter((id: string) => id !== authUser.id);
       }
 
       if (memberIds.length === 0) {
@@ -175,7 +217,7 @@ export default function Planner() {
         return;
       }
 
-      // Get profiles
+      // Get profiles with roles
       const { data: profiles } = await supabase
         .from('profiles_public')
         .select('user_id, name, crm_name')
@@ -228,13 +270,112 @@ export default function Planner() {
     } catch (error) {
       console.error('Error fetching team plans:', error);
     }
-  };
+  }, [role]);
 
   useEffect(() => {
-    if (activeTab === 'team-plans' && !isBasicAgent) {
+    if (activeTab === 'team-plans' && canViewTeamPlans) {
       fetchTeamPlans();
     }
-  }, [activeTab]);
+  }, [activeTab, canViewTeamPlans, fetchTeamPlans]);
+
+  // Fetch follow-ups for calendar
+  const fetchCalendarFollowUps = useCallback(async (date: Date) => {
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (!authUser) return;
+
+      const dateStr = format(date, 'yyyy-MM-dd');
+      const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const dayOfWeek = dayNames[date.getDay()];
+
+      // Fetch follow_up_schedules for the date
+      const { data: followUps } = await supabase
+        .from('follow_up_schedules')
+        .select('*, customers(id, name, student_id)')
+        .eq('agent_id', authUser.id)
+        .eq('scheduled_date', dateStr)
+        .eq('status', 'pending');
+
+      const followUpTasks: Task[] = [];
+      const existingCustomerIds = new Set<string>();
+
+      if (followUps) {
+        for (const fu of followUps) {
+          const customer = (fu as any).customers;
+          if (customer?.id) existingCustomerIds.add(customer.id);
+          followUpTasks.push({
+            id: `fu-${fu.id}`,
+            title: `Follow-up: ${customer?.name || 'Customer'}`,
+            description: fu.notes || 'Scheduled follow-up call',
+            task_type: 'follow_up',
+            status: 'pending',
+            scheduled_time: fu.scheduled_time,
+            estimated_duration_minutes: 15,
+            actual_start_time: null,
+            actual_end_time: null,
+            priority: 0,
+            alarm_enabled: true,
+            is_locked: true,
+            is_overdue: false,
+            source_type: 'follow_up',
+          });
+        }
+      }
+
+      // Fetch recurring follow-ups by day-of-week
+      const { data: recurringCustomers } = await supabase
+        .from('customers')
+        .select('id, name, student_id, follow_up_time')
+        .eq('created_by', authUser.id)
+        .eq('follow_up_day', dayOfWeek)
+        .not('follow_up_day', 'is', null);
+
+      if (recurringCustomers) {
+        for (const c of recurringCustomers) {
+          if (!existingCustomerIds.has(c.id)) {
+            followUpTasks.push({
+              id: `rfu-${c.id}`,
+              title: `Follow-up: ${c.name}`,
+              description: `Recurring follow-up (${c.student_id})`,
+              task_type: 'follow_up',
+              status: 'pending',
+              scheduled_time: c.follow_up_time || null,
+              estimated_duration_minutes: 15,
+              actual_start_time: null,
+              actual_end_time: null,
+              priority: 0,
+              alarm_enabled: true,
+              is_locked: true,
+              is_overdue: false,
+              source_type: 'follow_up',
+            });
+          }
+        }
+      }
+
+      setCalendarTasks(followUpTasks);
+    } catch (error) {
+      console.error('Error fetching follow-ups:', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'calendar') {
+      fetchCalendarFollowUps(calendarDate);
+    }
+  }, [activeTab, calendarDate, fetchCalendarFollowUps]);
+
+  // Merge plan tasks with calendar follow-ups for Calendar view
+  const mergedCalendarTasks = (() => {
+    const today = new Date().toISOString().split('T')[0];
+    const calDateStr = format(calendarDate, 'yyyy-MM-dd');
+    // Only merge main plan tasks when viewing today
+    const planTasks = calDateStr === today ? tasks : [];
+    // Deduplicate: remove follow-up tasks from calendarTasks that already exist in planTasks
+    const planFollowUpIds = new Set(planTasks.filter(t => t.source_type === 'follow_up').map(t => t.title));
+    const uniqueFollowUps = calendarTasks.filter(t => !planFollowUpIds.has(t.title));
+    return [...planTasks, ...uniqueFollowUps];
+  })();
 
   const handleGeneratePlan = async () => {
     const { data: { user: authUser } } = await supabase.auth.getUser();
@@ -246,8 +387,7 @@ export default function Planner() {
       const manualTasks = manualTaskTitle ? [{
         title: manualTaskTitle,
         description: manualTaskDesc,
-        scheduled_time: manualTaskTime,
-        estimated_duration_minutes: manualTaskDuration,
+        scheduledTime: manualTaskTime,
         priority: 1
       }] : [];
 
@@ -265,13 +405,13 @@ export default function Planner() {
 
       if (data?.success) {
         toast.success('Game plan generated!');
-        setTasks(data.tasks);
         setPlanExists(true);
         setManualTaskTitle('');
         setManualTaskDesc('');
         setManualTaskTime('09:00');
         setManualTaskDuration(30);
         setShowManualDialog(false);
+        fetchTodaysPlan();
         logAction('form_submit', 'Generated manual game plan', 'plan', undefined, { taskCount: data.tasks?.length });
       } else {
         toast.error(data?.message || 'Failed to generate plan');
@@ -343,12 +483,159 @@ export default function Planner() {
 
       setPlanExists(true);
       fetchTodaysPlan();
+      if (activeTab === 'team-plans') fetchTeamPlans();
       toast.success('AI plan saved successfully!');
     } catch (error: any) {
       console.error('Error saving AI plan:', error);
       toast.error(error.message || 'Failed to save plan');
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  // Team AI plan generated handler
+  const handleTeamAIPlanGenerated = async (generatedTasks: any[]) => {
+    if (!teamAITarget) return;
+
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    if (!authUser) return;
+
+    try {
+      const today = new Date().toISOString().split('T')[0];
+
+      const { data: existingPlan } = await supabase
+        .from('daily_game_plans')
+        .select('id')
+        .eq('user_id', teamAITarget.userId)
+        .eq('plan_date', today)
+        .single();
+
+      let planId: string;
+
+      if (existingPlan) {
+        planId = existingPlan.id;
+      } else {
+        const { data: newPlan, error: planError } = await supabase
+          .from('daily_game_plans')
+          .insert({
+            user_id: teamAITarget.userId,
+            created_by: authUser.id,
+            plan_date: today,
+            ai_generated: true,
+            target_user_crm_name: teamAITarget.crmName,
+            plan_rules: { poolDistributions: [] }
+          })
+          .select()
+          .single();
+
+        if (planError) throw planError;
+        planId = newPlan.id;
+      }
+
+      const tasksToInsert = generatedTasks.map((task, idx) => ({
+        plan_id: planId,
+        user_id: teamAITarget.userId,
+        title: task.title,
+        description: task.description || '',
+        task_type: task.task_type,
+        scheduled_time: task.scheduled_time,
+        estimated_duration_minutes: task.estimated_duration_minutes || 30,
+        priority: task.priority || idx + 1,
+        status: 'pending',
+        alarm_enabled: true,
+        source_type: 'published'
+      }));
+
+      const { error: tasksError } = await supabase
+        .from('game_plan_tasks')
+        .insert(tasksToInsert);
+
+      if (tasksError) throw tasksError;
+
+      toast.success(`AI plan created for ${teamAITarget.name}!`);
+      fetchTeamPlans();
+      setTeamAITarget(null);
+    } catch (error: any) {
+      console.error('Error saving team AI plan:', error);
+      toast.error(error.message || 'Failed to save plan');
+    }
+  };
+
+  // Add single task (for agents and all roles)
+  const handleAddTask = async () => {
+    if (!addTaskTitle.trim()) {
+      toast.error('Task title is required');
+      return;
+    }
+
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    if (!authUser) return;
+
+    setAddTaskSaving(true);
+    try {
+      const today = new Date().toISOString().split('T')[0];
+
+      // Find or create plan
+      let planId: string;
+      const { data: existingPlan } = await supabase
+        .from('daily_game_plans')
+        .select('id')
+        .eq('user_id', authUser.id)
+        .eq('plan_date', today)
+        .single();
+
+      if (existingPlan) {
+        planId = existingPlan.id;
+      } else {
+        const { data: newPlan, error: planError } = await supabase
+          .from('daily_game_plans')
+          .insert({
+            user_id: authUser.id,
+            created_by: authUser.id,
+            plan_date: today,
+            plan_rules: { poolDistributions: [] },
+            status: 'active'
+          })
+          .select()
+          .single();
+
+        if (planError) throw planError;
+        planId = newPlan.id;
+      }
+
+      const { error: taskError } = await supabase
+        .from('game_plan_tasks')
+        .insert({
+          plan_id: planId,
+          user_id: authUser.id,
+          title: addTaskTitle.trim(),
+          description: addTaskDesc.trim() || '',
+          task_type: addTaskType,
+          scheduled_time: addTaskTime,
+          estimated_duration_minutes: addTaskDuration,
+          priority: tasks.length + 1,
+          status: 'pending',
+          alarm_enabled: true,
+          source_type: 'manual'
+        });
+
+      if (taskError) throw taskError;
+
+      toast.success('Task added!');
+      setShowAddTaskDialog(false);
+      setAddTaskTitle('');
+      setAddTaskDesc('');
+      setAddTaskType('manual');
+      setAddTaskTime('09:00');
+      setAddTaskDuration(30);
+      setPlanExists(true);
+      fetchTodaysPlan();
+      logAction('form_submit', `Added task: ${addTaskTitle}`, 'task');
+    } catch (error: any) {
+      console.error('Error adding task:', error);
+      toast.error(error.message || 'Failed to add task');
+    } finally {
+      setAddTaskSaving(false);
     }
   };
 
@@ -419,14 +706,6 @@ export default function Planner() {
   const progressPercent = tasks.length > 0 ? (completedCount / tasks.length) * 100 : 0;
   const overdueCount = tasks.filter(t => t.is_overdue && t.status !== 'completed').length;
 
-  const taskTypeColors: Record<string, string> = {
-    'lead_work': 'bg-blue-500/10 text-blue-500 border-blue-500/30',
-    'follow_up': 'bg-green-500/10 text-green-500 border-green-500/30',
-    'ticket': 'bg-orange-500/10 text-orange-500 border-orange-500/30',
-    'coaching': 'bg-purple-500/10 text-purple-500 border-purple-500/30',
-    'manual': 'bg-gray-500/10 text-gray-500 border-gray-500/30',
-  };
-
   const formatTime = (time: string | null) => {
     if (!time) return null;
     if (time.includes('T')) {
@@ -437,6 +716,13 @@ export default function Planner() {
     date.setHours(parseInt(hours), parseInt(minutes));
     return format(date, 'h:mm a');
   };
+
+  const filteredTeamPlans = teamSearch
+    ? teamPlans.filter(m => 
+        m.name.toLowerCase().includes(teamSearch.toLowerCase()) ||
+        m.crmName.toLowerCase().includes(teamSearch.toLowerCase())
+      )
+    : teamPlans;
 
   const renderTaskCard = (task: Task, readonly: boolean = false) => (
     <Card 
@@ -457,13 +743,16 @@ export default function Planner() {
               {task.title}
             </span>
             <Badge variant="outline" className={taskTypeColors[task.task_type] || ''}>
-              {task.task_type.replace('_', ' ')}
+              {task.task_type.replace(/_/g, ' ')}
             </Badge>
             {task.is_locked && (
               <Badge variant="secondary" className="text-xs gap-1">
                 <Lock className="h-3 w-3" />
                 Booked
               </Badge>
+            )}
+            {task.source_type === 'published' && (
+              <Badge variant="secondary" className="text-xs">Published</Badge>
             )}
             {task.alarm_enabled && (
               <Bell className="h-4 w-4 text-yellow-500" />
@@ -478,7 +767,6 @@ export default function Planner() {
           {task.description && (
             <p className="text-sm text-muted-foreground mt-1 whitespace-pre-line line-clamp-3">{task.description}</p>
           )}
-          {/* Action items expand/collapse */}
           {task.action_items && task.action_items.length > 0 && (
             <div className="mt-2">
               <Button
@@ -552,116 +840,200 @@ export default function Planner() {
             {isBasicAgent ? 'Your daily tasks and workflow' : 'AI-powered schedule and task planning'}
           </p>
         </div>
-        {canGeneratePlans && (
-          <div className="flex gap-2">
-            {canPublish && (
-              <Button variant="outline" onClick={() => setShowPublishDialog(true)}>
-                <Users className="mr-2 h-4 w-4" />
-                Publish to Team
-              </Button>
-            )}
-            <Button variant="outline" onClick={() => setShowAIChat(true)}>
-              <Sparkles className="mr-2 h-4 w-4" />
-              AI Generate
+        <div className="flex gap-2">
+          {canPublish && (
+            <Button variant="outline" onClick={() => setShowPublishDialog(true)}>
+              <Users className="mr-2 h-4 w-4" />
+              Publish to Team
             </Button>
-            <Dialog open={showManualDialog} onOpenChange={setShowManualDialog}>
-              <DialogTrigger asChild>
-                <Button>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Manual Plan
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-lg">
-                <DialogHeader>
-                  <DialogTitle>Generate Daily Game Plan</DialogTitle>
-                  <DialogDescription>
-                    Configure lead pool distribution and add manual tasks with time scheduling
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4 py-4">
-                  <TargetUserSelector
-                    selectedUserId={targetUserId}
-                    onUserSelect={(userId, crmName) => {
-                      setTargetUserId(userId);
-                      setTargetCrmName(crmName);
-                    }}
-                  />
-
-                  <div className="space-y-3">
-                    <Label>Lead Pool Distribution</Label>
-                    {pools.map((pool, idx) => (
-                      <div key={pool.pool} className="flex items-center gap-3">
-                        <span className="text-sm w-40">{pool.label}</span>
-                        <Input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={pool.percentage}
-                          onChange={(e) => {
-                            const newPools = [...pools];
-                            newPools[idx].percentage = parseInt(e.target.value) || 0;
-                            setPools(newPools);
-                          }}
-                          className="w-20"
-                        />
-                        <span className="text-sm text-muted-foreground">%</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Add Manual Task (Optional)</Label>
-                    <Input
-                      placeholder="Task title"
-                      value={manualTaskTitle}
-                      onChange={(e) => setManualTaskTitle(e.target.value)}
+          )}
+          {canGeneratePlans && (
+            <>
+              <Button variant="outline" onClick={() => { setTargetUserId(null); setTargetCrmName(null); setShowAIChat(true); }}>
+                <Sparkles className="mr-2 h-4 w-4" />
+                AI Generate
+              </Button>
+              <Dialog open={showManualDialog} onOpenChange={setShowManualDialog}>
+                <DialogTrigger asChild>
+                  <Button variant="outline">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Manual Plan
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-lg">
+                  <DialogHeader>
+                    <DialogTitle>Generate Daily Game Plan</DialogTitle>
+                    <DialogDescription>
+                      Configure lead pool distribution and add manual tasks
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <TargetUserSelector
+                      selectedUserId={targetUserId}
+                      onUserSelect={(userId, crmName) => {
+                        setTargetUserId(userId);
+                        setTargetCrmName(crmName);
+                      }}
                     />
-                    <Textarea
-                      placeholder="Task description"
-                      value={manualTaskDesc}
-                      onChange={(e) => setManualTaskDesc(e.target.value)}
-                    />
-                    <div className="flex gap-2">
-                      <div className="flex-1">
-                        <Label className="text-xs">Scheduled Time</Label>
-                        <Input
-                          type="time"
-                          value={manualTaskTime}
-                          onChange={(e) => setManualTaskTime(e.target.value)}
-                        />
-                      </div>
-                      <div className="flex-1">
-                        <Label className="text-xs">Duration (min)</Label>
-                        <Input
-                          type="number"
-                          min="5"
-                          max="480"
-                          value={manualTaskDuration}
-                          onChange={(e) => setManualTaskDuration(parseInt(e.target.value) || 30)}
-                        />
+
+                    <div className="space-y-3">
+                      <Label>Lead Pool Distribution</Label>
+                      {pools.map((pool, idx) => (
+                        <div key={pool.pool} className="flex items-center gap-3">
+                          <span className="text-sm w-40">{pool.label}</span>
+                          <Input
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={pool.percentage}
+                            onChange={(e) => {
+                              const newPools = [...pools];
+                              newPools[idx].percentage = parseInt(e.target.value) || 0;
+                              setPools(newPools);
+                            }}
+                            className="w-20"
+                          />
+                          <span className="text-sm text-muted-foreground">%</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Add Manual Task (Optional)</Label>
+                      <Input
+                        placeholder="Task title"
+                        value={manualTaskTitle}
+                        onChange={(e) => setManualTaskTitle(e.target.value)}
+                      />
+                      <Textarea
+                        placeholder="Task description"
+                        value={manualTaskDesc}
+                        onChange={(e) => setManualTaskDesc(e.target.value)}
+                      />
+                      <div className="flex gap-2">
+                        <div className="flex-1">
+                          <Label className="text-xs">Scheduled Time</Label>
+                          <Input
+                            type="time"
+                            value={manualTaskTime}
+                            onChange={(e) => setManualTaskTime(e.target.value)}
+                          />
+                        </div>
+                        <div className="flex-1">
+                          <Label className="text-xs">Duration (min)</Label>
+                          <Input
+                            type="number"
+                            min="5"
+                            max="480"
+                            value={manualTaskDuration}
+                            onChange={(e) => setManualTaskDuration(parseInt(e.target.value) || 30)}
+                          />
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <Button 
-                    onClick={handleGeneratePlan} 
-                    className="w-full"
-                    disabled={isGenerating}
-                  >
-                    {isGenerating ? 'Generating...' : 'Generate Game Plan'}
-                  </Button>
+                    <Button 
+                      onClick={handleGeneratePlan} 
+                      className="w-full"
+                      disabled={isGenerating}
+                    >
+                      {isGenerating ? 'Generating...' : 'Generate Game Plan'}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </>
+          )}
+          {/* Add Task button - available for ALL roles */}
+          <Dialog open={showAddTaskDialog} onOpenChange={setShowAddTaskDialog}>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="mr-2 h-4 w-4" />
+                Add Task
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add Task</DialogTitle>
+                <DialogDescription>Add a new task to your daily plan</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 py-2">
+                <div>
+                  <Label>Title</Label>
+                  <Input
+                    placeholder="Task title"
+                    value={addTaskTitle}
+                    onChange={(e) => setAddTaskTitle(e.target.value)}
+                  />
                 </div>
-              </DialogContent>
-            </Dialog>
-          </div>
-        )}
+                <div>
+                  <Label>Description (optional)</Label>
+                  <Textarea
+                    placeholder="Brief description"
+                    value={addTaskDesc}
+                    onChange={(e) => setAddTaskDesc(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label>Task Type</Label>
+                  <Select value={addTaskType} onValueChange={setAddTaskType}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ALL_TASK_TYPES.map(tt => (
+                        <SelectItem key={tt.value} value={tt.value}>{tt.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Scheduled Time</Label>
+                    <Input
+                      type="time"
+                      value={addTaskTime}
+                      onChange={(e) => setAddTaskTime(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label>Duration (min)</Label>
+                    <Input
+                      type="number"
+                      min="5"
+                      max="480"
+                      value={addTaskDuration}
+                      onChange={(e) => setAddTaskDuration(parseInt(e.target.value) || 30)}
+                    />
+                  </div>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setShowAddTaskDialog(false)}>Cancel</Button>
+                <Button onClick={handleAddTask} disabled={addTaskSaving}>
+                  {addTaskSaving ? 'Saving...' : 'Add Task'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
-      {/* AI Planner Chat */}
+      {/* AI Planner Chat for self */}
       <AIPlannerChat
         open={showAIChat}
         onOpenChange={setShowAIChat}
         onPlanGenerated={handleAIPlanGenerated}
+      />
+
+      {/* AI Planner Chat for team member */}
+      <AIPlannerChat
+        open={showTeamAIChat}
+        onOpenChange={(open) => {
+          setShowTeamAIChat(open);
+          if (!open) setTeamAITarget(null);
+        }}
+        onPlanGenerated={handleTeamAIPlanGenerated}
       />
 
       {/* Team Plan Publisher */}
@@ -721,30 +1093,37 @@ export default function Planner() {
           <TabsTrigger value="my-plan">
             {isBasicAgent ? 'My Daily Workflow' : 'My Game Plan'}
           </TabsTrigger>
-          {!isBasicAgent && <TabsTrigger value="team-plans">Team Plans</TabsTrigger>}
+          {canViewTeamPlans && <TabsTrigger value="team-plans">Team Plans</TabsTrigger>}
           <TabsTrigger value="calendar">
             <CalendarDays className="h-4 w-4 mr-1" />
             Calendar
           </TabsTrigger>
         </TabsList>
 
+        {/* MY PLAN TAB */}
         <TabsContent value="my-plan" className="space-y-4">
           {!planExists && tasks.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
                 <CalendarIcon className="h-12 w-12 text-muted-foreground mb-4" />
-                <h3 className="text-lg font-semibold mb-2">No Plan Generated Yet</h3>
-                <p className="text-muted-foreground text-center mb-4">
-                  {canGeneratePlans 
-                    ? "Use 'AI Generate' for natural language or 'Manual Plan' for detailed configuration"
-                    : "Your team leader will assign your daily tasks"}
+                <h3 className="text-lg font-semibold mb-2">No Plan for Today</h3>
+                <p className="text-muted-foreground text-center mb-4 max-w-md">
+                  {isBasicAgent 
+                    ? "Your team leader can publish a plan for you, or you can add your own tasks."
+                    : "Use 'AI Generate' for natural language or 'Manual Plan' for detailed configuration."}
                 </p>
-                {canGeneratePlans && (
-                  <Button onClick={() => setShowAIChat(true)}>
-                    <Sparkles className="mr-2 h-4 w-4" />
-                    Generate with AI
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => setShowAddTaskDialog(true)}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add My Own Task
                   </Button>
-                )}
+                  {canGeneratePlans && (
+                    <Button onClick={() => setShowAIChat(true)}>
+                      <Sparkles className="mr-2 h-4 w-4" />
+                      Generate with AI
+                    </Button>
+                  )}
+                </div>
               </CardContent>
             </Card>
           ) : (
@@ -754,39 +1133,53 @@ export default function Planner() {
           )}
         </TabsContent>
 
-        {!isBasicAgent && (
+        {/* TEAM PLANS TAB */}
+        {canViewTeamPlans && (
           <TabsContent value="team-plans">
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
                   <h2 className="text-lg font-semibold">Team Game Plans</h2>
-                  <p className="text-sm text-muted-foreground">View and manage your team's daily plans</p>
+                  <p className="text-sm text-muted-foreground">
+                    {role === 'senior_agent' ? 'Manage your small team plans' : 'View and manage your team\'s daily plans'}
+                  </p>
                 </div>
-                {canPublish && (
-                  <Button variant="outline" size="sm" onClick={() => setShowPublishDialog(true)}>
-                    <Users className="mr-2 h-4 w-4" />
-                    Publish Plans
-                  </Button>
-                )}
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Search team..."
+                      className="pl-8 w-48"
+                      value={teamSearch}
+                      onChange={(e) => setTeamSearch(e.target.value)}
+                    />
+                  </div>
+                  {canPublish && (
+                    <Button variant="outline" size="sm" onClick={() => setShowPublishDialog(true)}>
+                      <Users className="mr-2 h-4 w-4" />
+                      Publish Plans
+                    </Button>
+                  )}
+                </div>
               </div>
 
-              {teamPlans.length === 0 ? (
+              {filteredTeamPlans.length === 0 ? (
                 <Card>
                   <CardContent className="text-center py-8 text-muted-foreground">
                     <Users className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                    <p>No team plans for today. Use "Publish to Team" to create plans for your team members.</p>
+                    <p>{teamSearch ? 'No matching team members found.' : 'No team members found. Plans will appear here once published.'}</p>
                   </CardContent>
                 </Card>
               ) : (
                 <div className="space-y-3">
-                  {teamPlans.map((member) => (
+                  {filteredTeamPlans.map((member) => (
                     <Card key={member.userId}>
                       <CardContent className="py-4">
-                        <div
-                          className="flex items-center justify-between cursor-pointer"
-                          onClick={() => toggleTeamMemberExpand(member.userId)}
-                        >
-                          <div className="flex items-center gap-3">
+                        <div className="flex items-center justify-between">
+                          <div
+                            className="flex items-center gap-3 cursor-pointer flex-1"
+                            onClick={() => toggleTeamMemberExpand(member.userId)}
+                          >
                             {member.expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                             <div>
                               <span className="font-medium">{member.name}</span>
@@ -811,12 +1204,48 @@ export default function Planner() {
                                 <Progress value={member.totalTasks > 0 ? (member.completedTasks / member.totalTasks) * 100 : 0} className="w-24" />
                               </>
                             )}
+                            {/* Per-agent action buttons */}
+                            {canPublish && (
+                              <div className="flex items-center gap-1 ml-2">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTeamAITarget({ userId: member.userId, crmName: member.crmName, name: member.name });
+                                    setShowTeamAIChat(true);
+                                  }}
+                                >
+                                  <Wand2 className="h-3 w-3 mr-1" />
+                                  AI
+                                </Button>
+                              </div>
+                            )}
                           </div>
                         </div>
 
                         {member.expanded && member.tasks.length > 0 && (
                           <div className="mt-4 space-y-2 pl-8">
                             {member.tasks.map((task) => renderTaskCard(task, true))}
+                          </div>
+                        )}
+                        {member.expanded && member.tasks.length === 0 && (
+                          <div className="mt-4 pl-8 text-sm text-muted-foreground">
+                            No tasks yet.{' '}
+                            {canPublish && (
+                              <Button
+                                variant="link"
+                                size="sm"
+                                className="h-auto p-0 text-sm"
+                                onClick={() => {
+                                  setTeamAITarget({ userId: member.userId, crmName: member.crmName, name: member.name });
+                                  setShowTeamAIChat(true);
+                                }}
+                              >
+                                Create a plan with AI
+                              </Button>
+                            )}
                           </div>
                         )}
                       </CardContent>
@@ -828,9 +1257,10 @@ export default function Planner() {
           </TabsContent>
         )}
 
+        {/* CALENDAR TAB */}
         <TabsContent value="calendar">
           <PlannerCalendar
-            tasks={tasks}
+            tasks={mergedCalendarTasks}
             selectedDate={calendarDate}
             onDateChange={(date) => setCalendarDate(date)}
           />

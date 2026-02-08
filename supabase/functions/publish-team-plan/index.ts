@@ -345,7 +345,7 @@ serve(async (req) => {
         const { data: profile } = await supabaseAdmin
           .from('profiles')
           .select('crm_name')
-          .eq('id', targetUserId)
+          .eq('user_id', targetUserId)
           .single();
 
         const crmName = profile?.crm_name || null;
