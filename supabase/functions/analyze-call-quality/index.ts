@@ -506,9 +506,13 @@ Provide your comprehensive analysis in the specified JSON format.`;
 
   } catch (error) {
     console.error("analyze-call-quality error:", error);
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    const statusCode = message.includes('rate limit') || message.includes('429') ? 429
+      : message.includes('402') || message.includes('payment') ? 402
+      : 500;
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      JSON.stringify({ error: message, errorType: statusCode === 429 ? 'rate_limited' : statusCode === 402 ? 'payment_required' : 'server_error' }),
+      { status: statusCode, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
 });

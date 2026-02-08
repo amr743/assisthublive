@@ -107,3 +107,6 @@ verify_jwt = false
 
 [functions.analyze-voice-behavior]
 verify_jwt = false
+
+[functions.monitor-health-check]
+verify_jwt = false

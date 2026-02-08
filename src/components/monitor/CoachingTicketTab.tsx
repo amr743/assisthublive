@@ -11,6 +11,7 @@ import { CoachingPointsList, CoachingPoint } from './CoachingPointsList';
 import { ActionItemsList, ActionItem } from './ActionItemsList';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
+import { parseEdgeFunctionError } from '@/hooks/useApiDiagnostics';
 
 interface CoachingTicketTabProps {
   auditData: {
@@ -161,11 +162,11 @@ export function CoachingTicketTab({
         title: 'Coaching points generated',
         description: `${autoFlagPoints.length} auto-flags + ${aiPoints.length} AI recommendations. Review and adjust as needed.`,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Generate coaching error:', error);
       toast({
         title: 'Generation failed',
-        description: 'Failed to generate coaching points. Please try again.',
+        description: parseEdgeFunctionError(error),
         variant: 'destructive',
       });
     } finally {
@@ -250,11 +251,11 @@ export function CoachingTicketTab({
       });
 
       onSubmit();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Submit ticket error:', error);
       toast({
         title: 'Submission failed',
-        description: 'Failed to submit coaching ticket. Please try again.',
+        description: parseEdgeFunctionError(error),
         variant: 'destructive',
       });
     } finally {
