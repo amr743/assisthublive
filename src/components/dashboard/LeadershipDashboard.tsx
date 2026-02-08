@@ -12,12 +12,14 @@ interface LeadershipMetrics {
 }
 
 export function LeadershipDashboard() {
-  const { user, role } = useAuth();
+  const { user, role, profile } = useAuth();
   const [metrics, setMetrics] = useState<LeadershipMetrics>({
     coachingAttainment: { completed: 0, total: 0, percentage: 0 },
     monitorAttainment: { monitored: 0, target: 0, percentage: 0 },
     customerSatisfaction: { score: 0, totalResponses: 0 },
   });
+
+  const isTeamLeader = role === 'team_leader';
 
   useEffect(() => {
     fetchLeadershipMetrics();
@@ -26,25 +28,62 @@ export function LeadershipDashboard() {
   const fetchLeadershipMetrics = async () => {
     if (!user) return;
 
-    // Fetch coaching tickets completed
-    const { data: coachingData, count: totalCoaching } = await supabase
-      .from('coaching_tickets')
-      .select('*', { count: 'exact' })
-      .eq('status', 'completed');
+    // For team leaders, scope to their team members
+    let teamMemberIds: string[] | null = null;
+    if (isTeamLeader && profile?.team_id) {
+      const { data: members } = await supabase
+        .rpc('get_team_member_ids', { _team_id: profile.team_id });
+      if (members) {
+        teamMemberIds = members as string[];
+      }
+    }
 
-    const { count: completedCoaching } = await supabase
+    // Fetch coaching tickets - scoped
+    let totalCoachingQuery = supabase
+      .from('coaching_tickets')
+      .select('*', { count: 'exact' });
+    let completedCoachingQuery = supabase
       .from('coaching_tickets')
       .select('*', { count: 'exact', head: true })
       .eq('status', 'completed');
 
-    // Fetch monitor attainment (total audits)
-    const { count: totalAudits } = await supabase
+    if (teamMemberIds && teamMemberIds.length > 0) {
+      totalCoachingQuery = totalCoachingQuery.in('agent_id', teamMemberIds);
+      completedCoachingQuery = completedCoachingQuery.in('agent_id', teamMemberIds);
+    }
+
+    const { count: totalCoaching } = await totalCoachingQuery;
+    const { count: completedCoaching } = await completedCoachingQuery;
+
+    // Fetch monitor attainment - scoped
+    let auditsQuery = supabase
       .from('call_audits')
       .select('*', { count: 'exact', head: true })
       .eq('status', 'completed');
 
-    // Assume a monthly target of 100 monitored calls per team
-    const monitorTarget = 100;
+    if (teamMemberIds && teamMemberIds.length > 0) {
+      auditsQuery = auditsQuery.in('agent_id', teamMemberIds);
+    }
+
+    const { count: totalAudits } = await auditsQuery;
+
+    // Target scales with team size
+    const monitorTarget = teamMemberIds ? Math.max(teamMemberIds.length * 5, 20) : 100;
+
+    // Fetch customer feedback for satisfaction - scoped
+    let feedbackQuery = supabase
+      .from('customer_feedback')
+      .select('rating')
+      .not('rating', 'is', null);
+
+    if (teamMemberIds && teamMemberIds.length > 0) {
+      feedbackQuery = feedbackQuery.in('agent_id', teamMemberIds);
+    }
+
+    const { data: feedbackData } = await feedbackQuery;
+    const avgRating = feedbackData && feedbackData.length > 0
+      ? feedbackData.reduce((sum, f) => sum + (f.rating || 0), 0) / feedbackData.length
+      : 4.2;
 
     setMetrics({
       coachingAttainment: {
@@ -58,8 +97,8 @@ export function LeadershipDashboard() {
         percentage: Math.min(100, Math.round((totalAudits || 0) / monitorTarget * 100)),
       },
       customerSatisfaction: {
-        score: 4.2, // Placeholder - would integrate with Customer Feedback tab
-        totalResponses: 156,
+        score: Number(avgRating.toFixed(1)),
+        totalResponses: feedbackData?.length || 0,
       },
     });
   };
@@ -69,7 +108,9 @@ export function LeadershipDashboard() {
       <div>
         <h2 className="text-xl font-semibold mb-4">Leadership Dashboard</h2>
         <p className="text-muted-foreground text-sm mb-6">
-          Coaching attainment, monitor attainment, and customer satisfaction metrics
+          {isTeamLeader
+            ? 'Coaching attainment, monitor attainment, and satisfaction for your team'
+            : 'Coaching attainment, monitor attainment, and customer satisfaction metrics'}
         </p>
       </div>
 

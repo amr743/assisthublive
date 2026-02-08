@@ -12,6 +12,7 @@ import { AdminCredentialsManager } from '@/components/role-overview/AdminCredent
 import { TeamProfileManager } from '@/components/role-overview/TeamProfileManager';
 import { SmallTeamManager } from '@/components/role-overview/SmallTeamManager';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuditLog } from '@/hooks/useAuditLog';
 import {
   Table,
   TableBody,
@@ -78,6 +79,7 @@ interface BusinessUnit {
 
 export default function RoleOverview() {
   const { role, profile: currentProfile } = useAuth();
+  const { logAction } = useAuditLog();
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [businessUnits, setBusinessUnits] = useState<BusinessUnit[]>([]);
@@ -99,6 +101,7 @@ export default function RoleOverview() {
   const canCreateCredentials = role === 'admin';
   const canMoveAgents = ['admin', 'business_line_manager', 'operation_manager'].includes(role);
   const canMoveTeamLeaders = ['admin', 'business_line_manager'].includes(role);
+  const isTeamLeaderRole = role === 'team_leader';
 
   useEffect(() => {
     fetchData();
@@ -106,17 +109,23 @@ export default function RoleOverview() {
 
   const fetchData = async () => {
     try {
-      const { data: profilesData } = await supabase
-        .from('profiles')
-        .select('*');
+      // Build profiles query - scope to team for team leaders
+      let profilesQuery = supabase.from('profiles').select('*');
+      if (isTeamLeaderRole && currentProfile?.team_id) {
+        profilesQuery = profilesQuery.eq('team_id', currentProfile.team_id);
+      }
+      const { data: profilesData } = await profilesQuery;
 
       const { data: rolesData } = await supabase
         .from('user_roles')
         .select('user_id, role');
 
-      const { data: teamsData } = await supabase
-        .from('teams')
-        .select('id, name, leader_id');
+      let teamsQuery = supabase.from('teams').select('id, name, leader_id');
+      if (isTeamLeaderRole && currentProfile?.team_id) {
+        // TLs see only their own team + small teams under it
+        teamsQuery = teamsQuery.or(`id.eq.${currentProfile.team_id},parent_team_id.eq.${currentProfile.team_id}`);
+      }
+      const { data: teamsData } = await teamsQuery;
 
       const { data: businessUnitsData } = await supabase
         .from('business_units')
@@ -154,6 +163,7 @@ export default function RoleOverview() {
         .update({ team_id: newTeamId })
         .eq('user_id', userId);
       if (error) throw error;
+      logAction('move_agent', `Moved agent to team ${newTeamId}`, 'profile', userId);
       toast.success('Agent moved to new team successfully');
       fetchData();
     } catch (error: any) {
@@ -168,6 +178,7 @@ export default function RoleOverview() {
         .update({ business_unit_id: newBusinessUnitId })
         .eq('user_id', userId);
       if (error) throw error;
+      logAction('move_to_bu', `Moved user to business unit ${newBusinessUnitId}`, 'profile', userId);
       toast.success('User moved to new business unit successfully');
       fetchData();
     } catch (error: any) {
@@ -190,7 +201,6 @@ export default function RoleOverview() {
 
       if (error) throw error;
 
-      // Audit log
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
         await supabase.from('admin_audit_log').insert({
@@ -205,6 +215,7 @@ export default function RoleOverview() {
         });
       }
 
+      logAction('create_business_unit', `Created business unit "${newBUName.trim()}"`, 'business_unit', newBU?.id);
       toast.success(`Business Unit "${newBUName.trim()}" created`);
       setNewBUName('');
       setNewBUManagerId('');
@@ -237,6 +248,7 @@ export default function RoleOverview() {
         });
       }
 
+      logAction('delete_business_unit', `Deleted business unit "${buName}"`, 'business_unit', buId);
       toast.success(`Business Unit "${buName}" deleted`);
       fetchData();
     } catch (error: any) {
@@ -283,8 +295,12 @@ export default function RoleOverview() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Role Overview</h1>
-          <p className="text-muted-foreground">User roles and permissions management</p>
+          <h1 className="text-3xl font-bold text-foreground">
+            {isTeamLeaderRole ? 'My Team Overview' : 'Role Overview'}
+          </h1>
+          <p className="text-muted-foreground">
+            {isTeamLeaderRole ? 'Your team composition and management' : 'User roles and permissions management'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {role === 'admin' && (
@@ -346,7 +362,9 @@ export default function RoleOverview() {
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Users</CardTitle>
+            <CardTitle className="text-sm font-medium">
+              {isTeamLeaderRole ? 'Team Members' : 'Total Users'}
+            </CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
@@ -430,7 +448,7 @@ export default function RoleOverview() {
         </Card>
       )}
 
-      <Tabs defaultValue="hierarchy" className="space-y-4">
+      <Tabs defaultValue={isTeamLeaderRole ? 'team-profile' : 'hierarchy'} className="space-y-4">
         <TabsList>
           <TabsTrigger value="hierarchy">
             <GitBranch className="mr-2 h-4 w-4" />
@@ -438,7 +456,7 @@ export default function RoleOverview() {
           </TabsTrigger>
           <TabsTrigger value="users">
             <Users className="mr-2 h-4 w-4" />
-            User Management
+            {isTeamLeaderRole ? 'Team Directory' : 'User Management'}
           </TabsTrigger>
           {canMoveAgents && (
             <TabsTrigger value="movements">
@@ -473,8 +491,10 @@ export default function RoleOverview() {
         <TabsContent value="users">
           <Card>
             <CardHeader>
-              <CardTitle>User Directory</CardTitle>
-              <CardDescription>View all users in the organization</CardDescription>
+              <CardTitle>{isTeamLeaderRole ? 'Team Directory' : 'User Directory'}</CardTitle>
+              <CardDescription>
+                {isTeamLeaderRole ? 'Members in your team' : 'View all users in the organization'}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
@@ -645,7 +665,7 @@ export default function RoleOverview() {
         )}
       </Tabs>
 
-      {!canCreateCredentials && (
+      {!canCreateCredentials && !isTeamLeaderRole && (
         <Card className="border-yellow-500/50 bg-yellow-500/10">
           <CardContent className="pt-6">
             <p className="text-sm text-yellow-600 dark:text-yellow-400">

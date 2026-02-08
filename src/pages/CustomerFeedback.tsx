@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell, BarChart, Bar } from 'recharts';
+import { useAuditLog } from '@/hooks/useAuditLog';
 import { VoiceAnalysisTab } from '@/components/feedback/VoiceAnalysisTab';
 
 interface FeedbackRecord {
@@ -47,6 +48,7 @@ const ROOT_CAUSE_COLORS = ['hsl(var(--primary))', 'hsl(var(--secondary))', 'hsl(
 
 export default function CustomerFeedback() {
   const { role } = useAuth();
+  const { logAction } = useAuditLog();
   const [feedback, setFeedback] = useState<FeedbackRecord[]>([]);
   const [analyses, setAnalyses] = useState<SentimentAnalysis[]>([]);
   const [pendingCalls, setPendingCalls] = useState<CallForAnalysis[]>([]);
@@ -123,6 +125,7 @@ export default function CustomerFeedback() {
 
       if (error) throw error;
 
+      logAction('analyze_sentiment', `Analyzed sentiment for call ${call.id.slice(0, 8)}`, 'call', call.id);
       toast.success('Analysis complete');
       fetchData();
     } catch (error) {

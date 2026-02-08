@@ -27,6 +27,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { AssignTicketDialog } from '@/components/tickets/AssignTicketDialog';
 import { TicketDetailDialog } from '@/components/tickets/TicketDetailDialog';
+import { useAuditLog } from '@/hooks/useAuditLog';
 
 interface TicketData {
   id: string;
@@ -44,6 +45,7 @@ interface TicketData {
 
 export default function Tickets() {
   const { role } = useAuth();
+  const { logAction } = useAuditLog();
   const [tickets, setTickets] = useState<TicketData[]>([]);
   const [assignedTickets, setAssignedTickets] = useState<TicketData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -115,6 +117,7 @@ export default function Tickets() {
 
       if (error) throw error;
 
+      logAction('create_ticket', `Created ticket: ${newTicket.subject}`, 'ticket', undefined, { type: newTicket.ticket_type, priority: newTicket.priority });
       toast.success('Ticket created successfully');
       setIsCreateOpen(false);
       setNewTicket({ subject: '', description: '', ticket_type: 'escalation', priority: 'medium' });
@@ -151,6 +154,7 @@ export default function Tickets() {
         .eq('id', ticketId);
       
       if (error) throw error;
+      logAction('delete_ticket', `Deleted ticket ${ticketId.slice(0, 8)}`, 'ticket', ticketId);
       toast.success('Ticket deleted');
       fetchTickets();
     } catch (error) {
