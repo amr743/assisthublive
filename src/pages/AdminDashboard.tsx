@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { CreateCredentialsDialog } from '@/components/role-overview/CreateCredentialsDialog';
 import { UserProfileEditor } from '@/components/admin/UserProfileEditor';
 import { AdminActivityHistory } from '@/components/admin/AdminActivityHistory';
+import { RolePermissionsSummary } from '@/components/admin/RolePermissionsSummary';
 import { formatDistanceToNow, format } from 'date-fns';
 import { toast } from 'sonner';
 
@@ -231,6 +232,7 @@ export default function AdminDashboard() {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="credentials">Credentials</TabsTrigger>
           <TabsTrigger value="users">User Profiles</TabsTrigger>
+          <TabsTrigger value="permissions">Permissions</TabsTrigger>
           <TabsTrigger value="activity">Activity History</TabsTrigger>
         </TabsList>
 
@@ -333,6 +335,10 @@ export default function AdminDashboard() {
 
         <TabsContent value="users">
           <UserProfileEditor />
+        </TabsContent>
+
+        <TabsContent value="permissions">
+          <RolePermissionsSummary />
         </TabsContent>
 
         <TabsContent value="activity">
