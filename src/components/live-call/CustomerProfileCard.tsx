@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, Calendar, Target, Edit2, Save, X, Phone, Clock } from 'lucide-react';
+import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,9 @@ interface CustomerProfileCardProps {
   customer: Customer;
   onUpdate: (customer: Customer) => void;
 }
+
+const isProfileIncomplete = (customer: Customer) =>
+  customer.age === 0 || customer.phone === '—' || customer.phone === '--' || customer.name.startsWith('Student ');
 
 export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardProps) {
   const [isEditingBehavior, setIsEditingBehavior] = useState(false);
@@ -31,6 +34,14 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
       achievement: 'Achievement',
     };
     return labels[type] || type;
+  };
+
+  const getPoolBadge = (consumption: number | null) => {
+    if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
+    if (consumption === 0) return <Badge variant="destructive">Zero Pool</Badge>;
+    if (consumption >= 1 && consumption <= 7) return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Pool 1-7</Badge>;
+    if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
+    return <Badge variant="outline">{consumption}</Badge>;
   };
 
   const handleSaveBehavior = async () => {
@@ -75,6 +86,16 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        {/* Incomplete Profile Warning */}
+        {isProfileIncomplete(customer) && (
+          <div className="flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg">
+            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+            <p className="text-sm text-amber-700 dark:text-amber-400">
+              Profile incomplete — please add missing details (name, age, phone).
+            </p>
+          </div>
+        )}
+
         {/* Basic Info */}
         <div className="space-y-2">
           <h3 className="text-lg font-semibold text-foreground">{customer.name}</h3>
@@ -82,12 +103,30 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
             <span className="flex items-center gap-1">
               <Clock className="h-4 w-4" />
-              {customer.age} years old
+              {customer.age === 0 ? '—' : `${customer.age} years old`}
             </span>
             <span className="flex items-center gap-1">
               <Phone className="h-4 w-4" />
               {customer.phone}
             </span>
+          </div>
+        </div>
+
+        {/* Student Level & Consumption */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
+            <GraduationCap className="h-4 w-4 text-primary mb-1" />
+            <p className="text-xs text-muted-foreground">Level</p>
+            <p className="font-semibold text-sm">{customer.student_level || '—'}</p>
+          </div>
+          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
+            <BarChart3 className="h-4 w-4 text-primary mb-1" />
+            <p className="text-xs text-muted-foreground">Consumption</p>
+            <p className="font-semibold text-sm">{customer.class_consumption_pct ?? '—'}</p>
+          </div>
+          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
+            <p className="text-xs text-muted-foreground mb-1">Pool</p>
+            {getPoolBadge(customer.class_consumption_pct)}
           </div>
         </div>
 

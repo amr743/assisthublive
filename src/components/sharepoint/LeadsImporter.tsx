@@ -43,27 +43,53 @@ export function LeadsImporter() {
 
   const parseExcelData = (data: any[]): LeadRecord[] => {
     return data.map(row => {
+      // Normalize: lowercase, strip spaces/underscores/parens/special chars
+      const normalize = (s: string) => s.toLowerCase().replace(/[_\s()\-\/.,]/g, '');
+      
       const findValue = (keys: string[]) => {
         for (const key of keys) {
-          const found = Object.keys(row).find(k => 
-            k.toLowerCase().replace(/[_\s]/g, '') === key.toLowerCase().replace(/[_\s]/g, '')
-          );
-          if (found && row[found]) return row[found];
+          const normKey = normalize(key);
+          const found = Object.keys(row).find(k => normalize(k) === normKey);
+          if (found && row[found] !== undefined && row[found] !== null && row[found] !== '') return row[found];
         }
         return undefined;
       };
 
+      const consumption = parseFloat(findValue([
+        'classconsumptionthismonth',
+        'class_consumption_this_month',
+        'classconsumptionlastmonth',
+        'class_consumption_last_month',
+        'Class consumption this month'
+      ]) || '0') || 0;
+
+      // Auto-calculate pool category from consumption
+      const poolCategory = consumption === 0 ? 'Pool 0' : consumption <= 7 ? 'Pool 1-7' : 'Pool 8+';
+
       return {
-        student_id: findValue(['studentid', 'student_id', 'id', 'sid']) || '',
-        student_name: findValue(['studentname', 'student_name', 'name']),
-        cm_name: findValue(['cmname', 'cm_name', 'crm', 'crmname', 'agent', 'thelastcurrentnameofthelpassigned', 'thelastcurrentnameofthelpemployeeassigned', 'lpemployee', 'lpname']),
-        team_name: findValue(['teamname', 'team_name', 'team', 'lastcurrentassignedlpemployeegroupname']),
-        class_consumption_this_month: parseFloat(findValue(['classconsumptionthismonth', 'class_consumption_this_month', 'classconsumptionlastmonth', 'class_consumption_last_month']) || '0') || 0,
-        class_consumption_total: parseFloat(findValue(['totalnumberofcards', 'classconsumptiontotal', 'class_consumption_total', 'totalconsumption']) || '0') || 0,
-        pool_category: findValue(['poolcategory', 'pool_category', 'pool', 'category']),
+        student_id: String(findValue(['studentid', 'student_id', 'id', 'sid', 'Student ID']) || '').trim(),
+        student_name: findValue(['studentname', 'student_name', 'name', 'Student Name']),
+        cm_name: findValue([
+          'thelastcurrentnameofthelpemployeeassigned',
+          'The last current name of the LP employee assigned',
+          'cmname', 'cm_name', 'crm', 'crmname', 'agent',
+          'thelastcurrentnameofthelpassigned',
+          'lpemployee', 'lpname'
+        ]),
+        team_name: findValue([
+          'lastcurrentassignedlpemployeegroupname',
+          'The last current assigned LP employee group name',
+          'teamname', 'team_name', 'team'
+        ]),
+        class_consumption_this_month: consumption,
+        class_consumption_total: parseFloat(findValue([
+          'totalnumberofcards', 'Total number of cards',
+          'classconsumptiontotal', 'class_consumption_total', 'totalconsumption'
+        ]) || '0') || 0,
+        pool_category: poolCategory,
         follow_up_status: findValue(['followupstatus', 'follow_up_status', 'status', 'followup']),
-        last_contact_date: findValue(['lastcontactdate', 'last_contact_date', 'lastcontact', 'lplastnotetime']),
-        student_level: findValue(['studentlevel', 'student_level', 'level', 'currentlevel']),
+        last_contact_date: findValue(['lastcontactdate', 'last_contact_date', 'lastcontact', 'lplastnotetime', 'LP Last note time']),
+        student_level: findValue(['studentlevel', 'student_level', 'level', 'currentlevel', 'Student level']),
       };
     }).filter(lead => lead.student_id);
   };
@@ -170,12 +196,13 @@ export function LeadsImporter() {
     const uniqueCrmNames = [...new Set(allParsedData.map(l => l.cm_name).filter(Boolean))] as string[];
     const crmToUserId = new Map<string, string>();
 
-    // Batch lookup CRM names in profiles
+    // Batch lookup CRM names in profiles (case-insensitive)
     if (uniqueCrmNames.length > 0) {
+      // Fetch ALL profiles with crm_name set, then match case-insensitively
       const { data: profileMatches } = await supabase
         .from('profiles')
         .select('user_id, crm_name')
-        .in('crm_name', uniqueCrmNames);
+        .not('crm_name', 'is', null);
 
       if (profileMatches) {
         for (const p of profileMatches) {
