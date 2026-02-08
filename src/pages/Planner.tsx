@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Calendar as CalendarIcon, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight, CalendarDays, Search, Wand2 } from 'lucide-react';
+import { Calendar as CalendarIcon, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight, CalendarDays, Search, Wand2, Pencil, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +19,9 @@ import { TargetUserSelector } from '@/components/planner/TargetUserSelector';
 import { TeamPlanPublisher } from '@/components/planner/TeamPlanPublisher';
 import { PlannerCalendar } from '@/components/planner/PlannerCalendar';
 import { QuickPlanDialog } from '@/components/planner/QuickPlanDialog';
+import { EditTaskDialog } from '@/components/planner/EditTaskDialog';
+import { DeleteTaskDialog } from '@/components/planner/DeleteTaskDialog';
+import { DeletePlanDialog } from '@/components/planner/DeletePlanDialog';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import {
   Dialog,
@@ -138,6 +141,16 @@ export default function Planner() {
   // Multi-select for team members
   const [selectedTeamMembers, setSelectedTeamMembers] = useState<Set<string>>(new Set());
 
+  // Edit / Delete task dialog state
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [showEditDialog, setShowEditDialog] = useState(false);
+  const [deletingTask, setDeletingTask] = useState<{ id: string; title: string } | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  // Delete entire plan dialog state
+  const [deletingPlan, setDeletingPlan] = useState<{ planId: string; memberName: string } | null>(null);
+  const [showDeletePlanConfirm, setShowDeletePlanConfirm] = useState(false);
+
   // Manual plan dialog state
   const [manualTaskTitle, setManualTaskTitle] = useState('');
   const [manualTaskDesc, setManualTaskDesc] = useState('');
@@ -146,6 +159,7 @@ export default function Planner() {
 
   // Role-based configuration
   const isBasicAgent = role === 'agent' || role === 'trainee';
+  const isManagement = ['senior_agent', 'team_leader', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
   const pageTitle = isBasicAgent ? 'My Daily Workflow' : 'Planner';
   const canGeneratePlans = ['team_leader', 'coach', 'senior_agent', 'operation_manager', 'business_line_manager', 'admin', 'trainer'].includes(role);
   const canPublish = ['team_leader', 'senior_agent', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
@@ -782,112 +796,156 @@ export default function Planner() {
       )
     : teamPlans;
 
-  const renderTaskCard = (task: Task, readonly: boolean = false) => (
-    <Card 
-      key={task.id} 
-      className={`${task.status === 'completed' ? 'opacity-60' : ''} ${task.is_overdue && task.status !== 'completed' ? 'border-destructive/50' : ''}`}
-    >
-      <CardContent className="flex items-center gap-4 py-4">
-        {!readonly && (
-          <Checkbox
-            checked={task.status === 'completed'}
-            onCheckedChange={() => task.status !== 'completed' && handleTaskComplete(task.id)}
-            disabled={task.status === 'completed'}
-          />
-        )}
-        <div className="flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={`font-medium ${task.status === 'completed' ? 'line-through' : ''}`}>
-              {task.title}
-            </span>
-            <Badge variant="outline" className={taskTypeColors[task.task_type] || ''}>
-              {task.task_type.replace(/_/g, ' ')}
-            </Badge>
-            {task.is_locked && (
-              <Badge variant="secondary" className="text-xs gap-1">
-                <Lock className="h-3 w-3" />
-                Booked
-              </Badge>
-            )}
-            {task.source_type === 'published' && (
-              <Badge variant="secondary" className="text-xs">Published</Badge>
-            )}
-            {task.alarm_enabled && (
-              <Bell className="h-4 w-4 text-yellow-500" />
-            )}
-            {task.is_overdue && task.status !== 'completed' && (
-              <Badge variant="destructive" className="text-xs">
-                <AlertCircle className="mr-1 h-3 w-3" />
-                Overdue
-              </Badge>
-            )}
-          </div>
-          {task.description && (
-            <p className="text-sm text-muted-foreground mt-1 whitespace-pre-line line-clamp-3">{task.description}</p>
+  const renderTaskCard = (task: Task, readonly: boolean = false) => {
+    // Permission logic for edit/delete buttons
+    const isOwnTask = !readonly; // readonly=false means it's the user's own plan
+    const isManualOrOwnTask = task.source_type !== 'published' && !task.is_locked;
+    const canEditThis = task.status !== 'completed' && (
+      (isOwnTask && isManualOrOwnTask) || isManagement
+    );
+    const canDeleteThis = (isOwnTask && isManualOrOwnTask) || isManagement;
+
+    return (
+      <Card 
+        key={task.id} 
+        className={`${task.status === 'completed' ? 'opacity-60' : ''} ${task.is_overdue && task.status !== 'completed' ? 'border-destructive/50' : ''}`}
+      >
+        <CardContent className="flex items-center gap-4 py-4">
+          {!readonly && (
+            <Checkbox
+              checked={task.status === 'completed'}
+              onCheckedChange={() => task.status !== 'completed' && handleTaskComplete(task.id)}
+              disabled={task.status === 'completed'}
+            />
           )}
-          {task.action_items && task.action_items.length > 0 && (
-            <div className="mt-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-xs h-6 px-2"
-                onClick={() => toggleActionItems(task.id)}
-              >
-                {expandedActionItems.has(task.id) ? <ChevronDown className="h-3 w-3 mr-1" /> : <ChevronRight className="h-3 w-3 mr-1" />}
-                {task.action_items.length} student{task.action_items.length !== 1 ? 's' : ''}
-              </Button>
-              {expandedActionItems.has(task.id) && (
-                <div className="mt-1 ml-2 space-y-1 text-xs text-muted-foreground border-l-2 border-muted pl-3">
-                  {task.action_items.map((item: any, idx: number) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <span className="font-medium">{item.student_name}</span>
-                      <span className="text-muted-foreground/60">({item.student_id})</span>
-                      {item.student_level && <Badge variant="outline" className="text-[10px] h-4">{item.student_level}</Badge>}
-                    </div>
-                  ))}
-                </div>
+          <div className="flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`font-medium ${task.status === 'completed' ? 'line-through' : ''}`}>
+                {task.title}
+              </span>
+              <Badge variant="outline" className={taskTypeColors[task.task_type] || ''}>
+                {task.task_type.replace(/_/g, ' ')}
+              </Badge>
+              {task.is_locked && (
+                <Badge variant="secondary" className="text-xs gap-1">
+                  <Lock className="h-3 w-3" />
+                  Booked
+                </Badge>
+              )}
+              {task.source_type === 'published' && (
+                <Badge variant="secondary" className="text-xs">Published</Badge>
+              )}
+              {task.alarm_enabled && (
+                <Bell className="h-4 w-4 text-yellow-500" />
+              )}
+              {task.is_overdue && task.status !== 'completed' && (
+                <Badge variant="destructive" className="text-xs">
+                  <AlertCircle className="mr-1 h-3 w-3" />
+                  Overdue
+                </Badge>
               )}
             </div>
-          )}
-          <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
-            {task.scheduled_time && (
+            {task.description && (
+              <p className="text-sm text-muted-foreground mt-1 whitespace-pre-line line-clamp-3">{task.description}</p>
+            )}
+            {task.action_items && task.action_items.length > 0 && (
+              <div className="mt-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs h-6 px-2"
+                  onClick={() => toggleActionItems(task.id)}
+                >
+                  {expandedActionItems.has(task.id) ? <ChevronDown className="h-3 w-3 mr-1" /> : <ChevronRight className="h-3 w-3 mr-1" />}
+                  {task.action_items.length} student{task.action_items.length !== 1 ? 's' : ''}
+                </Button>
+                {expandedActionItems.has(task.id) && (
+                  <div className="mt-1 ml-2 space-y-1 text-xs text-muted-foreground border-l-2 border-muted pl-3">
+                    {task.action_items.map((item: any, idx: number) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <span className="font-medium">{item.student_name}</span>
+                        <span className="text-muted-foreground/60">({item.student_id})</span>
+                        {item.student_level && <Badge variant="outline" className="text-[10px] h-4">{item.student_level}</Badge>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
+              {task.scheduled_time && (
+                <span className="flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  {formatTime(task.scheduled_time)}
+                </span>
+              )}
               <span className="flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                {formatTime(task.scheduled_time)}
+                <Timer className="h-3 w-3" />
+                {task.estimated_duration_minutes} min
               </span>
-            )}
-            <span className="flex items-center gap-1">
-              <Timer className="h-3 w-3" />
-              {task.estimated_duration_minutes} min
-            </span>
-            {task.actual_start_time && (
-              <span className="text-blue-500">Started {format(new Date(task.actual_start_time), 'h:mm a')}</span>
-            )}
+              {task.actual_start_time && (
+                <span className="text-blue-500">Started {format(new Date(task.actual_start_time), 'h:mm a')}</span>
+              )}
+            </div>
           </div>
-        </div>
-        {!readonly && (
-          <div className="flex items-center gap-2">
-            {task.status === 'pending' && task.pool_category && (
-              <Badge variant="secondary">Pool {task.pool_category}</Badge>
+          <div className="flex items-center gap-1">
+            {!readonly && (
+              <>
+                {task.status === 'pending' && task.pool_category && (
+                  <Badge variant="secondary">Pool {task.pool_category}</Badge>
+                )}
+                {task.status === 'pending' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleTaskStart(task.id)}
+                  >
+                    <Play className="h-3 w-3 mr-1" />
+                    Start
+                  </Button>
+                )}
+                {task.status === 'in_progress' && (
+                  <Badge className="bg-blue-500">In Progress</Badge>
+                )}
+              </>
             )}
-            {task.status === 'pending' && (
+            {/* Edit button */}
+            {canEditThis && (
               <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleTaskStart(task.id)}
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingTask(task);
+                  setShowEditDialog(true);
+                }}
+                title="Edit task"
               >
-                <Play className="h-3 w-3 mr-1" />
-                Start
+                <Pencil className="h-3.5 w-3.5" />
               </Button>
             )}
-            {task.status === 'in_progress' && (
-              <Badge className="bg-blue-500">In Progress</Badge>
+            {/* Delete button */}
+            {canDeleteThis && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 text-destructive hover:text-destructive"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeletingTask({ id: task.id, title: task.title });
+                  setShowDeleteConfirm(true);
+                }}
+                title="Delete task"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
             )}
           </div>
-        )}
-      </CardContent>
-    </Card>
-  );
+        </CardContent>
+      </Card>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -1109,6 +1167,40 @@ export default function Planner() {
         onOpenChange={setShowQuickPlanDialog}
         targetUser={quickPlanTarget}
         onPlanCreated={() => {
+          fetchTeamPlans();
+        }}
+      />
+
+      {/* Edit Task Dialog */}
+      <EditTaskDialog
+        open={showEditDialog}
+        onOpenChange={setShowEditDialog}
+        task={editingTask}
+        onSaved={() => {
+          fetchTodaysPlan();
+          if (activeTab === 'team-plans') fetchTeamPlans();
+        }}
+      />
+
+      {/* Delete Task Confirmation */}
+      <DeleteTaskDialog
+        open={showDeleteConfirm}
+        onOpenChange={setShowDeleteConfirm}
+        taskId={deletingTask?.id || null}
+        taskTitle={deletingTask?.title || ''}
+        onDeleted={() => {
+          fetchTodaysPlan();
+          if (activeTab === 'team-plans') fetchTeamPlans();
+        }}
+      />
+
+      {/* Delete Entire Plan Confirmation */}
+      <DeletePlanDialog
+        open={showDeletePlanConfirm}
+        onOpenChange={setShowDeletePlanConfirm}
+        planId={deletingPlan?.planId || null}
+        memberName={deletingPlan?.memberName || ''}
+        onDeleted={() => {
           fetchTeamPlans();
         }}
       />
@@ -1354,6 +1446,21 @@ export default function Planner() {
                                   <Wand2 className="h-3 w-3 mr-1" />
                                   AI
                                 </Button>
+                                {member.planId && member.totalTasks > 0 && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setDeletingPlan({ planId: member.planId!, memberName: member.name });
+                                      setShowDeletePlanConfirm(true);
+                                    }}
+                                    title="Delete entire plan"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </Button>
+                                )}
                               </div>
                             )}
                           </div>
