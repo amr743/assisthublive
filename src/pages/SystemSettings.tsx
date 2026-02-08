@@ -17,6 +17,7 @@ import { LanguageSettings } from '@/components/settings/LanguageSettings';
 import { DateTimeSettings } from '@/components/settings/DateTimeSettings';
 import { AILanguagePanel } from '@/components/settings/AILanguagePanel';
 import { PasswordResetRequestForm } from '@/components/settings/PasswordResetRequestForm';
+import { useUserSettings } from '@/hooks/useUserSettings';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
@@ -40,6 +41,7 @@ export default function SystemSettings() {
   const { role, user } = useAuth();
   const [settings, setSettings] = useState<UserSettings>(defaultSettings);
   const [isLoading, setIsLoading] = useState(true);
+  const { settings: userSettings, updateSingleSetting, loading: userSettingsLoading } = useUserSettings();
   
   // Data Management only visible to: Admin, BLM, Real-time Analyst, Reporting Team
   const canAccessDataManagement = ['admin', 'business_line_manager', 'realtime_analyst', 'reporting_team'].includes(role);
@@ -148,9 +150,9 @@ export default function SystemSettings() {
                 </div>
                 <Switch
                   id="tts-enabled"
-                  checked={settings.sound_alerts}
-                  onCheckedChange={(checked) => handleSettingChange('sound_alerts', checked)}
-                  disabled={isLoading}
+                  checked={userSettings.tts_enabled}
+                  onCheckedChange={(checked) => updateSingleSetting('tts_enabled', checked)}
+                  disabled={userSettingsLoading}
                 />
               </div>
               <div className="flex items-center justify-between">
@@ -160,8 +162,9 @@ export default function SystemSettings() {
                 </div>
                 <Switch
                   id="auto-read"
-                  checked={false}
-                  disabled={isLoading || !settings.sound_alerts}
+                  checked={userSettings.auto_read_ai}
+                  onCheckedChange={(checked) => updateSingleSetting('auto_read_ai', checked)}
+                  disabled={userSettingsLoading || !userSettings.tts_enabled}
                 />
               </div>
             </CardContent>
