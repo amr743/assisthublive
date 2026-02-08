@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Bell, Shield, Database } from 'lucide-react';
+import { Bell, Shield, Database, Volume2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -130,6 +130,42 @@ export default function SystemSettings() {
         {/* Appearance Tab */}
         <TabsContent value="appearance" className="space-y-6">
           <ThemeSelector />
+          
+          {/* Speech / TTS Settings */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Volume2 className="h-5 w-5" />
+                Speech Settings
+              </CardTitle>
+              <CardDescription>Configure text-to-speech and auto-read preferences</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label htmlFor="tts-enabled">Text-to-Speech Enabled</Label>
+                  <p className="text-sm text-muted-foreground">Enable or disable text-to-speech across the entire app</p>
+                </div>
+                <Switch
+                  id="tts-enabled"
+                  checked={settings.sound_alerts}
+                  onCheckedChange={(checked) => handleSettingChange('sound_alerts', checked)}
+                  disabled={isLoading}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label htmlFor="auto-read">Auto-Read AI Responses</Label>
+                  <p className="text-sm text-muted-foreground">Automatically read AI responses aloud in Assist, Copilot, and Web Rater</p>
+                </div>
+                <Switch
+                  id="auto-read"
+                  checked={false}
+                  disabled={isLoading || !settings.sound_alerts}
+                />
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Localization Tab */}

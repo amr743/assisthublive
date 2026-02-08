@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Brain, TrendingUp, AlertTriangle, User, Filter, Volume2 } from 'lucide-react';
+import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -311,7 +312,10 @@ export function VoiceAnalysisTab() {
                               </div>
                               {a.ai_report_summary && (
                                 <div className="col-span-2">
-                                  <h4 className="font-medium text-sm mb-1">AI Report</h4>
+                                  <div className="flex items-center gap-2 mb-1">
+                                    <h4 className="font-medium text-sm">AI Report</h4>
+                                    <TextToSpeechButton text={a.ai_report_summary} size="sm" />
+                                  </div>
                                   <p className="text-xs text-muted-foreground">{a.ai_report_summary}</p>
                                 </div>
                               )}

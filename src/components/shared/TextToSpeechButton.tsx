@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { toast } from 'sonner';
 import { VoiceSelector, useVoicePreference, DEFAULT_VOICE } from './VoiceSelector';
+import { useUserSettings } from '@/hooks/useUserSettings';
 
 interface TextToSpeechButtonProps {
   text: string;
@@ -38,6 +39,7 @@ export function TextToSpeechButton({
   showVoiceSelector = false,
   voiceId: propVoiceId,
 }: TextToSpeechButtonProps) {
+  const { settings } = useUserSettings();
   const [isLoading, setIsLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -193,6 +195,9 @@ export function TextToSpeechButton({
   const buttonSize = size === 'sm' ? 'h-8 w-8' : 'h-10 w-10';
   const iconSize = size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
   const isDisabled = disabled || isLoading || !text.trim() || cooldown > 0;
+
+  // Global TTS mute - render nothing if disabled
+  if (!settings.tts_enabled) return null;
 
   return (
     <div className={`flex items-center gap-2 ${className}`}>

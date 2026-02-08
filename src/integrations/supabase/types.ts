@@ -2729,6 +2729,7 @@ export type Database = {
       user_settings: {
         Row: {
           ai_language: string | null
+          auto_read_ai: boolean | null
           compact_view: boolean
           dark_mode: boolean
           date_format: string | null
@@ -2741,12 +2742,14 @@ export type Database = {
           theme: string | null
           time_format: string | null
           timezone: string
+          tts_enabled: boolean | null
           two_factor_enabled: boolean
           updated_at: string
           user_id: string
         }
         Insert: {
           ai_language?: string | null
+          auto_read_ai?: boolean | null
           compact_view?: boolean
           dark_mode?: boolean
           date_format?: string | null
@@ -2759,12 +2762,14 @@ export type Database = {
           theme?: string | null
           time_format?: string | null
           timezone?: string
+          tts_enabled?: boolean | null
           two_factor_enabled?: boolean
           updated_at?: string
           user_id: string
         }
         Update: {
           ai_language?: string | null
+          auto_read_ai?: boolean | null
           compact_view?: boolean
           dark_mode?: boolean
           date_format?: string | null
@@ -2777,6 +2782,7 @@ export type Database = {
           theme?: string | null
           time_format?: string | null
           timezone?: string
+          tts_enabled?: boolean | null
           two_factor_enabled?: boolean
           updated_at?: string
           user_id?: string

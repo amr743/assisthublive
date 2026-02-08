@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { Send, Wand2, Loader2, Clock, Award } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Send, Wand2, Loader2, Clock, Award, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
@@ -34,6 +36,10 @@ export function CoachingTicketTab({
 }: CoachingTicketTabProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isValidated, setIsValidated] = useState(false);
+
+  // Reset validation when coaching points change externally
+  const hasAIPoints = coachingData.points.length > 0;
 
   // Auto-populate coaching points from v2.2 coaching auto-flags
   const getAutoFlagPoints = (): CoachingPoint[] => {
@@ -148,6 +154,8 @@ export function CoachingTicketTab({
         actionItems,
         coachingMinutes: coaching.estimated_minutes || 15,
       });
+
+      setIsValidated(false); // Reset validation on new generation
 
       toast({
         title: 'Coaching points generated',
@@ -327,12 +335,22 @@ export function CoachingTicketTab({
         {/* Coaching Points */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Coaching Points</CardTitle>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base">Coaching Points</CardTitle>
+              {hasAIPoints && (
+                <Badge variant={isValidated ? 'default' : 'outline'} className={isValidated ? 'bg-green-600 text-white' : 'border-yellow-500 text-yellow-600'}>
+                  {isValidated ? <><ShieldCheck className="h-3 w-3 mr-1" /> Validated</> : 'Pending Review'}
+                </Badge>
+              )}
+            </div>
           </CardHeader>
           <CardContent>
             <CoachingPointsList
               points={coachingData.points}
-              onChange={(points) => onCoachingChange({ points })}
+              onChange={(points) => {
+                onCoachingChange({ points });
+                setIsValidated(false); // Reset on edit
+              }}
             />
           </CardContent>
         </Card>
@@ -351,10 +369,36 @@ export function CoachingTicketTab({
         </Card>
       </div>
 
+      {/* Validation Banner */}
+      {hasAIPoints && !isValidated && (
+        <Card className="border-yellow-500/50 bg-yellow-50/50 dark:bg-yellow-900/10">
+          <CardContent className="p-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="h-5 w-5 text-yellow-600 mt-0.5 shrink-0" />
+              <div className="flex-1">
+                <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200">
+                  AI-generated coaching points require validation before submission
+                </p>
+                <div className="flex items-center gap-2 mt-3">
+                  <Checkbox
+                    id="validate-coaching"
+                    checked={isValidated}
+                    onCheckedChange={(checked) => setIsValidated(checked === true)}
+                  />
+                  <label htmlFor="validate-coaching" className="text-sm cursor-pointer">
+                    I have reviewed and validated these coaching points
+                  </label>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Submit Button */}
       <Button
         onClick={handleSubmit}
-        disabled={isSubmitting || !auditData.agentId || coachingData.points.length === 0}
+        disabled={isSubmitting || !auditData.agentId || coachingData.points.length === 0 || (hasAIPoints && !isValidated)}
         className="w-full"
         size="lg"
       >

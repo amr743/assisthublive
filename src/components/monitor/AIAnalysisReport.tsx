@@ -1,4 +1,5 @@
 import { TrendingUp, TrendingDown, Award, AlertCircle, Lightbulb } from 'lucide-react';
+import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -190,11 +191,14 @@ export function AIAnalysisReport({ analysis, isLoading }: AIAnalysisReportProps)
                 <p className="text-sm font-medium text-muted-foreground">
                   {analysis.weighted_total_score ? 'Weighted Quality Score (v2.2)' : 'Overall Quality Score'}
                 </p>
-                <p className={`text-4xl font-bold ${getScoreColor(displayScore)}`}>
+               <p className={`text-4xl font-bold ${getScoreColor(displayScore)}`}>
                   {displayScore.toFixed(1)}%
                 </p>
               </div>
-              <Award className={`h-12 w-12 ${getScoreColor(displayScore)}`} />
+              <div className="flex flex-col items-center gap-2">
+                <Award className={`h-12 w-12 ${getScoreColor(displayScore)}`} />
+                <TextToSpeechButton text={analysis.summary || ''} size="sm" />
+              </div>
             </div>
             <p className="text-sm text-muted-foreground mt-2">{analysis.summary}</p>
           </CardContent>

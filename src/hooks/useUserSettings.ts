@@ -14,6 +14,8 @@ export interface UserSettings {
   notifications_enabled: boolean;
   dark_mode: boolean;
   compact_view: boolean;
+  tts_enabled: boolean;
+  auto_read_ai: boolean;
 }
 
 const defaultSettings: UserSettings = {
@@ -27,6 +29,8 @@ const defaultSettings: UserSettings = {
   notifications_enabled: true,
   dark_mode: false,
   compact_view: false,
+  tts_enabled: true,
+  auto_read_ai: false,
 };
 
 export function useUserSettings() {
@@ -64,6 +68,8 @@ export function useUserSettings() {
           notifications_enabled: data.email_notifications ?? defaultSettings.notifications_enabled,
           dark_mode: data.dark_mode ?? defaultSettings.dark_mode,
           compact_view: data.compact_view ?? defaultSettings.compact_view,
+          tts_enabled: data.tts_enabled ?? defaultSettings.tts_enabled,
+          auto_read_ai: data.auto_read_ai ?? defaultSettings.auto_read_ai,
         });
       }
     } catch (error) {
