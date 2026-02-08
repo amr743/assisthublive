@@ -1,35 +1,10 @@
-import { useState, useEffect } from 'react';
-import { ChevronDown, ChevronRight, Users, User, Building, GraduationCap, Shield, BarChart } from 'lucide-react';
+import { useState } from 'react';
+import { Users, User, Building, GraduationCap, Shield, BarChart } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { supabase } from '@/integrations/supabase/client';
-
-interface HierarchyNode {
-  id: string;
-  label: string;
-  role: string;
-  icon: React.ReactNode;
-  children?: HierarchyNode[];
-  expanded?: boolean;
-  count?: number;
-}
-
-const roleColors: Record<string, string> = {
-  business_line_manager: 'bg-purple-600 text-white',
-  operation_manager: 'bg-blue-600 text-white',
-  team_leader: 'bg-cyan-600 text-white',
-  agent: 'bg-muted text-muted-foreground',
-  coach: 'bg-teal-600 text-white',
-  senior_agent: 'bg-slate-600 text-white',
-  admin: 'bg-destructive text-destructive-foreground',
-  realtime_analyst: 'bg-green-600 text-white',
-  reporting_team: 'bg-indigo-600 text-white',
-  lnd_management: 'bg-orange-600 text-white',
-  trainer: 'bg-yellow-600 text-black',
-  trainee: 'bg-amber-500 text-black',
-  quality: 'bg-pink-600 text-white',
-};
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { LiveHierarchyTree } from './LiveHierarchyTree';
+import { HierarchyNode, TreeNode, roleColors } from './HierarchyTreeNode';
 
 const defaultHierarchy: HierarchyNode[] = [
   {
@@ -144,64 +119,8 @@ const defaultHierarchy: HierarchyNode[] = [
   }
 ];
 
-interface TreeNodeProps {
-  node: HierarchyNode;
-  level: number;
-  onToggle: (id: string) => void;
-}
-
-function TreeNode({ node, level, onToggle }: TreeNodeProps) {
-  const hasChildren = node.children && node.children.length > 0;
-  const isExpanded = node.expanded;
-
-  return (
-    <div className="select-none">
-      <div
-        className={`flex items-center gap-2 p-2 rounded-md hover:bg-accent/50 cursor-pointer transition-colors`}
-        style={{ paddingLeft: `${level * 16 + 8}px` }}
-        onClick={() => hasChildren && onToggle(node.id)}
-      >
-        {hasChildren ? (
-          <Button variant="ghost" size="icon" className="h-5 w-5 p-0">
-            {isExpanded ? (
-              <ChevronDown className="h-4 w-4" />
-            ) : (
-              <ChevronRight className="h-4 w-4" />
-            )}
-          </Button>
-        ) : (
-          <span className="w-5" />
-        )}
-        
-        <span className="text-muted-foreground">{node.icon}</span>
-        
-        <span className="font-medium">{node.label}</span>
-        
-        {node.role !== 'department' && (
-          <Badge className={`ml-auto text-xs ${roleColors[node.role] || 'bg-muted'}`}>
-            {node.count !== undefined ? node.count : node.role.replace('_', ' ')}
-          </Badge>
-        )}
-      </div>
-      
-      {hasChildren && isExpanded && (
-        <div className="border-l ml-6 border-border/50">
-          {node.children!.map((child) => (
-            <TreeNode
-              key={child.id}
-              node={child}
-              level={level + 1}
-              onToggle={onToggle}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function OrganizationHierarchy() {
-  const [hierarchy, setHierarchy] = useState<HierarchyNode[]>(defaultHierarchy);
+  const [templateHierarchy, setTemplateHierarchy] = useState<HierarchyNode[]>(defaultHierarchy);
 
   const toggleNode = (targetId: string) => {
     const updateNode = (nodes: HierarchyNode[]): HierarchyNode[] => {
@@ -215,51 +134,55 @@ export function OrganizationHierarchy() {
         return node;
       });
     };
-
-    setHierarchy(updateNode(hierarchy));
+    setTemplateHierarchy(updateNode(templateHierarchy));
   };
 
   const expandAll = () => {
-    const expand = (nodes: HierarchyNode[]): HierarchyNode[] => {
-      return nodes.map((node) => ({
-        ...node,
-        expanded: true,
+    const expand = (nodes: HierarchyNode[]): HierarchyNode[] =>
+      nodes.map((node) => ({
+        ...node, expanded: true,
         children: node.children ? expand(node.children) : undefined,
       }));
-    };
-    setHierarchy(expand(hierarchy));
+    setTemplateHierarchy(expand(templateHierarchy));
   };
 
   const collapseAll = () => {
-    const collapse = (nodes: HierarchyNode[]): HierarchyNode[] => {
-      return nodes.map((node) => ({
-        ...node,
-        expanded: false,
+    const collapse = (nodes: HierarchyNode[]): HierarchyNode[] =>
+      nodes.map((node) => ({
+        ...node, expanded: false,
         children: node.children ? collapse(node.children) : undefined,
       }));
-    };
-    setHierarchy(collapse(hierarchy));
+    setTemplateHierarchy(collapse(templateHierarchy));
   };
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+      <CardHeader>
         <CardTitle>Organization Hierarchy</CardTitle>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={expandAll}>
-            Expand All
-          </Button>
-          <Button variant="outline" size="sm" onClick={collapseAll}>
-            Collapse All
-          </Button>
-        </div>
       </CardHeader>
       <CardContent>
-        <div className="border rounded-lg p-4 bg-card">
-          {hierarchy.map((node) => (
-            <TreeNode key={node.id} node={node} level={0} onToggle={toggleNode} />
-          ))}
-        </div>
+        <Tabs defaultValue="live" className="w-full">
+          <TabsList className="mb-4">
+            <TabsTrigger value="live">Live Hierarchy</TabsTrigger>
+            <TabsTrigger value="template">Template</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="live">
+            <LiveHierarchyTree />
+          </TabsContent>
+
+          <TabsContent value="template">
+            <div className="flex justify-end gap-2 mb-3">
+              <Button variant="outline" size="sm" onClick={expandAll}>Expand All</Button>
+              <Button variant="outline" size="sm" onClick={collapseAll}>Collapse All</Button>
+            </div>
+            <div className="border rounded-lg p-4 bg-card">
+              {templateHierarchy.map((node) => (
+                <TreeNode key={node.id} node={node} level={0} onToggle={toggleNode} />
+              ))}
+            </div>
+          </TabsContent>
+        </Tabs>
       </CardContent>
     </Card>
   );
