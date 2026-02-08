@@ -1,85 +1,125 @@
 
 
-# Phase 4 Remaining: Organization Hierarchy Live Data + TTS Settings Fix
+# Fix Password Reset Flow & Email Delivery
 
-Two items remain from Phase 4. Everything else (Monitor AI pipeline, Voice Analysis, Background Operations, Translations, CoachingTicket validation) is already fully implemented.
+## Issues Found
+
+### Issue 1: CRM Name Duplicate Check Blocks Password Resets
+In `create-user-credentials/index.ts` (line 188-200), the function checks if a CRM name exists in `profiles` and returns "CRM name already exists" as an error BEFORE it ever reaches the email-based reset logic (line 202-210). This means:
+- The `PasswordResetPanel` sends the user's existing CRM name
+- The edge function finds the CRM name in `profiles` and immediately rejects the request
+- The password reset code path (which checks by system email) is never reached
+
+**Fix:** Restructure the logic -- when the CRM name already exists, look up the associated user and proceed with a password reset flow instead of rejecting.
+
+### Issue 2: `request-password-reset` Edge Function Has Outdated CORS Headers
+The `request-password-reset` function (line 8) uses a minimal CORS header set that is missing the extended `x-supabase-client-*` headers used by the SDK. This can cause preflight failures.
+
+**Fix:** Update CORS headers to match the standard set used in all other edge functions.
+
+### Issue 3: `request-password-reset` Uses Old Dependency Versions
+The function imports from `std@0.190.0` and `npm:resend@2.0.0` while all other functions use `std@0.208.0` and `esm.sh/resend@4.0.0`. Inconsistent versions can cause bundling/deployment failures.
+
+**Fix:** Align dependency versions with the rest of the codebase.
+
+### Issue 4: `PasswordResetRequestsPanel` Approval Flow Hits Same CRM Duplicate Bug
+When an admin approves a request (line 138-145), it calls `create-user-credentials` with the user's existing CRM name, which gets blocked by the same duplicate check described in Issue 1.
+
+### Issue 5: Agent "user.reset_password" Action Has No Frontend Usage
+The `user.reset_password` action permission exists in the database (allowed for admin and BLM) but is never checked in the frontend password reset components. The `PasswordResetRequestForm` in Settings (for agents to request resets) doesn't gate on any action permission -- any logged-in user can submit a request, which is correct. But the form itself works fine already.
 
 ---
 
-## 1. Fix TTS Settings in SystemSettings.tsx
+## Implementation Plan
 
-**Problem:** The Speech Settings section has two bugs:
-- Line 151: "Text-to-Speech Enabled" switch is bound to `settings.sound_alerts` instead of `tts_enabled`
-- Line 163: "Auto-Read AI Responses" is hardcoded `checked={false}` with no onChange handler
+### Step 1: Fix `create-user-credentials` Edge Function (Critical)
 
-**Fix:** Import and use `useUserSettings` hook (which already has `tts_enabled` and `auto_read_ai` fields) instead of the local `settings` state for these two toggles.
+**File: `supabase/functions/create-user-credentials/index.ts`**
 
-Changes to `src/pages/SystemSettings.tsx`:
-- Import `useUserSettings` from `@/hooks/useUserSettings`
-- Initialize the hook in the component
-- Wire "TTS Enabled" to `userSettings.tts_enabled` with `updateSingleSetting('tts_enabled', checked)`
-- Wire "Auto-Read" to `userSettings.auto_read_ai` with `updateSingleSetting('auto_read_ai', checked)`
-- Disable "Auto-Read" when `tts_enabled` is false
+Restructure the CRM name check logic (lines 188-200):
 
----
-
-## 2. Organization Hierarchy -- Live Database Tree (4F)
-
-**Current state:** `OrganizationHierarchy.tsx` uses a hardcoded `defaultHierarchy` array with generic role labels. No real data from the database.
-
-**Database structure (confirmed via queries):**
-- `business_units`: 2 BUs -- "51talk Adults LOB" (Emma Zhu) and "51talk Youth LOB" (Sophie)
-- `teams`: 3 teams -- "ME EGLP-Adult-01" (leader: Amr Wael), "Alpha Team", "prim Team"
-- `profiles.small_team_id`: references `teams.id` for small team assignment (Alpha Team and Prim Team)
-- `user_roles`: maps user_id to role
-- No separate `small_teams` table exists -- small teams are just `teams` entries referenced via `profiles.small_team_id`
-
-**Real hierarchy (from database):**
+**Current flow (broken):**
 ```text
-51talk Adults LOB (Emma Zhu - zhujunyi, BLM)
-  ME EGLP-Adult-01 (Amr Wael - EGLP-AmrWael, TL)
-    prim Team
-      yehia adel - EGLP-yehiaad (Senior Agent)
-        Suhaila Abo EL Magd - EGLP-suhailaabuelmagd (Agent)
-        Sahar Saleh - EGLP-saharsaleh (Agent)
-        Mohamed Najdy - EGLP-mohammednajdy (Agent)
-    Alpha Team
-      Hassan Ibrahim - EGLP-Hassan01 (Senior Agent)
-        Azza Solaiman - EGLP-azzasoliman (Agent)
-        Iman Tawfiq - EGLP-emanelgamal (Agent)
-        Eslam Mohamed - EGLP-eslammohamed (Agent)
-    Independent Agents (no small team)
-      Amira - EGLP-amiraabd (Agent)
-      Ibrahim Magdy - EGLP-ibrahimmag (Agent)
-
-51talk Youth LOB (Sophie - 51chenling001, BLM)
-  Lynn - 51zhangmanlin001 (TL)
+1. Check CRM name exists -> YES -> Return error "CRM name already exists"
+2. Check email exists -> YES -> Reset password (never reached for existing users)
 ```
 
-**Changes to `src/components/role-overview/OrganizationHierarchy.tsx`:**
+**New flow (fixed):**
+```text
+1. Check CRM name exists -> YES -> Lookup the user_id from the profile
+   -> Get the auth user by user_id
+   -> Generate new password
+   -> Update auth password
+   -> Set must_reset_password = true
+   -> Send reset email to gmail
+   -> Return success with new credentials
+2. Check email exists -> YES -> Reset password (handles edge case of profile mismatch)
+3. Neither exists -> Create new user (existing flow)
+```
 
-1. Add a Tabs wrapper: "Live Hierarchy" (default) and "Template" (existing hardcoded tree)
+Key changes:
+- When CRM name exists, fetch the profile's `user_id` to get the auth user
+- Reset password via `admin.updateUserById()` instead of rejecting
+- Send the reset email to the user's `gmail_email`
+- Log the operation as a 'reset' type
+- Return `isReset: true` in the response
 
-2. In "Live Hierarchy" tab, on mount:
-   - Fetch all `business_units` with their `manager_id`
-   - Fetch all `profiles` with `user_roles` join to get: name, crm_name, role, team_id, small_team_id, business_unit_id, is_active
-   - Fetch all `teams` with `leader_id`
-   - Build the tree programmatically:
-     - Level 0: Each Business Unit node
-     - Level 1: Teams where profiles have matching `business_unit_id` (the "big team")
-     - Level 2: Team Leader (from `teams.leader_id`)
-     - Level 3: Small Teams (teams referenced via `profiles.small_team_id`)
-       - Find seniors/coaches as the small team lead (senior_agent or coach role in that small team)
-       - Find agents assigned to that small_team_id
-     - Independent: Agents in the big team but with no small_team_id and not a TL/BLM
+### Step 2: Fix `request-password-reset` Edge Function
 
-3. Each node displays: `Name (CRM Name)` with a role badge (using existing `roleColors`)
-4. Member count badge at each level showing total descendants
-5. Expandable/collapsible with existing `TreeNode` component
-6. Add Skeleton loading state while fetching
-7. Error fallback: show template hierarchy if query fails
+**File: `supabase/functions/request-password-reset/index.ts`**
 
-**Reuses:** Existing `TreeNode` component, `roleColors` map, `HierarchyNode` interface, `expandAll`/`collapseAll` functions
+- Update Deno std import from `0.190.0` to `0.208.0`
+- Update Resend import from `npm:resend@2.0.0` to `https://esm.sh/resend@4.0.0`
+- Update CORS headers to include full `x-supabase-client-*` headers matching other functions
+- Use the shared `getAdminClient` pattern instead of raw `createClient` with service role key
+
+### Step 3: Verify RLS on `password_reset_requests`
+
+Ensure agents can INSERT their own requests and admins can SELECT/UPDATE all requests. The current table should already have appropriate policies, but we verify this is working correctly.
+
+---
+
+## Technical Details
+
+### Edge Function: `create-user-credentials/index.ts` (lines 188-200)
+
+Replace the CRM duplicate rejection block with a proper reset flow:
+
+```text
+// Check if CRM name already exists in profiles
+const existingProfile = await lookup by CRM name
+if (existingProfile) {
+  // This is a password RESET for an existing user, not a duplicate creation
+  const userId = existingProfile.user_id
+  const tempPassword = generatePassword()
+  
+  // Update auth password
+  await supabaseAdmin.auth.admin.updateUserById(userId, { password: tempPassword })
+  
+  // Set must_reset_password flag
+  await supabaseAdmin.from('profiles').update({ must_reset_password: true }).eq('user_id', userId)
+  
+  // Fetch profile details for email
+  const profile = await fetch full profile (name, email, crm_name, gmail_email)
+  
+  // Log credential operation
+  await logCredentialOperation('reset', ...)
+  
+  // Send reset email if gmail exists
+  if (gmail || profile.gmail_email) { send reset email }
+  
+  // Return success
+  return { success: true, isReset: true, temporaryPassword, ... }
+}
+```
+
+### Edge Function: `request-password-reset/index.ts`
+
+Full rewrite with:
+- Modern dependencies (`std@0.208.0`, `esm.sh/resend@4.0.0`)
+- Full CORS headers
+- Shared admin client (optional, since this runs without user auth context)
+- Keep existing email template and admin notification logic
 
 ---
 
@@ -87,13 +127,17 @@ Changes to `src/pages/SystemSettings.tsx`:
 
 | File | Action | Description |
 |------|--------|-------------|
-| `src/pages/SystemSettings.tsx` | MODIFY | Fix TTS toggle bindings to use useUserSettings hook |
-| `src/components/role-overview/OrganizationHierarchy.tsx` | MODIFY | Add tabbed Live/Template view with database-driven tree |
+| `supabase/functions/create-user-credentials/index.ts` | MODIFY | Fix CRM duplicate check to perform password reset instead of rejecting |
+| `supabase/functions/request-password-reset/index.ts` | MODIFY | Update deps, CORS headers, align with codebase standards |
 
 ---
 
 ## Implementation Sequence
 
-1. Fix TTS settings wiring in SystemSettings.tsx
-2. Refactor OrganizationHierarchy.tsx with live database tree + tabbed view
+1. Fix `create-user-credentials` CRM duplicate logic (resolves Issues 1 and 4)
+2. Update `request-password-reset` with modern deps and CORS (resolves Issues 2 and 3)
+3. Deploy both edge functions
+4. Test password reset from PasswordResetPanel (admin direct reset)
+5. Test password reset request from PasswordResetRequestForm (agent request flow)
+6. Test approval flow from PasswordResetRequestsPanel (admin approval)
 
