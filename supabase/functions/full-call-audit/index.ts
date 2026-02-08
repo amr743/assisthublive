@@ -240,7 +240,7 @@ serve(async (req) => {
         coaching_data: coaching,
         pipeline_status: 'completed',
         student_id: studentId || null,
-        status: 'pending_review'
+        status: 'draft'
       })
       .select('id')
       .single();
