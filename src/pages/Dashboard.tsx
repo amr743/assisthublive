@@ -40,7 +40,7 @@ interface Announcement {
 }
 
 export default function Dashboard() {
-  const { profile, role } = useAuth();
+  const { profile, role, user } = useAuth();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [recentInteractions, setRecentInteractions] = useState<Interaction[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -57,6 +57,25 @@ export default function Dashboard() {
   useEffect(() => {
     fetchHomeData();
   }, []);
+
+  // Realtime subscription for active task updates
+  useEffect(() => {
+    if (!user) return;
+
+    const channel = supabase
+      .channel(`dashboard-tasks-${user.id}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'game_plan_tasks',
+        filter: `user_id=eq.${user.id}`
+      }, () => {
+        fetchHomeData();
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  }, [user?.id]);
 
   const fetchHomeData = async () => {
     try {
