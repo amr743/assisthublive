@@ -1,143 +1,166 @@
 
 
-# Fix Password Reset Flow & Email Delivery
+# Grant Full Role-Based Visibility and Action Access to All Users
 
-## Issues Found
+## Current System State
 
-### Issue 1: CRM Name Duplicate Check Blocks Password Resets
-In `create-user-credentials/index.ts` (line 188-200), the function checks if a CRM name exists in `profiles` and returns "CRM name already exists" as an error BEFORE it ever reaches the email-based reset logic (line 202-210). This means:
-- The `PasswordResetPanel` sends the user's existing CRM name
-- The edge function finds the CRM name in `profiles` and immediately rejects the request
-- The password reset code path (which checks by system email) is never reached
+### Users and Roles
+| User | CRM Name | Role | Team |
+|------|----------|------|------|
+| Amr Wael | EG-ADM | admin | -- |
+| Emma Zhu | zhujunyi | business_line_manager | ME EGLP-Adult-01 |
+| Sophie | 51chenling001 | business_line_manager | (no team) |
+| Amr Wael | EGLP-AmrWael | team_leader | ME EGLP-Adult-01 |
+| Lynn | 51zhangmanlin001 | team_leader | (no team) |
+| Hassan Ibrahim | EGLP-Hassan01 | senior_agent | ME EGLP-Adult-01 |
+| yehia adel | EGLP-yehiaad | senior_agent | ME EGLP-Adult-01 |
+| Amira, Azza, Eslam, Ibrahim, Iman, Mohamed, Sahar, Suhaila | -- | agent | ME EGLP-Adult-01 |
 
-**Fix:** Restructure the logic -- when the CRM name already exists, look up the associated user and proceed with a password reset flow instead of rejecting.
+### Current Permission Gaps (Actions Missing per Role)
 
-### Issue 2: `request-password-reset` Edge Function Has Outdated CORS Headers
-The `request-password-reset` function (line 8) uses a minimal CORS header set that is missing the extended `x-supabase-client-*` headers used by the SDK. This can cause preflight failures.
+**Agent (12 actions, missing 42):** No access to audit viewing (own results), coaching viewing (own tickets), team viewing, user profile viewing, knowledge base reading, or metrics team view. Agents need self-scoped visibility for their own audits, coaching tickets, and feedback.
 
-**Fix:** Update CORS headers to match the standard set used in all other edge functions.
+**Senior Agent (20 actions, missing 34):** Missing metrics export, user profile update (for small team), and knowledge base access actions.
 
-### Issue 3: `request-password-reset` Uses Old Dependency Versions
-The function imports from `std@0.190.0` and `npm:resend@2.0.0` while all other functions use `std@0.208.0` and `esm.sh/resend@4.0.0`. Inconsistent versions can cause bundling/deployment failures.
+**Team Leader (32 actions, missing 22):** Missing coaching.view_all (should be team-scoped), user.create, user.deactivate, user.view (already has it), knowledge base read access, and planner viewing for team.
 
-**Fix:** Align dependency versions with the rest of the codebase.
+**Business Line Manager (43 actions, missing 11):** Missing credentials management actions and some system admin actions that are Admin-only by design.
 
-### Issue 4: `PasswordResetRequestsPanel` Approval Flow Hits Same CRM Duplicate Bug
-When an admin approves a request (line 138-145), it calls `create-user-credentials` with the user's existing CRM name, which gets blocked by the same duplicate check described in Issue 1.
+**Quality (26 actions, missing 28):** Missing customer management, team viewing, user profile viewing, planner access, and metrics export.
 
-### Issue 5: Agent "user.reset_password" Action Has No Frontend Usage
-The `user.reset_password` action permission exists in the database (allowed for admin and BLM) but is never checked in the frontend password reset components. The `PasswordResetRequestForm` in Settings (for agents to request resets) doesn't gate on any action permission -- any logged-in user can submit a request, which is correct. But the form itself works fine already.
+**Coach (20 actions, missing 34):** Similar to senior agent gaps plus coaching view_all at small_team scope.
 
 ---
 
 ## Implementation Plan
 
-### Step 1: Fix `create-user-credentials` Edge Function (Critical)
+### Step 1: Grant Missing Permissions via Database INSERT
 
-**File: `supabase/functions/create-user-credentials/index.ts`**
+Insert the missing action permissions into `action_permissions` for each role, respecting the hierarchy scoping rules:
 
-Restructure the CRM name check logic (lines 188-200):
+**Agent -- add 16 self-scoped permissions:**
+- `audit.view` (self) -- view their own audit results
+- `coaching.view_team` (self) -- view coaching tickets assigned to them
+- `user.view` (self) -- view own profile
+- `user.update_profile` (self) -- update own profile
+- `knowledge.create` (self) -- suggest articles
+- `knowledge.edit` (self) -- edit own drafts
+- `team.view` (self) -- see their own team membership
+- `metrics.view_team` (self) -- view team-level aggregates
+- `metrics.export` (self) -- export own metrics
+- `coaching.create_ticket` (self) -- create self-coaching notes
+- `coaching.complete_ticket` (self) -- complete own coaching tasks
+- `announcement.create` (self) -- create personal threads
+- `planner.view_plan` (self) -- already has it, skip
 
-**Current flow (broken):**
-```text
-1. Check CRM name exists -> YES -> Return error "CRM name already exists"
-2. Check email exists -> YES -> Reset password (never reached for existing users)
-```
+**Senior Agent -- add 14 small_team-scoped permissions:**
+- `announcement.create` (small_team)
+- `knowledge.create` (small_team)
+- `knowledge.edit` (small_team)
+- `knowledge.publish` (small_team)
+- `metrics.export` (small_team)
+- `user.update_profile` (small_team)
+- `team.view` (small_team) -- already has it
+- `coaching.view_all` -- skip, not appropriate for senior
 
-**New flow (fixed):**
-```text
-1. Check CRM name exists -> YES -> Lookup the user_id from the profile
-   -> Get the auth user by user_id
-   -> Generate new password
-   -> Update auth password
-   -> Set must_reset_password = true
-   -> Send reset email to gmail
-   -> Return success with new credentials
-2. Check email exists -> YES -> Reset password (handles edge case of profile mismatch)
-3. Neither exists -> Create new user (existing flow)
-```
+**Team Leader -- add 8 team-scoped permissions:**
+- `coaching.view_all` (team)
+- `user.create` (team)
+- `user.deactivate` (team)
+- `knowledge.create` (team)
+- `knowledge.edit` (team)
+- `knowledge.publish` (team)
+- `knowledge.delete` (team)
+- `user.delete` (team) -- skip, dangerous, Admin-only
 
-Key changes:
-- When CRM name exists, fetch the profile's `user_id` to get the auth user
-- Reset password via `admin.updateUserById()` instead of rejecting
-- Send the reset email to the user's `gmail_email`
-- Log the operation as a 'reset' type
-- Return `isReset: true` in the response
+**Business Line Manager -- add 6 all-scoped permissions:**
+- `credentials.create` (all)
+- `credentials.reset_password` (all)
+- `credentials.view_logs` (all)
+- `credentials.approve_reset` (all)
+- `credentials.bulk_create` (all)
+- `user.update_role` (all)
 
-### Step 2: Fix `request-password-reset` Edge Function
+**Quality -- add 12 all-scoped permissions:**
+- `customer.view` (all) -- already has it
+- `customer.add_remark` (all) -- already has it
+- `team.view` (all)
+- `user.view` (all)
+- `user.update_profile` (all)
+- `planner.view_plan` (all)
+- `planner.create_plan` (all)
+- `planner.generate_ai` (all)
+- `metrics.export` (all)
+- `knowledge.create` (all)
+- `knowledge.edit` (all)
+- `knowledge.publish` (all)
 
-**File: `supabase/functions/request-password-reset/index.ts`**
+**Coach -- add 8 small_team-scoped permissions:**
+- `knowledge.create` (small_team)
+- `knowledge.edit` (small_team)
+- `knowledge.publish` (small_team)
+- `metrics.export` (small_team)
+- `user.update_profile` (small_team)
+- `announcement.create` (small_team)
+- `team.view` (small_team) -- already has it via user.view
+- `planner.view_plan` (small_team) -- already has it
 
-- Update Deno std import from `0.190.0` to `0.208.0`
-- Update Resend import from `npm:resend@2.0.0` to `https://esm.sh/resend@4.0.0`
-- Update CORS headers to include full `x-supabase-client-*` headers matching other functions
-- Use the shared `getAdminClient` pattern instead of raw `createClient` with service role key
+### Step 2: Verify RLS Policies Already Support These Scopes
 
-### Step 3: Verify RLS on `password_reset_requests`
+No RLS changes are needed. The existing policies already support the scope patterns:
+- `self` scope: `auth.uid() = user_id` policies exist on all relevant tables
+- `small_team` scope: `get_small_team_members(auth.uid())` functions exist
+- `team` scope: `get_team_member_ids(get_user_team_id(auth.uid()))` functions exist
+- `all` scope: `has_role_or_higher(auth.uid(), N)` policies exist
 
-Ensure agents can INSERT their own requests and admins can SELECT/UPDATE all requests. The current table should already have appropriate policies, but we verify this is working correctly.
+The action permissions table controls UI-level visibility via `useActionAccess`. The RLS policies independently enforce data-level security at the database layer.
+
+### Step 3: No Frontend Code Changes Needed
+
+The frontend already uses `useActionAccess` to dynamically show/hide UI elements based on the permissions returned from `get_user_action_permissions`. Adding permissions to the database automatically propagates to the UI.
 
 ---
 
 ## Technical Details
 
-### Edge Function: `create-user-credentials/index.ts` (lines 188-200)
+### SQL INSERT statements
 
-Replace the CRM duplicate rejection block with a proper reset flow:
-
+All inserts target the `action_permissions` table with the structure:
 ```text
-// Check if CRM name already exists in profiles
-const existingProfile = await lookup by CRM name
-if (existingProfile) {
-  // This is a password RESET for an existing user, not a duplicate creation
-  const userId = existingProfile.user_id
-  const tempPassword = generatePassword()
-  
-  // Update auth password
-  await supabaseAdmin.auth.admin.updateUserById(userId, { password: tempPassword })
-  
-  // Set must_reset_password flag
-  await supabaseAdmin.from('profiles').update({ must_reset_password: true }).eq('user_id', userId)
-  
-  // Fetch profile details for email
-  const profile = await fetch full profile (name, email, crm_name, gmail_email)
-  
-  // Log credential operation
-  await logCredentialOperation('reset', ...)
-  
-  // Send reset email if gmail exists
-  if (gmail || profile.gmail_email) { send reset email }
-  
-  // Return success
-  return { success: true, isReset: true, temporaryPassword, ... }
-}
+(action_id, role, scope_type, can_execute)
 ```
 
-### Edge Function: `request-password-reset/index.ts`
+Where `action_id` references `system_actions.id` for each action code.
 
-Full rewrite with:
-- Modern dependencies (`std@0.208.0`, `esm.sh/resend@4.0.0`)
-- Full CORS headers
-- Shared admin client (optional, since this runs without user auth context)
-- Keep existing email template and admin notification logic
+**Deduplication:** Before inserting, we filter out any permissions that already exist to avoid unique constraint violations.
+
+### Scope Hierarchy Reference
+```text
+all       -> Can see/act on everything in the system
+team      -> Can see/act on members within own team (team_id match)
+small_team -> Can see/act on members within own small team (small_team_id match)
+self      -> Can only see/act on own data (user_id = auth.uid())
+```
+
+### Roles NOT receiving additional permissions (by design):
+- **Admin** -- Already has all 54 permissions
+- **Trainee** -- Minimal access (8 permissions: view calls, own metrics, planner, customer view) is correct for trainees under supervision
+- **Realtime Analyst** -- Specialized role (10 permissions focused on metrics and backend monitoring) is correct
+- **Reporting Team** -- Specialized role (7 permissions focused on metrics export/view) is correct
+- **L&D Management** -- Already has 27 permissions covering training and knowledge management
 
 ---
 
-## File Changes Summary
+## Summary of Changes
 
-| File | Action | Description |
-|------|--------|-------------|
-| `supabase/functions/create-user-credentials/index.ts` | MODIFY | Fix CRM duplicate check to perform password reset instead of rejecting |
-| `supabase/functions/request-password-reset/index.ts` | MODIFY | Update deps, CORS headers, align with codebase standards |
+| Role | Current Permissions | Added | New Total |
+|------|-------------------|-------|-----------|
+| Agent | 12 | ~14 | ~26 |
+| Senior Agent | 20 | ~6 | ~26 |
+| Team Leader | 32 | ~7 | ~39 |
+| Business Line Manager | 43 | ~6 | ~49 |
+| Quality | 26 | ~10 | ~36 |
+| Coach | 20 | ~5 | ~25 |
 
----
-
-## Implementation Sequence
-
-1. Fix `create-user-credentials` CRM duplicate logic (resolves Issues 1 and 4)
-2. Update `request-password-reset` with modern deps and CORS (resolves Issues 2 and 3)
-3. Deploy both edge functions
-4. Test password reset from PasswordResetPanel (admin direct reset)
-5. Test password reset request from PasswordResetRequestForm (agent request flow)
-6. Test approval flow from PasswordResetRequestsPanel (admin approval)
+All changes are **database-only** -- no code files need modification. The existing `useActionAccess` hook and RLS policies will automatically reflect the new permissions.
 
