@@ -50,6 +50,25 @@ export default function MyCustomers() {
     fetchCustomers();
   }, [user]);
 
+  // Realtime subscription — auto-refresh when customers change
+  useEffect(() => {
+    const channel = supabase
+      .channel('my-customers-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'customers' },
+        () => {
+          // Re-fetch on any INSERT, UPDATE, or DELETE
+          fetchCustomers();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user]);
+
   const fetchCustomers = async () => {
     if (!user) return;
     setIsLoading(true);

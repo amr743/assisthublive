@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -13,10 +14,8 @@ export interface ParsedRow {
   matchedProfileName: string | null;
   matchStatus: 'matched' | 'unmatched' | 'error';
   rawData: Record<string, any>;
-  // Normalized values
   totalLeads?: number;
   class12PlusPct?: number;
-  // SOP fields
   sopFirstCallTotal?: number;
   sopFirstCallPct?: number;
   sopAbsenceTotal?: number;
@@ -25,7 +24,6 @@ export interface ParsedRow {
   sopClassInterruptionPct?: number;
   sopTotalScore?: number;
   sopAveragePct?: number;
-  // Referral fields
   referralLeadsTarget?: number;
   referralLeadsAchieved?: number;
   referralPaidTarget?: number;
@@ -38,6 +36,38 @@ interface Profile {
   crm_name: string | null;
 }
 
+// Parse file to JSON array (supports both XLSX and CSV)
+async function parseFileToJson(file: File): Promise<{ data: Record<string, any>[]; headers: string[] }> {
+  const isExcel = file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls');
+
+  if (isExcel) {
+    const arrayBuffer = await file.arrayBuffer();
+    const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+    if (!firstSheet) return { data: [], headers: [] };
+
+    const data = XLSX.utils.sheet_to_json<Record<string, any>>(firstSheet, { defval: '', raw: false });
+    const headers = data.length > 0 ? Object.keys(data[0]) : [];
+    return { data, headers };
+  }
+
+  // CSV path
+  return new Promise((resolve, reject) => {
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: 'greedy',
+      transformHeader: (header: string) => header.replace(/^\uFEFF/, '').trim(),
+      complete: (results) => {
+        resolve({
+          data: results.data as Record<string, any>[],
+          headers: results.meta.fields || [],
+        });
+      },
+      error: (error: any) => reject(error),
+    });
+  });
+}
+
 export function useMetricsImport() {
   const { user } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
@@ -45,58 +75,36 @@ export function useMetricsImport() {
   const [importType, setImportType] = useState<ImportType>('unknown');
   const [profiles, setProfiles] = useState<Profile[]>([]);
 
-  // Detect import type from column headers
   const detectImportType = useCallback((headers: string[]): ImportType => {
     const headerStr = headers.join(',').toLowerCase();
-    
-    if (headerStr.includes('total leads') && headerStr.includes('>=12')) {
-      return 'class_consumption';
-    }
-    if (headerStr.includes('first call') && headerStr.includes('service warning')) {
-      return 'sop';
-    }
-    if (headerStr.includes('leads target') || headerStr.includes('paid ach')) {
-      return 'referrals';
-    }
-    
+    if (headerStr.includes('total leads') && headerStr.includes('>=12')) return 'class_consumption';
+    if (headerStr.includes('first call') && headerStr.includes('service warning')) return 'sop';
+    if (headerStr.includes('leads target') || headerStr.includes('paid ach')) return 'referrals';
     return 'unknown';
   }, []);
 
-  // Fetch profiles for CRM name matching
   const fetchProfiles = useCallback(async () => {
     const { data, error } = await supabase
       .from('profiles')
       .select('user_id, name, crm_name')
       .not('crm_name', 'is', null);
-    
-    if (error) {
-      console.error('Error fetching profiles:', error);
-      return [];
-    }
-    
+    if (error) { console.error('Error fetching profiles:', error); return []; }
     setProfiles(data || []);
     return data || [];
   }, []);
 
-  // Match CRM name to profile (case-insensitive)
   const matchCrmName = useCallback((crmName: string, profileList: Profile[]): Profile | null => {
     if (!crmName) return null;
-    
     const normalizedName = crmName.trim().toLowerCase();
-    
-    return profileList.find(p => 
-      p.crm_name?.trim().toLowerCase() === normalizedName
-    ) || null;
+    return profileList.find(p => p.crm_name?.trim().toLowerCase() === normalizedName) || null;
   }, []);
 
-  // Parse numeric value from string
   const parseNumeric = (value: any): number | undefined => {
     if (value === null || value === undefined || value === '') return undefined;
     const num = parseFloat(String(value).replace(/[%,]/g, ''));
     return isNaN(num) ? undefined : num;
   };
 
-  // Calculate SOP Total Score using the formula
   const calculateSOPTotalScore = (
     firstCallPct: number | undefined,
     absencePct: number | undefined,
@@ -108,132 +116,94 @@ export function useMetricsImport() {
       if (pct === 100) return pct * 1.1;
       return pct;
     };
-
     const fcScore = applyMultiplier(firstCallPct);
     const avgWarning = ((applyMultiplier(absencePct) + applyMultiplier(ciPct)) / 2);
     return (fcScore * 0.5) + (avgWarning * 0.5);
   };
 
-  // Parse Excel/CSV file
+  // Parse Excel/CSV file — now supports XLSX via SheetJS
   const parseFile = useCallback(async (file: File) => {
     setIsLoading(true);
-    
     try {
       const profileList = await fetchProfiles();
-      
-      return new Promise<void>((resolve, reject) => {
-        Papa.parse(file, {
-          header: true,
-          skipEmptyLines: true,
-          complete: (results) => {
-            if (results.errors.length > 0) {
-              console.warn('Parse warnings:', results.errors);
-            }
+      const { data: rows, headers } = await parseFileToJson(file);
 
-            const headers = results.meta.fields || [];
-            const detectedType = detectImportType(headers);
-            setImportType(detectedType);
+      if (rows.length === 0) {
+        toast.error('No data rows found in the file');
+        setIsLoading(false);
+        return;
+      }
 
-            if (detectedType === 'unknown') {
-              toast.error('Could not detect report type. Please check the file format.');
-              setIsLoading(false);
-              reject(new Error('Unknown file format'));
-              return;
-            }
+      const detectedType = detectImportType(headers);
+      setImportType(detectedType);
 
-            const rows = results.data as Record<string, any>[];
-            const parsedRows: ParsedRow[] = rows.map(row => {
-              // Extract CRM name based on import type
-              let crmName = '';
-              let teamName = '';
+      if (detectedType === 'unknown') {
+        toast.error('Could not detect report type. Please check the file format.');
+        setIsLoading(false);
+        return;
+      }
 
-              if (detectedType === 'class_consumption') {
-                crmName = row['CM'] || row['cm'] || '';
-                teamName = row['Team'] || row['team'] || '';
-              } else if (detectedType === 'sop') {
-                crmName = row['Agent Name'] || row['agent name'] || '';
-                teamName = row['Group'] || row['group'] || '';
-              } else if (detectedType === 'referrals') {
-                crmName = row['CM Name'] || row['cm name'] || row['CM'] || '';
-                teamName = row['Team'] || row['team'] || '';
-              }
+      const parsedRows: ParsedRow[] = rows.map(row => {
+        let crmName = '';
+        let teamName = '';
 
-              const matchedProfile = matchCrmName(crmName, profileList);
-              
-              const parsedRow: ParsedRow = {
-                crmName,
-                teamName,
-                matchedUserId: matchedProfile?.user_id || null,
-                matchedProfileName: matchedProfile?.name || null,
-                matchStatus: matchedProfile ? 'matched' : 'unmatched',
-                rawData: row,
-              };
+        if (detectedType === 'class_consumption') {
+          crmName = row['CM'] || row['cm'] || '';
+          teamName = row['Team'] || row['team'] || '';
+        } else if (detectedType === 'sop') {
+          crmName = row['Agent Name'] || row['agent name'] || '';
+          teamName = row['Group'] || row['group'] || '';
+        } else if (detectedType === 'referrals') {
+          crmName = row['CM Name'] || row['cm name'] || row['CM'] || '';
+          teamName = row['Team'] || row['team'] || '';
+        }
 
-              // Parse type-specific fields
-              if (detectedType === 'class_consumption') {
-                parsedRow.totalLeads = parseNumeric(row['Total Leads'] || row['total leads']);
-                parsedRow.class12PlusPct = parseNumeric(row['>=12 %'] || row['>=12%'] || row['class 12+']);
-              } else if (detectedType === 'sop') {
-                // First call
-                parsedRow.sopFirstCallTotal = parseNumeric(row['First call Total'] || row['first call total']);
-                parsedRow.sopFirstCallPct = parseNumeric(row['First call On-Time %'] || row['first call on-time %']);
-                
-                // Absence
-                parsedRow.sopAbsenceTotal = parseNumeric(row['Service warning - absence Total'] || row['absence total']);
-                parsedRow.sopAbsencePct = parseNumeric(row['Service warning - absence On-Time %'] || row['absence on-time %']);
-                
-                // Class interruption
-                parsedRow.sopClassInterruptionTotal = parseNumeric(row['Service warning - class interruption Total'] || row['ci total']);
-                parsedRow.sopClassInterruptionPct = parseNumeric(row['Service warning - class interruption On-Time %'] || row['ci on-time %']);
-                
-                // Calculate SOP total score
-                parsedRow.sopTotalScore = calculateSOPTotalScore(
-                  parsedRow.sopFirstCallPct,
-                  parsedRow.sopAbsencePct,
-                  parsedRow.sopClassInterruptionPct
-                );
-                
-                // Average
-                const validPcts = [parsedRow.sopFirstCallPct, parsedRow.sopAbsencePct, parsedRow.sopClassInterruptionPct]
-                  .filter(p => p !== undefined) as number[];
-                parsedRow.sopAveragePct = validPcts.length > 0 
-                  ? validPcts.reduce((a, b) => a + b, 0) / validPcts.length 
-                  : undefined;
-              } else if (detectedType === 'referrals') {
-                parsedRow.referralLeadsTarget = parseNumeric(row['Leads Target'] || row['leads target']);
-                parsedRow.referralLeadsAchieved = parseNumeric(row['Leads Ach.'] || row['leads ach'] || row['Leads Achieved']);
-                parsedRow.referralPaidTarget = parseNumeric(row['Paid target'] || row['paid target']);
-                parsedRow.referralPaidAchieved = parseNumeric(row['Paid Ach.'] || row['paid ach'] || row['Paid Achieved']);
-              }
+        const matchedProfile = matchCrmName(crmName, profileList);
 
-              return parsedRow;
-            }).filter(row => row.crmName && row.crmName.trim() !== '');
+        const parsedRow: ParsedRow = {
+          crmName,
+          teamName,
+          matchedUserId: matchedProfile?.user_id || null,
+          matchedProfileName: matchedProfile?.name || null,
+          matchStatus: matchedProfile ? 'matched' : 'unmatched',
+          rawData: row,
+        };
 
-            setParsedData(parsedRows);
-            setIsLoading(false);
-            
-            const matchedCount = parsedRows.filter(r => r.matchStatus === 'matched').length;
-            toast.success(`Parsed ${parsedRows.length} rows. ${matchedCount} matched to profiles.`);
-            
-            resolve();
-          },
-          error: (error) => {
-            console.error('Parse error:', error);
-            toast.error('Failed to parse file');
-            setIsLoading(false);
-            reject(error);
-          },
-        });
-      });
+        if (detectedType === 'class_consumption') {
+          parsedRow.totalLeads = parseNumeric(row['Total Leads'] || row['total leads']);
+          parsedRow.class12PlusPct = parseNumeric(row['>=12 %'] || row['>=12%'] || row['class 12+']);
+        } else if (detectedType === 'sop') {
+          parsedRow.sopFirstCallTotal = parseNumeric(row['First call Total'] || row['first call total']);
+          parsedRow.sopFirstCallPct = parseNumeric(row['First call On-Time %'] || row['first call on-time %']);
+          parsedRow.sopAbsenceTotal = parseNumeric(row['Service warning - absence Total'] || row['absence total']);
+          parsedRow.sopAbsencePct = parseNumeric(row['Service warning - absence On-Time %'] || row['absence on-time %']);
+          parsedRow.sopClassInterruptionTotal = parseNumeric(row['Service warning - class interruption Total'] || row['ci total']);
+          parsedRow.sopClassInterruptionPct = parseNumeric(row['Service warning - class interruption On-Time %'] || row['ci on-time %']);
+          parsedRow.sopTotalScore = calculateSOPTotalScore(parsedRow.sopFirstCallPct, parsedRow.sopAbsencePct, parsedRow.sopClassInterruptionPct);
+          const validPcts = [parsedRow.sopFirstCallPct, parsedRow.sopAbsencePct, parsedRow.sopClassInterruptionPct].filter(p => p !== undefined) as number[];
+          parsedRow.sopAveragePct = validPcts.length > 0 ? validPcts.reduce((a, b) => a + b, 0) / validPcts.length : undefined;
+        } else if (detectedType === 'referrals') {
+          parsedRow.referralLeadsTarget = parseNumeric(row['Leads Target'] || row['leads target']);
+          parsedRow.referralLeadsAchieved = parseNumeric(row['Leads Ach.'] || row['leads ach'] || row['Leads Achieved']);
+          parsedRow.referralPaidTarget = parseNumeric(row['Paid target'] || row['paid target']);
+          parsedRow.referralPaidAchieved = parseNumeric(row['Paid Ach.'] || row['paid ach'] || row['Paid Achieved']);
+        }
+
+        return parsedRow;
+      }).filter(row => row.crmName && row.crmName.trim() !== '');
+
+      setParsedData(parsedRows);
+      setIsLoading(false);
+      const matchedCount = parsedRows.filter(r => r.matchStatus === 'matched').length;
+      toast.success(`Parsed ${parsedRows.length} rows. ${matchedCount} matched to profiles.`);
     } catch (error) {
       console.error('File processing error:', error);
       toast.error('Error processing file');
       setIsLoading(false);
-      throw error;
     }
   }, [fetchProfiles, detectImportType, matchCrmName]);
 
-  // Import data to database
+  // Import data to database (unchanged logic)
   const importToDatabase = useCallback(async (fileName: string): Promise<boolean> => {
     if (!user?.id || parsedData.length === 0 || importType === 'unknown') {
       toast.error('No valid data to import');
@@ -241,17 +211,14 @@ export function useMetricsImport() {
     }
 
     setIsLoading(true);
-
     try {
       const matchedRows = parsedData.filter(r => r.matchStatus === 'matched' && r.matchedUserId);
-      
       if (matchedRows.length === 0) {
         toast.error('No matched profiles to import');
         setIsLoading(false);
         return false;
       }
 
-      // Create import batch record
       const { data: batchRecord, error: batchError } = await supabase
         .from('metrics_import_history')
         .insert({
@@ -265,12 +232,8 @@ export function useMetricsImport() {
         .select()
         .single();
 
-      if (batchError) {
-        console.error('Batch record error:', batchError);
-        throw batchError;
-      }
+      if (batchError) throw batchError;
 
-      // Prepare upsert data for dpr_reports
       const upsertData = matchedRows.map(row => {
         const baseData: any = {
           agent_id: row.matchedUserId,
@@ -304,18 +267,11 @@ export function useMetricsImport() {
         return baseData;
       });
 
-      // Upsert to dpr_reports (use agent_id + report_date as composite key)
       const { error: upsertError } = await supabase
         .from('dpr_reports')
-        .upsert(upsertData, {
-          onConflict: 'agent_id,report_date',
-          ignoreDuplicates: false,
-        });
+        .upsert(upsertData, { onConflict: 'agent_id,report_date', ignoreDuplicates: false });
 
-      if (upsertError) {
-        console.error('Upsert error:', upsertError);
-        throw upsertError;
-      }
+      if (upsertError) throw upsertError;
 
       toast.success(`Successfully imported ${matchedRows.length} records`);
       setParsedData([]);
@@ -330,7 +286,6 @@ export function useMetricsImport() {
     }
   }, [user?.id, parsedData, importType]);
 
-  // Clear current data
   const clearData = useCallback(() => {
     setParsedData([]);
     setImportType('unknown');
