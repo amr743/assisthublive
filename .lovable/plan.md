@@ -1,110 +1,155 @@
 
 
-# Add Realtime Updates to the Planner and Dashboard
+# Admin Permission Management + Team Plan Creation + Plan Linking
 
 ## Overview
 
-When a team leader publishes a plan, the agent currently needs to manually reload their page to see the new tasks. This change adds Supabase Realtime subscriptions so that plan publications and task updates are reflected instantly across all connected users -- both in the Planner's "My Game Plan" tab and on the Dashboard's Active Task card.
+Three interconnected features will be implemented:
+1. **Admin Permission Editor** -- Admins can grant/revoke action permissions to roles directly from the Admin Dashboard Permissions tab, with realtime system-wide refresh after every change.
+2. **Team Plan Creation Flow** -- Team leaders, senior agents, and BLMs get a functional "Create Plan" flow in the Team Plans tab to generate and assign plans to their team members.
+3. **Plan Linking** -- Plans created by team leaders are properly linked and instantly visible to team members via the existing realtime subscriptions.
 
-## What Will Change
+---
 
-- When a team leader publishes a daily plan for an agent, the agent's Planner page will automatically refresh and show the new tasks within seconds -- no page reload needed.
-- The Dashboard's "Active Task" card will also update in realtime when a new task is assigned or a task status changes.
-- Team leaders viewing the "Team Plans" tab will see task progress update live as agents complete tasks.
+## Part 1: Admin Permission Editor in Permissions Tab
 
-## Technical Plan
+### What You'll See
+- A new "Grant Permission" button in the Permissions Detail View to add an action permission for the selected role.
+- A "Revoke" button on each action row to remove a specific permission grant.
+- A "Change Scope" dropdown on each action row (all / team / small_team / self).
+- After any change (grant, revoke, or scope change), the entire system refreshes via realtime for all connected users.
 
-### 1. Enable Realtime for `game_plan_tasks` and `daily_game_plans`
+### Technical Approach
 
-**Database Migration (SQL):**
+**Modify: `src/components/admin/RolePermissionsSummary.tsx`**
+
+1. Add a "Grant Permission" button that opens a dialog listing all system actions NOT yet assigned to the selected role.
+2. Add inline "Revoke" and "Scope Selector" controls to each `ActionRow`.
+3. On grant: INSERT into `action_permissions` with `role`, `action_id`, `scope_type`, `can_execute: true`.
+4. On revoke: DELETE from `action_permissions` matching `role + action_id`.
+5. On scope change: UPDATE `action_permissions.scope_type` for the matching row.
+6. After each mutation, call `fetchPermissions()` to refresh the local view.
+7. Toast success/error for each operation.
+
+**Database: Enable Realtime for `action_permissions`**
+
+A migration will add `action_permissions` to the `supabase_realtime` publication so all connected clients can detect permission changes.
+
+**Modify: `src/pages/AdminDashboard.tsx`**
+
+Add a realtime subscription to `action_permissions` that triggers a re-fetch of dashboard data when any permission row changes. This ensures all admin sessions stay synchronized.
+
+**Modify: Core layout components**
+
+Add a global realtime listener in `MainLayout.tsx` or `AuthContext.tsx` that listens for changes on `action_permissions`. When a change is detected, any component using `useActionAccess` will have its cached permissions invalidated and re-fetched. This is accomplished by:
+- Adding a `permissionsVersion` counter in AuthContext that increments on realtime events.
+- Having `useActionAccess` include this version in its dependency array, triggering a re-fetch.
+
+This means that if an admin grants a team leader the "AI Generate" permission at 10:03am, the team leader's interface will reflect this within seconds without reloading.
+
+---
+
+## Part 2: Team Plan Creation in Team Plans Tab
+
+### Current State
+- The Team Plans tab already shows team members with their plan status.
+- An "AI" (Wand) button exists per agent for AI plan generation.
+- The "Publish to Team" button opens the `TeamPlanPublisher` dialog.
+
+### What Will Be Added
+
+**"Create Plan" per-agent action in `src/pages/Planner.tsx`**
+
+Each team member row in the Team Plans tab will get a "Create Plan" button (alongside the existing AI button) that:
+1. Opens the existing `TeamPlanPublisher` dialog pre-filtered to just that one agent.
+2. OR opens a dedicated lightweight "Quick Plan" dialog with:
+   - Task type selector (all 9 categories).
+   - Multiple task entry (add/remove rows).
+   - Scheduled time and duration for each.
+   - A "Save and Publish" button that creates the `daily_game_plans` record and inserts `game_plan_tasks`.
+
+**"AI Generate for Team" button in the Team Plans tab header**
+
+A prominent button that opens the AI Planner Chat with the target set to the entire team (or selected members via checkboxes):
+1. Add checkboxes to team member rows for multi-select.
+2. "AI Generate for Selected" button that opens `AIPlannerChat`.
+3. After AI generates tasks, iterate through selected members and create plans for each.
+
+**Senior Agent + Coach scoping**
+
+The existing code already correctly scopes senior agents to `get_small_team_members`. This will be maintained. Coaches will also use `get_small_team_members` to see their assigned small team.
+
+### Technical Changes
+
+**Modify: `src/pages/Planner.tsx`**
+
+- Add a `selectedTeamMembers` state (Set of user IDs) for multi-selection.
+- Add checkboxes to each team member row.
+- Add "Select All" / "Deselect All" toggle.
+- Add a "Create Plan" button per member that opens a new `QuickPlanDialog`.
+- Add "AI Generate for Selected" button in the team plans header.
+- The `handleTeamAIPlanGenerated` handler already supports creating plans for individual members -- it will be extended to support batch creation for multiple selected members.
+
+**New Component: Quick Plan Creator (inline in Planner.tsx)**
+
+A dialog for creating a manual plan for a specific team member:
+- Header shows target agent name and CRM name.
+- Task list with add/remove functionality.
+- Each task row: title, type dropdown, time, duration.
+- On submit: Creates `daily_game_plans` + `game_plan_tasks` for the target user.
+- Automatically marks tasks with `source_type: 'published'`.
+
+---
+
+## Part 3: Plan Linking and Real-time Visibility
+
+### Current State
+- Realtime subscriptions on `game_plan_tasks` and `daily_game_plans` are already enabled (from the previous implementation).
+- When a team leader publishes a plan, the tasks are inserted with `user_id` set to the target agent's ID.
+
+### What Needs to Be Verified/Fixed
+
+1. **`source_type` marking**: Ensure all plans created via Team Plans tab set `source_type: 'published'` on tasks, so agents can distinguish between self-created and TL-assigned tasks.
+
+2. **Dashboard "Active Task" card**: Already subscribes to `game_plan_tasks` changes via realtime. Confirmed working -- published tasks will appear automatically.
+
+3. **Homepage "Active Tasks" panel**: The `ActiveTaskCard` component in `src/components/home/ActiveTaskCard.tsx` fetches from `game_plan_tasks`. With the existing realtime subscription in `Dashboard.tsx`, this will auto-refresh.
+
+4. **Notification integration**: The `publish-team-plan` edge function already sends notification entries. The `NotificationBell` component has its own realtime subscription. No changes needed.
+
+### Data Flow After Team Leader Creates a Plan
+
 ```text
-ALTER PUBLICATION supabase_realtime ADD TABLE public.game_plan_tasks;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.daily_game_plans;
+Team Leader creates plan in Team Plans tab
+  |
+  v
+INSERT into daily_game_plans (user_id = agent)
+INSERT into game_plan_tasks (user_id = agent, source_type = 'published')
+  |
+  v
+Supabase Realtime broadcasts changes
+  |
+  +-- Agent's Planner.tsx receives event --> fetchTodaysPlan() auto-fires
+  +-- Agent's Dashboard.tsx receives event --> fetchHomeData() auto-fires
+  +-- Team Leader's Team Plans tab receives event --> fetchTeamPlans() auto-fires
+  +-- Global permission listener --> no action needed for plan changes
 ```
 
-This is required before any Supabase Realtime channel can detect changes on these tables. The existing RLS policies will continue to enforce row-level security on realtime events.
+---
 
-### 2. Add Realtime Subscription to `src/pages/Planner.tsx`
-
-Inside the Planner component's `useEffect`, set up a Supabase Realtime channel that listens for changes on `game_plan_tasks` and `daily_game_plans` filtered by the current user's ID:
-
-- **Channel name:** `planner-realtime-{userId}`
-- **Subscribed events:**
-  - `game_plan_tasks` INSERT/UPDATE/DELETE where `user_id = current user` -- triggers `fetchTodaysPlan()`
-  - `daily_game_plans` INSERT/UPDATE where `user_id = current user` -- triggers `fetchTodaysPlan()`
-- **Cleanup:** Unsubscribe on component unmount via `supabase.removeChannel(channel)`
-- **Team Plans refresh:** If the active tab is "team-plans", also subscribe to changes for hierarchy members and trigger `fetchTeamPlans()`
-
-This follows the exact same pattern already used in `NotificationBell.tsx` and `ConformanceDashboard.tsx`.
-
-**Implementation pattern:**
-```text
-useEffect(() => {
-  if (!user) return;
-
-  const channel = supabase
-    .channel(`planner-realtime-${user.id}`)
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'game_plan_tasks',
-      filter: `user_id=eq.${user.id}`
-    }, () => {
-      fetchTodaysPlan();
-    })
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'daily_game_plans',
-      filter: `user_id=eq.${user.id}`
-    }, () => {
-      fetchTodaysPlan();
-    })
-    .subscribe();
-
-  return () => { supabase.removeChannel(channel); };
-}, [user?.id]);
-```
-
-A second channel for the Team Plans tab will listen without a user filter (since it covers multiple users) and call `fetchTeamPlans()` when changes are detected on `game_plan_tasks`:
-
-```text
-useEffect(() => {
-  if (!canViewTeamPlans || activeTab !== 'team-plans') return;
-
-  const teamChannel = supabase
-    .channel('team-plans-realtime')
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'game_plan_tasks'
-    }, () => {
-      fetchTeamPlans();
-    })
-    .subscribe();
-
-  return () => { supabase.removeChannel(teamChannel); };
-}, [canViewTeamPlans, activeTab]);
-```
-
-### 3. Add Realtime Subscription to `src/pages/Dashboard.tsx`
-
-The Dashboard's Active Task card should also update live. A realtime channel will listen for changes on `game_plan_tasks` for the current user and re-fetch the active task:
-
-- **Channel name:** `dashboard-tasks-{userId}`
-- **Event:** INSERT/UPDATE on `game_plan_tasks` where `user_id = current user`
-- **Action:** Re-run `fetchHomeData()`
-- **Cleanup:** `supabase.removeChannel(channel)` on unmount
-
-### File Change Summary
+## File Change Summary
 
 | File | Change Type | Description |
 |------|-------------|-------------|
-| New SQL migration | Database | Enable realtime for `game_plan_tasks` and `daily_game_plans` |
-| `src/pages/Planner.tsx` | Enhancement | Add two realtime channels (own plan + team plans) with cleanup |
-| `src/pages/Dashboard.tsx` | Enhancement | Add one realtime channel for active task updates with cleanup |
+| SQL Migration | Database | Add `action_permissions` to `supabase_realtime` publication |
+| `src/components/admin/RolePermissionsSummary.tsx` | Major enhancement | Add grant/revoke/scope-edit UI with mutation handlers |
+| `src/contexts/AuthContext.tsx` | Enhancement | Add `permissionsVersion` counter with realtime listener for `action_permissions` |
+| `src/hooks/useActionAccess.ts` | Enhancement | Add `permissionsVersion` dependency to trigger re-fetch on permission changes |
+| `src/pages/Planner.tsx` | Enhancement | Add multi-select team members, "Create Plan" per-agent, "AI Generate for Selected", Quick Plan dialog |
+| `src/pages/AdminDashboard.tsx` | Minor | Add realtime subscription for permission changes |
 
-### No Other Files Need Changes
+### Existing RLS Policies Are Sufficient
 
-The existing notification system (which already pushes a "Daily Plan Published" notification via the `publish-team-plan` edge function) will continue to work alongside these realtime subscriptions. The notification bell alerts the user, and the realtime subscription ensures data is already loaded by the time they look at the Planner.
+- `action_permissions` already has: "Admins can manage action permissions" (ALL) and "All authenticated users can view permissions" (SELECT). No policy changes needed.
+- `game_plan_tasks` and `daily_game_plans` already have proper RLS for hierarchy-based access. Plans created by team leaders with `user_id = target agent` will be visible to the agent via the "Users can view their own tasks" policy.
 
