@@ -19,6 +19,9 @@ export interface Customer {
   goal_type: 'work' | 'learning_field' | 'achievement' | null;
   goal_description: string | null;
   behavior_remark: string | null;
+  student_level: string | null;
+  class_consumption_pct: number | null;
+  pool_category: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;

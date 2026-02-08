@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Search, ExternalLink, Phone, BookOpen } from 'lucide-react';
+import { Users, Search, ExternalLink, Phone, AlertTriangle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ interface CustomerRow {
   id: string;
   student_id: string;
   name: string;
+  age: number;
   phone: string;
   student_level: string | null;
   class_consumption_pct: number | null;
@@ -27,6 +28,9 @@ interface CustomerRow {
   created_by: string;
   updated_at: string;
 }
+
+const isIncomplete = (c: CustomerRow) =>
+  c.age === 0 || c.phone === '—' || c.phone === '--' || c.name.startsWith('Student ');
 
 export default function MyCustomers() {
   const { user, role } = useAuth();
@@ -41,7 +45,6 @@ export default function MyCustomers() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
-  const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
 
   useEffect(() => {
     fetchCustomers();
@@ -51,10 +54,9 @@ export default function MyCustomers() {
     if (!user) return;
     setIsLoading(true);
     try {
-      // RLS handles visibility: agents see own, TLs see team, management sees all
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at')
         .order('updated_at', { ascending: false })
         .limit(500);
 
@@ -72,7 +74,6 @@ export default function MyCustomers() {
   useEffect(() => {
     let result = [...customers];
 
-    // Search filter
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       result = result.filter(c =>
@@ -82,8 +83,9 @@ export default function MyCustomers() {
       );
     }
 
-    // Pool filter
-    if (poolFilter !== 'all') {
+    if (poolFilter === 'incomplete') {
+      result = result.filter(isIncomplete);
+    } else if (poolFilter !== 'all') {
       result = result.filter(c => {
         const consumption = c.class_consumption_pct ?? 0;
         if (poolFilter === '0') return consumption === 0;
@@ -93,7 +95,6 @@ export default function MyCustomers() {
       });
     }
 
-    // Sort
     result.sort((a, b) => {
       let aVal: any = a[sortField as keyof CustomerRow];
       let bVal: any = b[sortField as keyof CustomerRow];
@@ -125,6 +126,8 @@ export default function MyCustomers() {
     }
   };
 
+  const incompleteCount = customers.filter(isIncomplete).length;
+
   return (
     <div className="space-y-6">
       <div>
@@ -148,7 +151,7 @@ export default function MyCustomers() {
               />
             </div>
             <Select value={poolFilter} onValueChange={setPoolFilter}>
-              <SelectTrigger className="w-[180px]">
+              <SelectTrigger className="w-[200px]">
                 <SelectValue placeholder="Filter by Pool" />
               </SelectTrigger>
               <SelectContent>
@@ -156,6 +159,7 @@ export default function MyCustomers() {
                 <SelectItem value="0">Zero Pool</SelectItem>
                 <SelectItem value="1-7">Pool 1-7</SelectItem>
                 <SelectItem value="8+">Pool 8+</SelectItem>
+                <SelectItem value="incomplete">⚠ Incomplete Profiles</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -163,7 +167,7 @@ export default function MyCustomers() {
       </Card>
 
       {/* Stats */}
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-5">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
@@ -206,6 +210,25 @@ export default function MyCustomers() {
             </div>
           </CardContent>
         </Card>
+        <Card className={incompleteCount > 0 ? 'border-amber-500/50' : ''}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Incomplete</CardTitle>
+            <AlertTriangle className="h-4 w-4 text-amber-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-amber-600">{incompleteCount}</div>
+            {incompleteCount > 0 && (
+              <Button
+                variant="link"
+                size="sm"
+                className="p-0 h-auto text-xs text-amber-600"
+                onClick={() => setPoolFilter('incomplete')}
+              >
+                Show incomplete
+              </Button>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {/* Customer Table */}
@@ -230,6 +253,7 @@ export default function MyCustomers() {
               <Table>
                 <TableHeader>
                   <TableRow>
+                    <TableHead className="w-8"></TableHead>
                     <TableHead className="cursor-pointer" onClick={() => handleSort('student_id')}>
                       Student ID {sortField === 'student_id' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
@@ -250,9 +274,28 @@ export default function MyCustomers() {
                 </TableHeader>
                 <TableBody>
                   {filteredCustomers.map((customer) => (
-                    <TableRow key={customer.id} className="cursor-pointer hover:bg-muted/50" onClick={() => { logAction('view_customer', `Viewed customer ${customer.name} (${customer.student_id})`, 'customer', customer.id); navigate(`/customer/${customer.id}`); }}>
+                    <TableRow
+                      key={customer.id}
+                      className="cursor-pointer hover:bg-muted/50"
+                      onClick={() => {
+                        logAction('view_customer', `Viewed customer ${customer.name} (${customer.student_id})`, 'customer', customer.id);
+                        navigate(`/customer/${customer.id}`);
+                      }}
+                    >
+                      <TableCell className="w-8 px-2">
+                        {isIncomplete(customer) && (
+                          <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500" title="Incomplete profile" />
+                        )}
+                      </TableCell>
                       <TableCell className="font-mono text-sm">{customer.student_id}</TableCell>
-                      <TableCell className="font-medium">{customer.name}</TableCell>
+                      <TableCell className="font-medium">
+                        {customer.name}
+                        {isIncomplete(customer) && (
+                          <Badge variant="outline" className="ml-2 text-amber-600 border-amber-500/30 text-[10px] px-1.5 py-0">
+                            Incomplete
+                          </Badge>
+                        )}
+                      </TableCell>
                       <TableCell>{customer.student_level || '—'}</TableCell>
                       <TableCell>{customer.class_consumption_pct ?? '—'}</TableCell>
                       <TableCell>{getPoolBadge(customer.class_consumption_pct)}</TableCell>
