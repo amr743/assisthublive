@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Calendar as CalendarIcon, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight, CalendarDays, Search, Wand2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -100,6 +100,7 @@ const taskTypeColors: Record<string, string> = {
 export default function Planner() {
   const { role, profile, user } = useAuth();
   const { logAction } = useAuditLog();
+  const fetchTeamPlansRef = useRef<(() => void) | null>(null);
   const [activeTab, setActiveTab] = useState('my-plan');
   const [pools, setPools] = useState<PoolDistribution[]>(DEFAULT_POOLS);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -145,6 +146,52 @@ export default function Planner() {
   useEffect(() => {
     fetchTodaysPlan();
   }, []);
+
+  // Realtime subscription for own plan updates
+  useEffect(() => {
+    if (!user) return;
+
+    const channel = supabase
+      .channel(`planner-realtime-${user.id}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'game_plan_tasks',
+        filter: `user_id=eq.${user.id}`
+      }, () => {
+        fetchTodaysPlan();
+      })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'daily_game_plans',
+        filter: `user_id=eq.${user.id}`
+      }, () => {
+        fetchTodaysPlan();
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  }, [user?.id]);
+
+  // Realtime subscription for team plans tab
+  useEffect(() => {
+    if (!canViewTeamPlans || activeTab !== 'team-plans') return;
+
+    const teamChannel = supabase
+      .channel('team-plans-realtime')
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'game_plan_tasks'
+      }, () => {
+        // fetchTeamPlans is defined below via useCallback - safe to call here
+        fetchTeamPlansRef.current?.();
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(teamChannel); };
+  }, [canViewTeamPlans, activeTab]);
 
   const fetchTodaysPlan = async () => {
     try {
@@ -271,6 +318,9 @@ export default function Planner() {
       console.error('Error fetching team plans:', error);
     }
   }, [role]);
+
+  // Keep ref in sync for realtime callback
+  fetchTeamPlansRef.current = fetchTeamPlans;
 
   useEffect(() => {
     if (activeTab === 'team-plans' && canViewTeamPlans) {
