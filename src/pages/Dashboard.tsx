@@ -75,7 +75,7 @@ export default function Dashboard() {
         .order('scheduled_time', { ascending: true, nullsFirst: false })
         .order('priority', { ascending: true })
         .limit(1)
-        .single();
+        .maybeSingle();
 
       if (taskData) {
         setActiveTask({

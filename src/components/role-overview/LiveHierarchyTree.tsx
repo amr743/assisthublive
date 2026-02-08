@@ -8,7 +8,7 @@ import { HierarchyNode, TreeNode, roleColors } from './HierarchyTreeNode';
 
 interface Profile {
   id: string;
-  full_name: string | null;
+  name: string | null;
   crm_name: string | null;
   team_id: string | null;
   small_team_id: string | null;
@@ -43,9 +43,9 @@ function getRoleIcon(role: string | null): React.ReactNode {
 }
 
 function formatLabel(profile: Profile): string {
-  const name = profile.full_name || 'Unknown';
+  const displayName = profile.name || 'Unknown';
   const crm = profile.crm_name ? ` (${profile.crm_name})` : '';
-  return `${name}${crm}`;
+  return `${displayName}${crm}`;
 }
 
 function countDescendants(node: HierarchyNode): number {
@@ -230,25 +230,33 @@ export function LiveHierarchyTree() {
     setIsLoading(true);
     setError(null);
     try {
-      const [buRes, teamsRes, profilesRes] = await Promise.all([
+      const [buRes, teamsRes, profilesRes, rolesRes] = await Promise.all([
         supabase.from('business_units').select('id, name, manager_id'),
         supabase.from('teams').select('id, name, leader_id'),
-        supabase.from('profiles').select('id, full_name, crm_name, team_id, small_team_id, business_unit_id, is_active, user_roles!inner(role)').eq('is_active', true),
+        supabase.from('profiles').select('id, user_id, name, crm_name, team_id, small_team_id, business_unit_id, is_active'),
+        supabase.from('user_roles').select('user_id, role'),
       ]);
 
       if (buRes.error) throw buRes.error;
       if (teamsRes.error) throw teamsRes.error;
       if (profilesRes.error) throw profilesRes.error;
+      if (rolesRes.error) throw rolesRes.error;
+
+      // Build a role lookup by user_id
+      const roleMap = new Map<string, string>();
+      (rolesRes.data || []).forEach((r: any) => {
+        roleMap.set(r.user_id, r.role);
+      });
 
       const mappedProfiles: Profile[] = (profilesRes.data || []).map((p: any) => ({
-        id: p.id,
-        full_name: p.full_name,
+        id: p.user_id || p.id,
+        name: p.name,
         crm_name: p.crm_name,
         team_id: p.team_id,
         small_team_id: p.small_team_id,
         business_unit_id: p.business_unit_id,
-        is_active: p.is_active,
-        role: p.user_roles?.[0]?.role || null,
+        is_active: p.is_active ?? true,
+        role: roleMap.get(p.user_id || p.id) || null,
       }));
 
       const tree = buildTree(
