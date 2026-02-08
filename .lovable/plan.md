@@ -1,122 +1,110 @@
 
 
-# Fix and Enhance the Planner Tab
+# Add Realtime Updates to the Planner and Dashboard
 
 ## Overview
 
-The Planner tab has several bugs preventing it from working correctly, and needs enhancements to fully support the intended workflow: team leaders and upper management creating and publishing plans to agents, agents viewing their own daily workflow, follow-ups reflecting in the calendar, and expanded task categories beyond just lead work.
-
-## Current Issues Identified
-
-1. **Critical Bug -- CRM Name Resolution Fails**: Both `generate-game-plan` and `publish-team-plan` edge functions query `profiles` using `.eq('id', userId)` but the profiles table uses `user_id` as the auth identifier. The `id` column is a separate internal UUID. This means pool-based lead breakdowns silently return no data.
-
-2. **Agents Cannot Create Their Own Plans**: The "My Game Plan" tab for agents only shows a message saying "Your team leader will assign your daily tasks" with no self-service option. Agents and senior agents should be able to create their own tasks manually.
-
-3. **Limited Task Categories**: Currently only 5 types exist (lead_work, follow_up, ticket, coaching, manual). The business needs more categories like call monitoring, learning reports, meetings, and breaks.
-
-4. **No AI Generate in Team Plans Tab**: The AI Generate button is only available in the top header. The Team Plans tab needs its own integrated AI generation flow that targets selected team members directly.
-
-5. **Follow-Ups Not Reflected in Calendar**: Customer follow-ups booked in customer profiles should appear as locked tasks in the Calendar tab, but the calendar only shows tasks from the current plan -- it does not independently query `follow_up_schedules`.
-
-6. **Team Plans Tab Missing Create-for-Individual**: Team leaders cannot click on a specific agent in the team list and generate a plan for that individual directly from the team plans view.
+When a team leader publishes a plan, the agent currently needs to manually reload their page to see the new tasks. This change adds Supabase Realtime subscriptions so that plan publications and task updates are reflected instantly across all connected users -- both in the Planner's "My Game Plan" tab and on the Dashboard's Active Task card.
 
 ## What Will Change
 
-### For Agents (My Daily Workflow)
-- A new "Add Task" button to manually add individual tasks to their own plan
-- Tasks published by their team leader appear automatically and are marked as "Published"
-- Follow-ups from their customer profiles appear as locked calendar entries
-- Expanded task type selection when creating manual tasks
-
-### For Team Leaders (Planner)
-- **My Game Plan**: Can create their own plan via Manual or AI Generate (their BLM can also publish to them)
-- **Team Plans**: See all agents in the team with progress bars, plus a "Create Plan" button per agent and "AI Generate for Team" button
-- AI Generate within Team Plans targets selected team members
-- Can select entire team or specific agents when publishing
-
-### For Senior Agents
-- Same as Team Leader but scoped to their small team only
-- My Game Plan shows their own daily tasks
-
-### For BLMs (Emma/Sophie)
-- Can create plans for team leaders (like Amr Wael) via Team Plans
-- Full visibility into all team progress
+- When a team leader publishes a daily plan for an agent, the agent's Planner page will automatically refresh and show the new tasks within seconds -- no page reload needed.
+- The Dashboard's "Active Task" card will also update in realtime when a new task is assigned or a task status changes.
+- Team leaders viewing the "Team Plans" tab will see task progress update live as agents complete tasks.
 
 ## Technical Plan
 
-### 1. Fix Edge Function Bugs
+### 1. Enable Realtime for `game_plan_tasks` and `daily_game_plans`
 
-**File: `supabase/functions/generate-game-plan/index.ts`**
-- Line ~99: Change `.eq('id', userId)` to `.eq('user_id', userId)` in `resolveCrmName()`
+**Database Migration (SQL):**
+```text
+ALTER PUBLICATION supabase_realtime ADD TABLE public.game_plan_tasks;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.daily_game_plans;
+```
 
-**File: `supabase/functions/publish-team-plan/index.ts`**
-- Line ~348: Change `.eq('id', targetUserId)` to `.eq('user_id', targetUserId)` in the CRM name lookup
+This is required before any Supabase Realtime channel can detect changes on these tables. The existing RLS policies will continue to enforce row-level security on realtime events.
 
-### 2. Expand Task Categories
+### 2. Add Realtime Subscription to `src/pages/Planner.tsx`
 
-**File: `supabase/functions/ai-generate-plan/index.ts`**
-- Add new task types to the system prompt and function schema: `monitoring`, `learning_report`, `meeting`, `break`
-- Update the guidelines to map keywords like "monitor calls" to `monitoring`, "learning report" to `learning_report`, etc.
+Inside the Planner component's `useEffect`, set up a Supabase Realtime channel that listens for changes on `game_plan_tasks` and `daily_game_plans` filtered by the current user's ID:
 
-**File: `src/pages/Planner.tsx`**
-- Add new task type colors for `monitoring`, `learning_report`, `meeting`, `break`
-- Update `taskTypeColors` mapping
+- **Channel name:** `planner-realtime-{userId}`
+- **Subscribed events:**
+  - `game_plan_tasks` INSERT/UPDATE/DELETE where `user_id = current user` -- triggers `fetchTodaysPlan()`
+  - `daily_game_plans` INSERT/UPDATE where `user_id = current user` -- triggers `fetchTodaysPlan()`
+- **Cleanup:** Unsubscribe on component unmount via `supabase.removeChannel(channel)`
+- **Team Plans refresh:** If the active tab is "team-plans", also subscribe to changes for hierarchy members and trigger `fetchTeamPlans()`
 
-**File: `src/components/home/ActiveTaskCard.tsx`**
-- Add the new task type colors to `taskTypeColors`
+This follows the exact same pattern already used in `NotificationBell.tsx` and `ConformanceDashboard.tsx`.
 
-**File: `src/components/planner/PlannerCalendar.tsx`**
-- Add new TASK_COLORS entries for the expanded types
+**Implementation pattern:**
+```text
+useEffect(() => {
+  if (!user) return;
 
-### 3. Enable Agent Self-Service Task Creation
+  const channel = supabase
+    .channel(`planner-realtime-${user.id}`)
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'game_plan_tasks',
+      filter: `user_id=eq.${user.id}`
+    }, () => {
+      fetchTodaysPlan();
+    })
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'daily_game_plans',
+      filter: `user_id=eq.${user.id}`
+    }, () => {
+      fetchTodaysPlan();
+    })
+    .subscribe();
 
-**File: `src/pages/Planner.tsx`**
-- Remove the restriction that hides the "Add Task" button from agents
-- Add a lightweight "Add Task" dialog (not the full plan generator) in the My Game Plan tab that lets agents create single manual tasks with: title, description, task type (dropdown of all categories), scheduled time, and duration
-- When an agent adds a task and no daily plan exists yet, auto-create the `daily_game_plans` record with `created_by = user_id` and insert the task
-- Keep the existing "Your team leader will assign your daily tasks" message but alongside an "Add My Own Task" button
+  return () => { supabase.removeChannel(channel); };
+}, [user?.id]);
+```
 
-### 4. Add AI Generate to Team Plans Tab
+A second channel for the Team Plans tab will listen without a user filter (since it covers multiple users) and call `fetchTeamPlans()` when changes are detected on `game_plan_tasks`:
 
-**File: `src/pages/Planner.tsx`**
-- Add an "AI Generate for Team" button inside the Team Plans tab header (next to "Publish Plans")
-- This opens the existing `AIPlannerChat` dialog but pre-configured to target the selected agent
-- Add a "Create Plan" action button on each team member row that opens the AI planner for that specific agent
-- Add a "Manual Plan" action on each team member row for individual plan creation
+```text
+useEffect(() => {
+  if (!canViewTeamPlans || activeTab !== 'team-plans') return;
 
-### 5. Integrate Follow-Ups into Calendar
+  const teamChannel = supabase
+    .channel('team-plans-realtime')
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'game_plan_tasks'
+    }, () => {
+      fetchTeamPlans();
+    })
+    .subscribe();
 
-**File: `src/components/planner/PlannerCalendar.tsx` and `src/pages/Planner.tsx`**
-- When the Calendar tab is active, independently fetch `follow_up_schedules` for the selected date for the current user
-- Merge follow-up entries with existing plan tasks, marking them with `is_locked: true` and `source_type: 'follow_up'`
-- Display these as green-colored locked entries in the time grid
-- Also fetch customer recurring follow-ups (from `customers.follow_up_day`) matching the selected day-of-week
+  return () => { supabase.removeChannel(teamChannel); };
+}, [canViewTeamPlans, activeTab]);
+```
 
-### 6. Improve Team Plans View with Per-Agent Actions
+### 3. Add Realtime Subscription to `src/pages/Dashboard.tsx`
 
-**File: `src/pages/Planner.tsx`**
-- Add action buttons to each team member card in the team plans view:
-  - "AI Generate" -- opens AI planner targeting that agent
-  - "Manual Create" -- opens manual plan dialog targeting that agent  
-- After generating/publishing, auto-refresh the team plans list
-- Add a filter/search to quickly find specific agents in large teams
+The Dashboard's Active Task card should also update live. A realtime channel will listen for changes on `game_plan_tasks` for the current user and re-fetch the active task:
 
-### 7. Connect Published Plans to Dashboard
-
-The Dashboard already fetches from `game_plan_tasks` for the active task card, so published plans will automatically appear once the edge function bugs are fixed. No additional code changes needed here -- the fix in step 1 ensures plans are created with proper task data.
+- **Channel name:** `dashboard-tasks-{userId}`
+- **Event:** INSERT/UPDATE on `game_plan_tasks` where `user_id = current user`
+- **Action:** Re-run `fetchHomeData()`
+- **Cleanup:** `supabase.removeChannel(channel)` on unmount
 
 ### File Change Summary
 
 | File | Change Type | Description |
 |------|-------------|-------------|
-| `supabase/functions/generate-game-plan/index.ts` | Bug fix | Fix `.eq('id')` to `.eq('user_id')` |
-| `supabase/functions/publish-team-plan/index.ts` | Bug fix | Fix `.eq('id')` to `.eq('user_id')` |
-| `supabase/functions/ai-generate-plan/index.ts` | Enhancement | Add 4 new task type categories to AI prompt and function schema |
-| `src/pages/Planner.tsx` | Major rewrite | Add agent self-service, per-agent team actions, follow-up calendar integration, expanded task types |
-| `src/components/planner/PlannerCalendar.tsx` | Enhancement | Add follow-up schedule fetching and new task type colors |
-| `src/components/home/ActiveTaskCard.tsx` | Enhancement | Add new task type color mappings |
+| New SQL migration | Database | Enable realtime for `game_plan_tasks` and `daily_game_plans` |
+| `src/pages/Planner.tsx` | Enhancement | Add two realtime channels (own plan + team plans) with cleanup |
+| `src/pages/Dashboard.tsx` | Enhancement | Add one realtime channel for active task updates with cleanup |
 
-### No Database Changes Required
+### No Other Files Need Changes
 
-All the needed tables and columns already exist (`daily_game_plans`, `game_plan_tasks`, `follow_up_schedules`, `customers`). The `task_type` column in `game_plan_tasks` is a plain text field, so new categories work without schema changes.
+The existing notification system (which already pushes a "Daily Plan Published" notification via the `publish-team-plan` edge function) will continue to work alongside these realtime subscriptions. The notification bell alerts the user, and the realtime subscription ensures data is already loaded by the time they look at the Planner.
 
