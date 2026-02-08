@@ -97,7 +97,7 @@ async function resolveCrmName(supabaseAdmin: any, userId: string, providedCrmNam
   const { data: profile } = await supabaseAdmin
     .from('profiles')
     .select('crm_name')
-    .eq('id', userId)
+    .eq('user_id', userId)
     .single();
   
   return profile?.crm_name || null;

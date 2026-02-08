@@ -29,6 +29,10 @@ const TASK_COLORS: Record<string, string> = {
   follow_up: 'bg-green-500/20 border-green-500/50 text-green-700 dark:text-green-300',
   ticket: 'bg-orange-500/20 border-orange-500/50 text-orange-700 dark:text-orange-300',
   coaching: 'bg-purple-500/20 border-purple-500/50 text-purple-700 dark:text-purple-300',
+  monitoring: 'bg-indigo-500/20 border-indigo-500/50 text-indigo-700 dark:text-indigo-300',
+  learning_report: 'bg-teal-500/20 border-teal-500/50 text-teal-700 dark:text-teal-300',
+  meeting: 'bg-cyan-500/20 border-cyan-500/50 text-cyan-700 dark:text-cyan-300',
+  break: 'bg-rose-500/20 border-rose-500/50 text-rose-700 dark:text-rose-300',
   manual: 'bg-muted border-border text-foreground',
 };
 

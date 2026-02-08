@@ -33,7 +33,7 @@ serve(async (req) => {
 Each task should have:
 - title: Short, action-oriented title (max 50 chars)
 - description: Brief description if needed
-- task_type: One of "lead_work", "follow_up", "ticket", "coaching", "manual"
+- task_type: One of "lead_work", "follow_up", "ticket", "coaching", "monitoring", "learning_report", "meeting", "break", "manual"
 - scheduled_time: Time in HH:MM format (24hr). Spread tasks throughout the workday (08:00-18:00)
 - estimated_duration_minutes: Reasonable duration (15-120 min)
 - priority: 1-5 (1 highest)
@@ -42,7 +42,11 @@ Guidelines:
 - "leads" or "pool" -> task_type: "lead_work"
 - "follow-up" or "callback" -> task_type: "follow_up"
 - "ticket" or "case" -> task_type: "ticket"
-- "coaching" or "training" -> task_type: "coaching"
+- "coaching" or "training" or "coach" -> task_type: "coaching"
+- "monitor" or "listening" or "call review" -> task_type: "monitoring"
+- "learning report" or "report" or "documentation" -> task_type: "learning_report"
+- "meeting" or "huddle" or "standup" or "sync" -> task_type: "meeting"
+- "break" or "lunch" or "rest" -> task_type: "break"
 - Everything else -> task_type: "manual"
 
 For quantity mentions (e.g., "20 leads"), create ONE task with quantity in title.
@@ -77,7 +81,7 @@ Return a JSON array of tasks.`;
                       description: { type: "string" },
                       task_type: { 
                         type: "string", 
-                        enum: ["lead_work", "follow_up", "ticket", "coaching", "manual"] 
+                        enum: ["lead_work", "follow_up", "ticket", "coaching", "monitoring", "learning_report", "meeting", "break", "manual"] 
                       },
                       scheduled_time: { 
                         type: "string", 
@@ -113,7 +117,7 @@ Return a JSON array of tasks.`;
     tasks = tasks.map((task, index) => ({
       title: task.title?.slice(0, 50) || `Task ${index + 1}`,
       description: task.description || "",
-      task_type: ["lead_work", "follow_up", "ticket", "coaching", "manual"].includes(task.task_type) 
+      task_type: ["lead_work", "follow_up", "ticket", "coaching", "monitoring", "learning_report", "meeting", "break", "manual"].includes(task.task_type) 
         ? task.task_type 
         : "manual",
       scheduled_time: /^[0-2][0-9]:[0-5][0-9]$/.test(task.scheduled_time) 
