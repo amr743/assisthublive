@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.0";
+import { encode as base64Encode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -124,10 +125,31 @@ serve(async (req) => {
       });
     }
 
-    const { audioBase64, agentId, customerId, studentId, studentName, agentName } = await req.json();
+    const { audioBase64: directBase64, storagePath, bucket, agentId, customerId, studentId, studentName, agentName } = await req.json();
 
-    if (!audioBase64 || !agentId) {
-      return new Response(JSON.stringify({ error: 'audioBase64 and agentId are required' }), {
+    if (!agentId) {
+      return new Response(JSON.stringify({ error: 'agentId is required' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+
+    // Resolve audio: prefer storage download over direct base64
+    let audioBase64: string;
+    if (storagePath && bucket) {
+      console.log(`Downloading audio from storage: ${bucket}/${storagePath}`);
+      const { data: fileData, error: dlError } = await adminClient.storage
+        .from(bucket)
+        .download(storagePath);
+      if (dlError || !fileData) {
+        throw new Error(`Failed to download audio: ${dlError?.message || 'No data'}`);
+      }
+      const arrayBuffer = await fileData.arrayBuffer();
+      audioBase64 = base64Encode(new Uint8Array(arrayBuffer));
+      console.log(`Downloaded audio, base64 length: ${audioBase64.length}`);
+    } else if (directBase64) {
+      audioBase64 = directBase64;
+    } else {
+      return new Response(JSON.stringify({ error: 'Provide { storagePath, bucket } or { audioBase64 }' }), {
         status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }

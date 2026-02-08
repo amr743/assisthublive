@@ -7,7 +7,7 @@ import { toast } from '@/hooks/use-toast';
 import { useMonitorAudio } from '@/contexts/MonitorAudioContext';
 
 interface AudioUploaderProps {
-  onAudioUploaded: (url: string, fileName: string) => void;
+  onAudioUploaded: (url: string, fileName: string, storagePath: string) => void;
   existingUrl?: string;
 }
 
@@ -81,7 +81,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
       }
 
       setUploadedFile({ name: file.name, url: signedUrl });
-      onAudioUploaded(signedUrl, file.name);
+      onAudioUploaded(signedUrl, file.name, fileName);
       
       // Set audio in persistent context so it plays across tab switches
       setAudioSource(signedUrl, file.name);
@@ -116,7 +116,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
   const clearFile = () => {
     setUploadedFile(null);
-    onAudioUploaded('', '');
+    onAudioUploaded('', '', '');
     clearAudio();
   };
 
