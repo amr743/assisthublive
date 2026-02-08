@@ -1,138 +1,144 @@
 
 
-# Admin Permission Management + Team Plan Creation + Plan Linking
+# Activate Team Leader Hierarchy Access Across the System
 
 ## Overview
 
-Three interconnected features will be implemented:
-1. **Admin Permission Editor** -- Admins can grant/revoke action permissions to roles directly from the Admin Dashboard Permissions tab, with realtime system-wide refresh after every change.
-2. **Team Plan Creation Flow** -- Team leaders, senior agents, and BLMs get a functional "Create Plan" flow in the Team Plans tab to generate and assign plans to their team members.
-3. **Plan Linking** -- Plans created by team leaders are properly linked and instantly visible to team members via the existing realtime subscriptions.
+This plan connects the team leader's logged-in account to the full hierarchy of features: viewing team members' actions, performance metrics, customer profiles, and ensuring every action taken by the team leader is logged and visible. Several pages currently restrict team leader access or do not properly scope data to their team.
 
----
+## Current Issues Found
 
-## Part 1: Admin Permission Editor in Permissions Tab
+1. **Role Overview page blocked for team leaders**: The sidebar `tabPermissions` for `role-overview` only allows `admin`, `business_line_manager`, and `operation_manager`. Team leaders cannot access it at all, yet they need to see their team composition, member profiles, and small team structure.
 
-### What You'll See
-- A new "Grant Permission" button in the Permissions Detail View to add an action permission for the selected role.
-- A "Revoke" button on each action row to remove a specific permission grant.
-- A "Change Scope" dropdown on each action row (all / team / small_team / self).
-- After any change (grant, revoke, or scope change), the entire system refreshes via realtime for all connected users.
+2. **Customer Feedback page blocked for team leaders**: The sidebar restricts `customer-feedback` to management above TL level, plus `reporting_team`, `trainer`, and `quality`. Team leaders should see feedback for their team's agents.
 
-### Technical Approach
+3. **TeamPerformanceDashboard not scoped to team leader's team**: The `fetchTeamMetrics` and `fetchAgentPerformance` functions in `TeamPerformanceDashboard.tsx` query `agent_metrics` and `profiles` without filtering -- they show all data returned by RLS. While RLS on `agent_metrics` correctly limits results for team leaders, the `profiles` query fetches up to 20 profiles without team-based filtering, resulting in showing unrelated agents if RLS allows broader read access (the `profiles` RLS policies are more open for name lookups). The component should explicitly filter to team members.
 
-**Modify: `src/components/admin/RolePermissionsSummary.tsx`**
+4. **LeadershipDashboard not scoped to team leader's team**: `LeadershipDashboard.tsx` queries `coaching_tickets` and `call_audits` globally without filtering by the team leader's team. It counts all completed coaching tickets and all audits across the entire org.
 
-1. Add a "Grant Permission" button that opens a dialog listing all system actions NOT yet assigned to the selected role.
-2. Add inline "Revoke" and "Scope Selector" controls to each `ActionRow`.
-3. On grant: INSERT into `action_permissions` with `role`, `action_id`, `scope_type`, `can_execute: true`.
-4. On revoke: DELETE from `action_permissions` matching `role + action_id`.
-5. On scope change: UPDATE `action_permissions.scope_type` for the matching row.
-6. After each mutation, call `fetchPermissions()` to refresh the local view.
-7. Toast success/error for each operation.
+5. **Audit logging gaps**: Only the Planner page uses `useAuditLog`. Key team leader actions on other pages (creating coaching tickets in Monitor, assigning tickets in Tickets page, viewing customer profiles, exporting reports) are not logged.
 
-**Database: Enable Realtime for `action_permissions`**
+6. **Dashboard for team leaders lacks team overview**: The Dashboard (Home page) shows only the TL's own active task and personal interactions. Team leaders should also see a summary of team plan progress and pending coaching items.
 
-A migration will add `action_permissions` to the `supabase_realtime` publication so all connected clients can detect permission changes.
+## What Will Change
 
-**Modify: `src/pages/AdminDashboard.tsx`**
+### For Team Leaders Specifically
+- Access to the Role Overview page (scoped to their team only)
+- Access to the Customer Feedback page (scoped to their team's agents)
+- Team Performance Dashboard scoped to only show agents in their team
+- Leadership Dashboard scoped to coaching tickets and audits for their team's agents only
+- Comprehensive audit logging for all key actions (coaching creation, ticket management, customer profile views, report exports)
+- Dashboard summary card showing team plan completion for the day
 
-Add a realtime subscription to `action_permissions` that triggers a re-fetch of dashboard data when any permission row changes. This ensures all admin sessions stay synchronized.
+## Technical Plan
 
-**Modify: Core layout components**
+### 1. Grant Sidebar Access to Team Leaders
 
-Add a global realtime listener in `MainLayout.tsx` or `AuthContext.tsx` that listens for changes on `action_permissions`. When a change is detected, any component using `useActionAccess` will have its cached permissions invalidated and re-fetched. This is accomplished by:
-- Adding a `permissionsVersion` counter in AuthContext that increments on realtime events.
-- Having `useActionAccess` include this version in its dependency array, triggering a re-fetch.
+**File: `src/components/layout/AppSidebar.tsx`**
 
-This means that if an admin grants a team leader the "AI Generate" permission at 10:03am, the team leader's interface will reflect this within seconds without reloading.
+Update `tabPermissions`:
+- `role-overview`: Add `team_leader` to the allowed roles array
+- `customer-feedback`: Add `team_leader` to the allowed roles array
 
----
+These are simple additions to the existing arrays at lines 97 and 94 respectively.
 
-## Part 2: Team Plan Creation in Team Plans Tab
+### 2. Scope Role Overview for Team Leaders
 
-### Current State
-- The Team Plans tab already shows team members with their plan status.
-- An "AI" (Wand) button exists per agent for AI plan generation.
-- The "Publish to Team" button opens the `TeamPlanPublisher` dialog.
+**File: `src/pages/RoleOverview.tsx`**
 
-### What Will Be Added
+Currently, the page fetches all profiles and shows all business units and teams. For team leaders:
+- Filter `fetchData()` to only show profiles within the TL's own team (matching `profile.team_id`)
+- Hide the Business Unit creation UI (only admins/BLMs can manage BUs)
+- Hide the "Move Agent" and "Move Team Leader" buttons (team leaders cannot reassign)
+- Show the Team Profile and Small Team Manager tabs since TLs already have access via the component-level checks
 
-**"Create Plan" per-agent action in `src/pages/Planner.tsx`**
+The key change is wrapping the profiles query with a team filter when role is `team_leader`:
+```
+if (role === 'team_leader' && currentProfile?.team_id) {
+  query = query.eq('team_id', currentProfile.team_id);
+}
+```
 
-Each team member row in the Team Plans tab will get a "Create Plan" button (alongside the existing AI button) that:
-1. Opens the existing `TeamPlanPublisher` dialog pre-filtered to just that one agent.
-2. OR opens a dedicated lightweight "Quick Plan" dialog with:
-   - Task type selector (all 9 categories).
-   - Multiple task entry (add/remove rows).
-   - Scheduled time and duration for each.
-   - A "Save and Publish" button that creates the `daily_game_plans` record and inserts `game_plan_tasks`.
+### 3. Scope TeamPerformanceDashboard to Team
 
-**"AI Generate for Team" button in the Team Plans tab header**
+**File: `src/components/dashboard/TeamPerformanceDashboard.tsx`**
 
-A prominent button that opens the AI Planner Chat with the target set to the entire team (or selected members via checkboxes):
-1. Add checkboxes to team member rows for multi-select.
-2. "AI Generate for Selected" button that opens `AIPlannerChat`.
-3. After AI generates tasks, iterate through selected members and create plans for each.
+In `fetchAgentPerformance()`:
+- For team leaders: use the RPC `get_team_member_ids` to get team member IDs, then filter the profiles query to only those IDs
+- The `agent_metrics` query already benefits from RLS scoping, but add explicit `.in('user_id', teamMemberIds)` for clarity and performance
 
-**Senior Agent + Coach scoping**
+In `fetchTeamMetrics()`:
+- Same approach: restrict to team member IDs for the metrics aggregation
 
-The existing code already correctly scopes senior agents to `get_small_team_members`. This will be maintained. Coaches will also use `get_small_team_members` to see their assigned small team.
+### 4. Scope LeadershipDashboard to Team
 
-### Technical Changes
+**File: `src/components/dashboard/LeadershipDashboard.tsx`**
 
-**Modify: `src/pages/Planner.tsx`**
+In `fetchLeadershipMetrics()`:
+- For team leaders: fetch team member IDs first, then filter coaching_tickets to those where `agent_id` is in the team member list
+- Similarly filter `call_audits` to where `agent_id` is in the team member list
+- This ensures the coaching attainment % and monitor attainment % reflect only the TL's own team
 
-- Add a `selectedTeamMembers` state (Set of user IDs) for multi-selection.
-- Add checkboxes to each team member row.
-- Add "Select All" / "Deselect All" toggle.
-- Add a "Create Plan" button per member that opens a new `QuickPlanDialog`.
-- Add "AI Generate for Selected" button in the team plans header.
-- The `handleTeamAIPlanGenerated` handler already supports creating plans for individual members -- it will be extended to support batch creation for multiple selected members.
+### 5. Add Audit Logging to Key Pages
 
-**New Component: Quick Plan Creator (inline in Planner.tsx)**
+Add `useAuditLog` and `logAction()` calls to the following pages:
 
-A dialog for creating a manual plan for a specific team member:
-- Header shows target agent name and CRM name.
-- Task list with add/remove functionality.
-- Each task row: title, type dropdown, time, duration.
-- On submit: Creates `daily_game_plans` + `game_plan_tasks` for the target user.
-- Automatically marks tasks with `source_type: 'published'`.
+**`src/pages/Monitor.tsx`**: Log when a coaching ticket is submitted (via `handleCoachingSubmit`)
 
----
+**`src/pages/Tickets.tsx`**: Log when a ticket is created, when a ticket is assigned, and when a ticket is deleted
 
-## Part 3: Plan Linking and Real-time Visibility
+**`src/pages/MyCustomers.tsx`**: Log when a customer profile is opened (navigation to `/customer/:id`)
 
-### Current State
-- Realtime subscriptions on `game_plan_tasks` and `daily_game_plans` are already enabled (from the previous implementation).
-- When a team leader publishes a plan, the tasks are inserted with `user_id` set to the target agent's ID.
+**`src/pages/CustomerFeedback.tsx`**: Log when sentiment analysis is triggered
 
-### What Needs to Be Verified/Fixed
+**`src/pages/CoachingHub.tsx`**: Log when a coaching ticket is acknowledged/completed
 
-1. **`source_type` marking**: Ensure all plans created via Team Plans tab set `source_type: 'published'` on tasks, so agents can distinguish between self-created and TL-assigned tasks.
+**`src/pages/MetricsDashboard.tsx`**: Log when a data import or export is triggered
 
-2. **Dashboard "Active Task" card**: Already subscribes to `game_plan_tasks` changes via realtime. Confirmed working -- published tasks will appear automatically.
+Each log call follows the existing pattern:
+```
+logAction('action_type', 'Human-readable detail', 'entity_type', 'entity_id', { metadata });
+```
 
-3. **Homepage "Active Tasks" panel**: The `ActiveTaskCard` component in `src/components/home/ActiveTaskCard.tsx` fetches from `game_plan_tasks`. With the existing realtime subscription in `Dashboard.tsx`, this will auto-refresh.
+### 6. Add Team Summary Card to Dashboard
 
-4. **Notification integration**: The `publish-team-plan` edge function already sends notification entries. The `NotificationBell` component has its own realtime subscription. No changes needed.
+**File: `src/pages/Dashboard.tsx`**
 
-### Data Flow After Team Leader Creates a Plan
+For team leaders (and higher management):
+- Add a "Team Plan Progress" summary card in the left column
+- Fetch today's `game_plan_tasks` for all team members using the hierarchy function
+- Display: total tasks, completed tasks, overdue tasks, completion percentage
+- This gives the TL an at-a-glance view of their team's daily progress on the home page
 
+### 7. Scope Customer Feedback Page for Team Leaders
+
+**File: `src/pages/CustomerFeedback.tsx`**
+
+For team leaders:
+- The `customer_feedback` table's RLS already restricts to management level 2+, but team leaders (level 3) are included via `has_role_or_higher(auth.uid(), 2)`. Since team leaders are level 3 and `has_role_or_higher` checks if the user's level is <= the given threshold, TLs at level 3 are NOT included when threshold is 2.
+- Check if the RLS policy needs updating: the "Management can view all feedback" policy uses `has_role_or_higher(auth.uid(), 2)` which only includes levels 0-2 (admin, BLM, OM). Team leaders at level 3 are excluded.
+- Add a new RLS policy: "Team leaders can view team feedback" allowing team leaders to view feedback where `agent_id` is in their team member list.
+
+**Database Migration (SQL):**
 ```text
-Team Leader creates plan in Team Plans tab
-  |
-  v
-INSERT into daily_game_plans (user_id = agent)
-INSERT into game_plan_tasks (user_id = agent, source_type = 'published')
-  |
-  v
-Supabase Realtime broadcasts changes
-  |
-  +-- Agent's Planner.tsx receives event --> fetchTodaysPlan() auto-fires
-  +-- Agent's Dashboard.tsx receives event --> fetchHomeData() auto-fires
-  +-- Team Leader's Team Plans tab receives event --> fetchTeamPlans() auto-fires
-  +-- Global permission listener --> no action needed for plan changes
+CREATE POLICY "Team leaders can view team feedback"
+ON public.customer_feedback FOR SELECT
+TO authenticated
+USING (
+  has_role(auth.uid(), 'team_leader'::app_role) AND
+  agent_id IN (SELECT get_team_member_ids(get_user_team_id(auth.uid())))
+);
+```
+
+Similarly for `customer_sentiment_analysis`:
+```text
+CREATE POLICY "Team leaders can view team sentiment"
+ON public.customer_sentiment_analysis FOR SELECT
+TO authenticated
+USING (
+  has_role(auth.uid(), 'team_leader'::app_role) AND
+  agent_id IN (SELECT get_team_member_ids(get_user_team_id(auth.uid())))
+);
 ```
 
 ---
@@ -141,15 +147,16 @@ Supabase Realtime broadcasts changes
 
 | File | Change Type | Description |
 |------|-------------|-------------|
-| SQL Migration | Database | Add `action_permissions` to `supabase_realtime` publication |
-| `src/components/admin/RolePermissionsSummary.tsx` | Major enhancement | Add grant/revoke/scope-edit UI with mutation handlers |
-| `src/contexts/AuthContext.tsx` | Enhancement | Add `permissionsVersion` counter with realtime listener for `action_permissions` |
-| `src/hooks/useActionAccess.ts` | Enhancement | Add `permissionsVersion` dependency to trigger re-fetch on permission changes |
-| `src/pages/Planner.tsx` | Enhancement | Add multi-select team members, "Create Plan" per-agent, "AI Generate for Selected", Quick Plan dialog |
-| `src/pages/AdminDashboard.tsx` | Minor | Add realtime subscription for permission changes |
-
-### Existing RLS Policies Are Sufficient
-
-- `action_permissions` already has: "Admins can manage action permissions" (ALL) and "All authenticated users can view permissions" (SELECT). No policy changes needed.
-- `game_plan_tasks` and `daily_game_plans` already have proper RLS for hierarchy-based access. Plans created by team leaders with `user_id = target agent` will be visible to the agent via the "Users can view their own tasks" policy.
+| SQL Migration | Database | Add RLS policies for team leader access to `customer_feedback` and `customer_sentiment_analysis` |
+| `src/components/layout/AppSidebar.tsx` | Minor edit | Add `team_leader` to `role-overview` and `customer-feedback` sidebar permissions |
+| `src/pages/RoleOverview.tsx` | Enhancement | Scope data fetching and hide management-only controls for team leaders |
+| `src/components/dashboard/TeamPerformanceDashboard.tsx` | Enhancement | Filter metrics and profiles to team member IDs for team leaders |
+| `src/components/dashboard/LeadershipDashboard.tsx` | Enhancement | Scope coaching and audit queries to team member IDs |
+| `src/pages/Dashboard.tsx` | Enhancement | Add team plan progress summary card for management roles |
+| `src/pages/CustomerFeedback.tsx` | No code changes needed (RLS handles visibility after migration) |
+| `src/pages/Monitor.tsx` | Minor | Add audit logging for coaching ticket submission |
+| `src/pages/Tickets.tsx` | Minor | Add audit logging for ticket create/assign/delete |
+| `src/pages/MyCustomers.tsx` | Minor | Add audit logging for customer profile navigation |
+| `src/pages/CoachingHub.tsx` | Minor | Add audit logging for ticket acknowledgment |
+| `src/pages/MetricsDashboard.tsx` | Minor | Add audit logging for import/export actions |
 
