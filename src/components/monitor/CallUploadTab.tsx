@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Mic, Wand2, Loader2, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Mic, Wand2, Loader2, ToggleLeft, ToggleRight, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
 import { AudioUploader } from './AudioUploader';
 import { AgentSelector } from './AgentSelector';
 import { StudentSelector } from './StudentSelector';
@@ -11,6 +13,7 @@ import { TranscriptDisplay } from './TranscriptDisplay';
 import { AIAnalysisReport } from './AIAnalysisReport';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
+import { useBackgroundTask } from '@/hooks/useBackgroundOperations';
 
 interface CallUploadTabProps {
   auditData: {
@@ -24,12 +27,16 @@ interface CallUploadTabProps {
     analysis: any;
   };
   onUpdate: (data: Partial<CallUploadTabProps['auditData']>) => void;
+  onFullAuditComplete?: (result: any) => void;
 }
 
-export function CallUploadTab({ auditData, onUpdate }: CallUploadTabProps) {
+export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete }: CallUploadTabProps) {
   const [isAIMode, setIsAIMode] = useState(true);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [pipelineStep, setPipelineStep] = useState('');
+  const [isRunningPipeline, setIsRunningPipeline] = useState(false);
+  const { runTask } = useBackgroundTask();
 
   const handleTranscribe = async () => {
     if (!auditData.audioUrl) {
@@ -101,10 +108,114 @@ export function CallUploadTab({ auditData, onUpdate }: CallUploadTabProps) {
     }
   };
 
+  const handleFullAudit = async () => {
+    if (!auditData.audioUrl) {
+      toast({ title: 'No audio', description: 'Please upload an audio file first.', variant: 'destructive' });
+      return;
+    }
+    if (!auditData.agentId) {
+      toast({ title: 'No agent', description: 'Please select an agent first.', variant: 'destructive' });
+      return;
+    }
+
+    setIsRunningPipeline(true);
+
+    const { success, data, error } = await runTask(
+      `Full AI Audit - ${auditData.agentName}`,
+      'analysis',
+      async (updateProgress) => {
+        setPipelineStep('Preparing audio...');
+        updateProgress(5);
+
+        // Fetch audio as base64
+        const audioResponse = await fetch(auditData.audioUrl);
+        const audioBlob = await audioResponse.blob();
+        const reader = new FileReader();
+        const audioBase64 = await new Promise<string>((resolve) => {
+          reader.onload = () => {
+            const result = reader.result as string;
+            resolve(result.split(',')[1] || result);
+          };
+          reader.readAsDataURL(audioBlob);
+        });
+
+        setPipelineStep('Transcribing & Analyzing...');
+        updateProgress(20);
+
+        const { data: result, error: fnError } = await supabase.functions.invoke('full-call-audit', {
+          body: {
+            audioBase64,
+            agentId: auditData.agentId,
+            customerId: auditData.customerId,
+            studentId: auditData.studentId,
+            studentName: auditData.studentName,
+            agentName: auditData.agentName,
+          },
+        });
+
+        if (fnError) throw fnError;
+        if (result?.error) throw new Error(result.error);
+
+        updateProgress(100);
+        setPipelineStep('');
+        return result;
+      }
+    );
+
+    setIsRunningPipeline(false);
+    setPipelineStep('');
+
+    if (success && data) {
+      const result = data as any;
+      onUpdate({
+        transcript: result.transcript,
+        analysis: result.analysis,
+      });
+      onFullAuditComplete?.(result);
+      toast({
+        title: 'Full AI Audit Complete',
+        description: `Score: ${result.overallScore}%. All tabs auto-populated. Review before submitting.`,
+      });
+    } else {
+      toast({ title: 'Audit failed', description: error || 'Pipeline error', variant: 'destructive' });
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Mode Toggle */}
-      <Card>
+          {/* Full AI Audit Button */}
+          {isAIMode && (
+            <Card className="border-primary/30 bg-primary/5">
+              <CardContent className="p-4">
+                <Button
+                  className="w-full"
+                  size="lg"
+                  onClick={handleFullAudit}
+                  disabled={!auditData.audioUrl || !auditData.agentId || isRunningPipeline}
+                >
+                  {isRunningPipeline ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      {pipelineStep || 'Processing...'}
+                    </>
+                  ) : (
+                    <>
+                      <Zap className="h-4 w-4 mr-2" />
+                      Run Full AI Audit
+                    </>
+                  )}
+                </Button>
+                {isRunningPipeline && (
+                  <p className="text-xs text-muted-foreground text-center mt-2">
+                    Runs in background — you can navigate away
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

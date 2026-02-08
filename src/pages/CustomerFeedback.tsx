@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { MessageSquare, Star, TrendingUp, Users, ThumbsUp, ThumbsDown, Brain, FileText, AlertTriangle, Download, Play, Loader2 } from 'lucide-react';
+import { MessageSquare, Star, TrendingUp, Users, ThumbsUp, ThumbsDown, Brain, FileText, AlertTriangle, Download, Play, Loader2, Volume2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell, BarChart, Bar } from 'recharts';
+import { VoiceAnalysisTab } from '@/components/feedback/VoiceAnalysisTab';
 
 interface FeedbackRecord {
   id: string;
@@ -256,6 +257,10 @@ export default function CustomerFeedback() {
       <Tabs defaultValue="dashboard" className="space-y-4">
         <TabsList>
           <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
+          <TabsTrigger value="voice-analysis">
+            <Volume2 className="h-3.5 w-3.5 mr-1.5" />
+            Voice Analysis
+          </TabsTrigger>
           <TabsTrigger value="analysis-queue">Analysis Queue</TabsTrigger>
           <TabsTrigger value="reports">AI Reports</TabsTrigger>
           <TabsTrigger value="trends">Trends</TabsTrigger>
@@ -317,6 +322,10 @@ export default function CustomerFeedback() {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        <TabsContent value="voice-analysis">
+          <VoiceAnalysisTab />
         </TabsContent>
 
         <TabsContent value="analysis-queue">

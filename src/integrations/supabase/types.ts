@@ -576,13 +576,17 @@ export type Database = {
           audio_url: string | null
           auditor_id: string
           call_id: string | null
+          coaching_data: Json | null
           created_at: string
           customer_id: string | null
           id: string
           overall_score: number | null
+          pipeline_status: string | null
           remark_audit_result: Json | null
           remark_screenshot_url: string | null
+          scorecard_data: Json | null
           status: Database["public"]["Enums"]["audit_status"]
+          student_id: string | null
           transcript: string | null
           updated_at: string
         }
@@ -592,13 +596,17 @@ export type Database = {
           audio_url?: string | null
           auditor_id: string
           call_id?: string | null
+          coaching_data?: Json | null
           created_at?: string
           customer_id?: string | null
           id?: string
           overall_score?: number | null
+          pipeline_status?: string | null
           remark_audit_result?: Json | null
           remark_screenshot_url?: string | null
+          scorecard_data?: Json | null
           status?: Database["public"]["Enums"]["audit_status"]
+          student_id?: string | null
           transcript?: string | null
           updated_at?: string
         }
@@ -608,13 +616,17 @@ export type Database = {
           audio_url?: string | null
           auditor_id?: string
           call_id?: string | null
+          coaching_data?: Json | null
           created_at?: string
           customer_id?: string | null
           id?: string
           overall_score?: number | null
+          pipeline_status?: string | null
           remark_audit_result?: Json | null
           remark_screenshot_url?: string | null
+          scorecard_data?: Json | null
           status?: Database["public"]["Enums"]["audit_status"]
+          student_id?: string | null
           transcript?: string | null
           updated_at?: string
         }
@@ -2827,6 +2839,101 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      voice_behavior_analysis: {
+        Row: {
+          agent_attitude_summary: string | null
+          agent_crm_name: string | null
+          agent_id: string
+          agent_patience_score: number | null
+          agent_proactiveness_score: number | null
+          agent_professionalism_score: number | null
+          agent_warmth_score: number | null
+          ai_recommendations: Json | null
+          ai_report_summary: string | null
+          analyzed_at: string | null
+          analyzed_by: string | null
+          call_audit_id: string | null
+          call_type: string | null
+          churn_risk: string | null
+          customer_behavior_type: string | null
+          customer_emotion_summary: string | null
+          customer_id: string | null
+          customer_name: string | null
+          customer_tone_trajectory: Json | null
+          id: string
+          overall_experience_score: number | null
+          platform_satisfaction_score: number | null
+          risk_classification: string | null
+          service_satisfaction_score: number | null
+          student_id: string | null
+          verbatim_feedback: Json | null
+        }
+        Insert: {
+          agent_attitude_summary?: string | null
+          agent_crm_name?: string | null
+          agent_id: string
+          agent_patience_score?: number | null
+          agent_proactiveness_score?: number | null
+          agent_professionalism_score?: number | null
+          agent_warmth_score?: number | null
+          ai_recommendations?: Json | null
+          ai_report_summary?: string | null
+          analyzed_at?: string | null
+          analyzed_by?: string | null
+          call_audit_id?: string | null
+          call_type?: string | null
+          churn_risk?: string | null
+          customer_behavior_type?: string | null
+          customer_emotion_summary?: string | null
+          customer_id?: string | null
+          customer_name?: string | null
+          customer_tone_trajectory?: Json | null
+          id?: string
+          overall_experience_score?: number | null
+          platform_satisfaction_score?: number | null
+          risk_classification?: string | null
+          service_satisfaction_score?: number | null
+          student_id?: string | null
+          verbatim_feedback?: Json | null
+        }
+        Update: {
+          agent_attitude_summary?: string | null
+          agent_crm_name?: string | null
+          agent_id?: string
+          agent_patience_score?: number | null
+          agent_proactiveness_score?: number | null
+          agent_professionalism_score?: number | null
+          agent_warmth_score?: number | null
+          ai_recommendations?: Json | null
+          ai_report_summary?: string | null
+          analyzed_at?: string | null
+          analyzed_by?: string | null
+          call_audit_id?: string | null
+          call_type?: string | null
+          churn_risk?: string | null
+          customer_behavior_type?: string | null
+          customer_emotion_summary?: string | null
+          customer_id?: string | null
+          customer_name?: string | null
+          customer_tone_trajectory?: Json | null
+          id?: string
+          overall_experience_score?: number | null
+          platform_satisfaction_score?: number | null
+          risk_classification?: string | null
+          service_satisfaction_score?: number | null
+          student_id?: string | null
+          verbatim_feedback?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "voice_behavior_analysis_call_audit_id_fkey"
+            columns: ["call_audit_id"]
+            isOneToOne: false
+            referencedRelation: "call_audits"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {

@@ -111,6 +111,35 @@ export default function Monitor() {
           <CallUploadTab
             auditData={auditData}
             onUpdate={(data) => setAuditData((prev) => ({ ...prev, ...data }))}
+            onFullAuditComplete={(result) => {
+              if (result.scorecardData) {
+                const mapped: Record<string, { passed: boolean | null; notes: string }> = {};
+                Object.entries(result.scorecardData).forEach(([key, val]: [string, any]) => {
+                  mapped[key] = { passed: val.passed ?? null, notes: val.notes || '' };
+                });
+                setScorecardData(mapped);
+              }
+              if (result.coaching) {
+                const points = (result.coaching.coaching_points || []).map((p: any) => ({
+                  id: crypto.randomUUID(),
+                  title: p.title,
+                  description: p.description,
+                  priority: p.priority || 'medium',
+                  category: p.category || 'soft_skills',
+                }));
+                const actionItems = (result.coaching.action_items || []).map((a: any) => ({
+                  id: crypto.randomUUID(),
+                  action: a.action,
+                  due_in_days: a.due_in_days || 7,
+                  measurable_outcome: a.measurable_outcome || '',
+                }));
+                setCoachingData({
+                  points,
+                  actionItems,
+                  coachingMinutes: result.coaching.estimated_minutes || 15,
+                });
+              }
+            }}
           />
         </TabsContent>
 

@@ -4,6 +4,7 @@ import { useAuth, AppRole } from '@/contexts/AuthContext';
 import { UniversalSearch } from './UniversalSearch';
 import { LanguageToggle } from './LanguageToggle';
 import { NotificationBell } from './NotificationBell';
+import { BackgroundOperationsPanel } from './BackgroundOperationsPanel';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -75,6 +76,7 @@ export function MainLayout({
           <main className="flex-1 p-6 bg-background overflow-auto">
             {children}
           </main>
+          <BackgroundOperationsPanel />
         </div>
       </div>
     </SidebarProvider>;

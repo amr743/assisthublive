@@ -6,6 +6,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { TranslationProvider } from "@/hooks/useTranslation";
+import { BackgroundOperationsProvider } from "@/hooks/useBackgroundOperations";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { MainLayout } from "@/components/layout/MainLayout";
 
@@ -39,6 +40,7 @@ const App = () => (
       <AuthProvider>
         <ThemeProvider>
           <TranslationProvider>
+            <BackgroundOperationsProvider>
             <Toaster />
             <Sonner />
             <BrowserRouter>
@@ -137,6 +139,7 @@ const App = () => (
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </BrowserRouter>
+            </BackgroundOperationsProvider>
           </TranslationProvider>
         </ThemeProvider>
       </AuthProvider>
