@@ -1,179 +1,131 @@
 
 
-# Link Leads Database Excel to Customer Profiles and My Customers
+# Fix: Lead Upload Parses 0 + No Live Updating
 
-## Overview
+## Root Cause
 
-When the admin uploads the daily Excel sheet, the system will:
-1. Import all student records into the `leads_database` table
-2. Match each student to a system user via the LP CRM name column
-3. Auto-create customer profiles for students that don't have one yet (with placeholder data for name/age/phone)
-4. Update existing customer profiles with fresh class consumption, student level, and pool category
-5. Display all linked data on the Customer Profile page and My Customers tab
+The **primary reason** for "Parsed 0 leads" is that **PapaParse cannot read XLSX files**. PapaParse only handles CSV/TSV formats. When a `.xlsx` file is uploaded, PapaParse silently returns 0 rows because it receives binary data it cannot parse.
 
-The agents will then see their assigned students appear automatically, with the data from the sheet already filled in. They only need to add the missing personal information (name, age, phone, behavior, follow-up plan).
+The project has no XLSX parsing library installed. The same bug also affects the Metrics Excel Importer.
 
-## What Already Works
+Secondary issues:
+- The `customers` table is not in the realtime publication, so no live updates reach `My Customers`
+- No error diagnostics are shown when parsing fails (just "Parsed 0 leads")
+- CSV delimiter detection is not handled (semicolons, tabs)
+- BOM characters in CSV files are not stripped
 
-The `LeadsImporter` component already handles most of the import logic:
-- Parses Excel/CSV files using PapaParse
-- Maps LP employee name to CRM name in the profiles table
-- Creates/updates customer profiles with `class_consumption_pct`, `student_level`, and `pool_category`
+## What Will Change
 
-## What Needs to Be Fixed/Enhanced
+After this fix:
+- XLSX files will be properly parsed using the SheetJS library
+- CSV files will have automatic delimiter detection and BOM stripping
+- When parsing returns 0 rows, a clear error message will show what headers were found and what's missing
+- A preview table will appear after parsing, showing the first 10 rows with detected columns
+- After a successful import, the My Customers page will automatically refresh without needing a manual reload
+- Import diagnostics (file name, row count, headers, errors) will be logged to the `data_flow_logs` table
 
-### Problem 1: Pool Category Is Not in the Excel
+## Technical Details
 
-The Excel sheet does not have a "pool category" column. Pool must be **calculated** from `Class consumption this month`:
-- 0 classes = "Pool 0" (zero consumption)
-- 1-7 classes = "Pool 1-7"
-- 8+ classes = "Pool 8+"
+### 1. Install `xlsx` (SheetJS) Library
 
-The current code tries to find a `pool_category` column in the Excel and falls back to nothing.
+Add the `xlsx` npm package for native Excel file parsing. This is the industry standard library for reading `.xlsx` and `.xls` files in JavaScript.
 
-**Fix**: Calculate pool category automatically from the consumption value during import.
-
-### Problem 2: Column Name Matching Is Incomplete
-
-The Excel header `The last (current) name of the LP employee assigned` does not match any of the current lookup keys in `parseExcelData()`. The key normalization strips underscores and spaces but the actual header is very long.
-
-**Fix**: Add the exact normalized version of this header to the lookup keys for `cm_name`. Also add `Class consumption this month` normalization.
-
-### Problem 3: CRM Name Case Sensitivity
-
-The Excel uses `EGLP-amrwael` but the profile may have `EGLP-AmrWael`. The current code does case-insensitive matching on the CRM-to-userId map (`.toLowerCase()`), which is good. But need to verify the initial query also handles this.
-
-**Fix**: Use `.ilike()` or lowercase comparison in the profiles query.
-
-### Problem 4: Customer Profile Card Missing Fields
-
-The `CustomerProfileCard` component does not display:
-- Student Level
-- Class Consumption
-- Pool Category
-
-**Fix**: Add these fields as visible data sections in the profile card.
-
-### Problem 5: Customer Type Interface Missing Fields
-
-The `Customer` TypeScript interface in `CustomerSearch.tsx` does not include `student_level`, `class_consumption_pct`, or `pool_category`.
-
-**Fix**: Add these fields to the interface.
-
-### Problem 6: Incomplete Profiles Need UI Indicator
-
-When a profile is auto-created from the leads sheet, it has placeholder data (name = "Student {id}", age = 0, phone = "--"). Users need to see clearly that this profile needs completion.
-
-**Fix**: Add a "Profile Incomplete" badge in `MyCustomers.tsx` and `CustomerProfileCard` when `age === 0` or `phone === '--'`.
-
-## Technical Plan
-
-### 1. Enhance LeadsImporter Column Parsing
+### 2. Rewrite File Parsing in LeadsImporter
 
 **File: `src/components/sharepoint/LeadsImporter.tsx`**
 
-Update `parseExcelData()`:
-- Add more header variants for `cm_name`: include `thelast(current)nameofthelpemployeeassigned` and other normalized forms
-- Add header variant for `classconsumptionthismonth`
-- Calculate `pool_category` automatically from `class_consumption_this_month`:
-  ```
-  const consumption = parsed class_consumption_this_month;
-  pool_category = consumption === 0 ? 'Pool 0' : consumption <= 7 ? 'Pool 1-7' : 'Pool 8+';
-  ```
-- Also store `class_consumption_total` from the "Total number of cards" column
+Replace the single PapaParse call with a two-path approach:
 
-### 2. Fix CRM Name Matching in Import
+- **For XLSX/XLS files**: Use SheetJS (`XLSX.read()`) to convert the binary file into a JSON array, then pass that array to `parseExcelData()`
+- **For CSV files**: Continue using PapaParse but add:
+  - BOM stripping (`transformHeader` to remove `\uFEFF`)
+  - Auto-delimiter detection (PapaParse already supports this when no delimiter is specified -- currently not an issue but will be explicitly enabled)
+  - `skipEmptyLines: 'greedy'` to skip rows that are entirely whitespace
 
-**File: `src/components/sharepoint/LeadsImporter.tsx`**
+Add a diagnostic section that shows:
+- Detected file type (CSV vs XLSX)
+- Raw headers found in the file (before normalization)
+- Number of data rows detected
+- If 0 rows: explicit error explaining which required column (`Student ID`) was not found, along with the actual headers found
 
-In `handleImport()`:
-- Change the profiles query to use case-insensitive matching: fetch all profiles with `crm_name IS NOT NULL` and build the map with both original case and lowercase keys
-- This ensures `EGLP-amrwael` matches `EGLP-AmrWael`
+### 3. Apply Same Fix to MetricsExcelImporter
 
-### 3. Update Customer Interface
+**File: `src/hooks/useMetricsImport.ts`**
 
-**File: `src/components/live-call/CustomerSearch.tsx`**
+Apply the same XLSX/CSV dual-parser approach so the Metrics Dashboard importer can also handle Excel files.
 
-Add to the `Customer` interface:
-```
-student_level: string | null;
-class_consumption_pct: number | null;
-pool_category: string | null;
-```
+### 4. Add Realtime Subscription + Re-fetch to My Customers
 
-### 4. Enhance CustomerProfileCard with Sheet Data
-
-**File: `src/components/live-call/CustomerProfileCard.tsx`**
-
-Add new data sections between the basic info and follow-up plan:
-- **Student Level**: Shows the level from the leads sheet (e.g., "3", "4", "-99")
-- **Class Consumption**: Shows the number of classes this month
-- **Pool Category**: Shows the calculated pool badge (Zero Pool / Pool 1-7 / Pool 8+)
-- **Profile Incomplete indicator**: A warning banner at the top when `age === 0` or `phone === '--'` or `name` starts with "Student"
-
-### 5. Add Incomplete Profile Badge to My Customers
+**Database Migration**: Add `customers` table to the `supabase_realtime` publication.
 
 **File: `src/pages/MyCustomers.tsx`**
 
-- Add a new stat card: "Incomplete Profiles" showing count of customers with age=0 or phone='--'
-- Add a visual indicator (orange dot or badge) on rows with incomplete profiles
-- Add a filter option: "Incomplete" to quickly find profiles that need to be filled in
+Add a Supabase realtime channel subscription to the `customers` table. When any INSERT, UPDATE, or DELETE event occurs on records visible to the current user, call `fetchCustomers()` to refresh the list. This means:
+- When admin uploads leads and customer profiles are auto-created, agents see new customers appear within seconds
+- When an agent updates a customer profile, any supervisor viewing the same scope sees it update
 
-### 6. Enhance Customer Profile Page with Level/Pool Data
+### 5. Add Import Diagnostics Logging
 
-**File: `src/pages/CustomerProfile.tsx`**
+**File: `src/components/sharepoint/LeadsImporter.tsx`**
 
-The customer data is already loaded from Supabase via `select('*')`, so no query changes needed. The `CustomerProfileCard` enhancement (step 4) will automatically show the new fields.
+After each import completes, insert a record into `data_flow_logs` with:
+- `flow_name`: "leads_import"
+- `source_endpoint`: file name
+- `destination_table`: "leads_database"
+- `records_count`: number of rows imported
+- `status`: "completed" or "failed"
+- `error_message`: any error details
+- `processing_time_ms`: elapsed time
+
+This provides admin-visible diagnostics in the existing Data Flows tab.
+
+### 6. Show Clear Error When Parsing Returns 0
+
+When `parseExcelData()` returns an empty array, instead of just showing a toast, render an inline error panel showing:
+- "No valid leads detected in this file"
+- "Headers found: Student ID, Class consumption this month, ..." (list the actual raw headers)
+- "Required: A column matching 'Student ID' must be present"
+- A "Download CSV Template" button that downloads a correctly-formatted CSV with the expected headers
 
 ## File Change Summary
 
-| File | Change Type | Description |
-|------|-------------|-------------|
-| `src/components/sharepoint/LeadsImporter.tsx` | Enhancement | Fix column header matching, auto-calculate pool category, improve CRM name matching |
-| `src/components/live-call/CustomerSearch.tsx` | Minor | Add `student_level`, `class_consumption_pct`, `pool_category` to Customer interface |
-| `src/components/live-call/CustomerProfileCard.tsx` | Enhancement | Display student level, class consumption, pool badge, and incomplete profile warning |
-| `src/pages/MyCustomers.tsx` | Enhancement | Add "Incomplete Profiles" stat card, filter option, and row indicator |
+| File | Change | Description |
+|------|--------|-------------|
+| `package.json` | Add dependency | Install `xlsx` (SheetJS) library |
+| `src/components/sharepoint/LeadsImporter.tsx` | Major rewrite | Dual XLSX/CSV parsing, error diagnostics panel, template download, import logging |
+| `src/hooks/useMetricsImport.ts` | Enhancement | Add XLSX support via SheetJS alongside existing PapaParse |
+| `src/pages/MyCustomers.tsx` | Enhancement | Add Supabase realtime subscription for live refresh |
+| SQL Migration | Database | Add `customers` to `supabase_realtime` publication |
 
-### No Database Changes Needed
-
-The `customers` table already has `student_level`, `class_consumption_pct`, and `pool_category` columns. The `leads_database` table already has all required columns. No migration is needed.
-
-### Data Flow After Admin Upload
+## Data Flow After Fix
 
 ```text
-Admin uploads Excel in SharePoint Database > Import Data tab
+Admin selects file (.xlsx or .csv)
   |
   v
-LeadsImporter parses Excel headers
-  - Maps "Student ID" -> student_id
-  - Maps "The last (current) name of the LP employee assigned" -> cm_name
-  - Maps "Class consumption this month" -> class_consumption_this_month
-  - Maps "Student level" -> student_level
-  - Maps "Total number of cards" -> class_consumption_total
-  - Calculates pool_category from consumption value
+File type detected
+  |
+  +-- XLSX/XLS --> SheetJS reads binary, converts to JSON array
+  +-- CSV ------> PapaParse with BOM strip + auto-delimiter
   |
   v
-Phase 1: Upsert all rows into leads_database (by student_id)
+parseExcelData(jsonArray) normalizes headers, extracts fields
+  |
+  +-- 0 rows? --> Show error panel with raw headers found
+  +-- N rows? --> Show preview (first 10), enable Import button
   |
   v
-Phase 2: Match cm_name to profiles.crm_name (case-insensitive)
-  - For each matched lead:
-    - If customer profile exists (by student_id + created_by):
-        UPDATE student_level, class_consumption_pct, pool_category
-    - If no customer profile exists:
-        INSERT new customer with:
-          student_id, name="Student {id}", age=0, phone="--"
-          student_level, class_consumption_pct, pool_category
-          created_by = matched user_id
+Admin clicks "Import All Leads"
   |
   v
-Agent opens My Customers tab
-  - Sees all assigned students (created_by = their user_id)
-  - Incomplete profiles flagged for completion
-  - Level, consumption, and pool data pre-filled from sheet
+Phase 1: Upsert to leads_database (batched)
+Phase 2: Match CRM names to profiles, create/update customers
+Phase 3: Log to data_flow_logs
   |
   v
-Agent opens a customer profile
-  - Sees student level, class consumption, pool badge
-  - Completes missing data (name, age, phone, behavior, follow-up)
+Supabase Realtime broadcasts customer changes
+  |
+  v
+Agent's MyCustomers.tsx receives event --> fetchCustomers() re-fires
 ```
+
