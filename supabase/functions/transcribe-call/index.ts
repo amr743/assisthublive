@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.0";
 import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
 import { validators, validationErrorResponse } from "../_shared/validation.ts";
+import { encode as base64Encode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -9,6 +11,36 @@ const corsHeaders = {
 
 const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+
+function getAdminClient() {
+  return createClient(
+    Deno.env.get('SUPABASE_URL') ?? '',
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+}
+
+async function downloadAudioFromStorage(storagePath: string, bucket: string): Promise<string> {
+  const adminClient = getAdminClient();
+  console.log(`Downloading audio from storage: ${bucket}/${storagePath}`);
+
+  const { data, error } = await adminClient.storage
+    .from(bucket)
+    .download(storagePath);
+
+  if (error || !data) {
+    throw new Error(`Failed to download audio from storage: ${error?.message || 'No data returned'}`);
+  }
+
+  const arrayBuffer = await data.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+  const audioBase64 = base64Encode(bytes);
+
+  const sizeMB = (bytes.length / (1024 * 1024)).toFixed(1);
+  console.log(`Downloaded ${sizeMB}MB audio, base64 length: ${audioBase64.length}`);
+
+  return audioBase64;
+}
 
 async function callAIWithFallback(messages: any[], options: { temperature?: number; max_tokens?: number } = {}) {
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
@@ -86,36 +118,33 @@ serve(async (req) => {
       return authErrorResponse(auth.error);
     }
 
-    const { audio } = await req.json();
+    const body = await req.json();
+    const { audio, storagePath, bucket } = body;
 
-    // INPUT VALIDATION
-    if (!audio || typeof audio !== 'string') {
-      return validationErrorResponse(['Audio data must be a base64 string']);
+    // Resolve audio base64 from either direct upload or storage path
+    let audioBase64: string;
+
+    if (storagePath && bucket) {
+      // Download from Supabase Storage (preferred for large files)
+      audioBase64 = await downloadAudioFromStorage(storagePath, bucket);
+    } else if (audio && typeof audio === 'string') {
+      audioBase64 = audio;
+    } else {
+      return validationErrorResponse(['Provide either { storagePath, bucket } or { audio } (base64 string)']);
     }
 
     // Reject very small segments (likely empty/corrupt) - minimum ~5KB for useful audio
     const MIN_BASE64_SIZE = 5000;
-    if (audio.length < MIN_BASE64_SIZE) {
-      console.log(`Audio segment too small (${audio.length} chars), skipping transcription`);
+    if (audioBase64.length < MIN_BASE64_SIZE) {
+      console.log(`Audio segment too small (${audioBase64.length} chars), skipping transcription`);
       return new Response(
         JSON.stringify({ text: "", skipped: true, reason: "segment_too_small" }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // Limit to 10MB base64 (~7.5MB actual audio)
-    const MAX_BASE64_SIZE = 10 * 1024 * 1024;
-    if (audio.length > MAX_BASE64_SIZE) {
-      return validationErrorResponse(['Audio file too large (max 10MB base64)']);
-    }
-
-    // Validate base64 format
-    if (!validators.base64(audio, MAX_BASE64_SIZE)) {
-      return validationErrorResponse(['Invalid base64 audio data']);
-    }
-
-    const audioSizeKB = (audio.length * 0.75 / 1024).toFixed(1);
-    console.log(`Transcribing audio segment for user: ${auth.user?.id}, base64 length: ${audio.length}, ~${audioSizeKB}KB audio`);
+    const audioSizeKB = (audioBase64.length * 0.75 / 1024).toFixed(1);
+    console.log(`Transcribing audio for user: ${auth.user?.id}, base64 length: ${audioBase64.length}, ~${audioSizeKB}KB audio`);
 
     // Use Gemini for transcription with multi-language support
     const messages = [
@@ -151,7 +180,7 @@ LANGUAGE DETECTION CUES:
           {
             type: "input_audio",
             input_audio: {
-              data: audio,
+              data: audioBase64,
               format: "wav",
             },
           },
@@ -175,9 +204,13 @@ LANGUAGE DETECTION CUES:
     );
   } catch (error) {
     console.error("Transcribe call error:", error);
+    const message = error instanceof Error ? error.message : "Unknown error";
+    const statusCode = message.includes('rate limit') || message.includes('429') ? 429
+      : message.includes('402') || message.includes('payment') ? 402
+      : 500;
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      JSON.stringify({ error: message }),
+      { status: statusCode, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
 });

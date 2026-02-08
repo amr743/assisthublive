@@ -17,6 +17,7 @@ import { parseEdgeFunctionError, type ApiCallLog } from '@/hooks/useApiDiagnosti
 interface CallUploadTabProps {
   auditData: {
     audioUrl: string;
+    audioStoragePath: string;
     agentId: string;
     agentName: string;
     studentId: string;
@@ -50,7 +51,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
   };
 
   const handleTranscribe = async () => {
-    if (!auditData.audioUrl) {
+    if (!auditData.audioStoragePath) {
       toast({
         title: 'No audio',
         description: 'Please upload an audio file first.',
@@ -62,21 +63,8 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
     setIsTranscribing(true);
     const start = performance.now();
     try {
-      // Fetch the audio and convert to base64 (edge function expects base64, not URL)
-      const audioResponse = await fetch(auditData.audioUrl);
-      const audioBlob = await audioResponse.blob();
-      const reader = new FileReader();
-      const audioBase64 = await new Promise<string>((resolve, reject) => {
-        reader.onload = () => {
-          const result = reader.result as string;
-          resolve(result.split(',')[1] || result);
-        };
-        reader.onerror = () => reject(new Error('Failed to read audio file'));
-        reader.readAsDataURL(audioBlob);
-      });
-
       const { data, error } = await supabase.functions.invoke('transcribe-call', {
-        body: { audio: audioBase64 },
+        body: { storagePath: auditData.audioStoragePath, bucket: 'audit-uploads' },
       });
 
       const duration = Math.round(performance.now() - start);
@@ -151,7 +139,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
   };
 
   const handleFullAudit = async () => {
-    if (!auditData.audioUrl) {
+    if (!auditData.audioStoragePath) {
       toast({ title: 'No audio', description: 'Please upload an audio file first.', variant: 'destructive' });
       return;
     }
@@ -166,28 +154,16 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
       `Full AI Audit - ${auditData.agentName}`,
       'analysis',
       async (updateProgress) => {
-        const pipelineStart = performance.now();
-        setPipelineStep('Preparing audio...');
+        setPipelineStep('Preparing audit...');
         updateProgress(5);
-
-        // Fetch audio as base64
-        const audioResponse = await fetch(auditData.audioUrl);
-        const audioBlob = await audioResponse.blob();
-        const reader = new FileReader();
-        const audioBase64 = await new Promise<string>((resolve) => {
-          reader.onload = () => {
-            const result = reader.result as string;
-            resolve(result.split(',')[1] || result);
-          };
-          reader.readAsDataURL(audioBlob);
-        });
 
         setPipelineStep('Transcribing & Analyzing...');
         updateProgress(20);
 
         const { data: result, error: fnError } = await supabase.functions.invoke('full-call-audit', {
           body: {
-            audioBase64,
+            storagePath: auditData.audioStoragePath,
+            bucket: 'audit-uploads',
             agentId: auditData.agentId,
             customerId: auditData.customerId,
             studentId: auditData.studentId,
@@ -196,7 +172,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
           },
         });
 
-        const duration = Math.round(performance.now() - pipelineStart);
+        const duration = Math.round(performance.now());
 
         if (fnError) {
           logApiCall('full-call-audit', 'error', duration, fnError.message);
@@ -243,7 +219,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
               className="w-full"
               size="lg"
               onClick={handleFullAudit}
-              disabled={!auditData.audioUrl || !auditData.agentId || isRunningPipeline}
+              disabled={!auditData.audioStoragePath || !auditData.agentId || isRunningPipeline}
             >
               {isRunningPipeline ? (
                 <>
@@ -306,7 +282,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
             <CardContent>
               <AudioUploader
                 existingUrl={auditData.audioUrl}
-                onAudioUploaded={(url) => onUpdate({ audioUrl: url })}
+                onAudioUploaded={(url, _name, storagePath) => onUpdate({ audioUrl: url, audioStoragePath: storagePath })}
               />
             </CardContent>
           </Card>
@@ -337,7 +313,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
               <Button
                 className="flex-1"
                 onClick={handleTranscribe}
-                disabled={!auditData.audioUrl || isTranscribing}
+                disabled={!auditData.audioStoragePath || isTranscribing}
               >
                 {isTranscribing ? (
                   <>

@@ -27,6 +27,7 @@ export default function Monitor() {
   // Call Upload & Analysis State
   const [auditData, setAuditData] = useState({
     audioUrl: '',
+    audioStoragePath: '',
     agentId: '',
     agentName: '',
     studentId: '',
@@ -72,6 +73,7 @@ export default function Monitor() {
     // Reset form after successful submission
     setAuditData({
       audioUrl: '',
+      audioStoragePath: '',
       agentId: '',
       agentName: '',
       studentId: '',
