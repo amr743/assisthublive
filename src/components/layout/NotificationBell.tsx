@@ -43,7 +43,7 @@ export function NotificationBell() {
       .from('user_settings')
       .select('sound_alerts')
       .eq('user_id', user.id)
-      .single()
+      .maybeSingle()
       .then(({ data }) => {
         if (data) setSoundEnabled(data.sound_alerts ?? false);
       });

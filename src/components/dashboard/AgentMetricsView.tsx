@@ -94,7 +94,7 @@ export function AgentMetricsView() {
       .eq('user_id', user.id)
       .order('period_end', { ascending: false })
       .limit(1)
-      .single();
+      .maybeSingle();
 
     if (metricsData) {
       const firstCallPct = Number(metricsData.sop_first_call_ontime_pct) || 0;
