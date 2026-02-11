@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp, Lock, Unlock } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,33 +16,55 @@ interface CustomerProfileCardProps {
 const isProfileIncomplete = (customer: Customer) =>
   customer.age === 0 || customer.phone === '—' || customer.phone === '--' || customer.name.startsWith('Student ');
 
+const formatFollowUpPlan = (plan: string | null) => {
+  if (!plan) return 'Not set';
+  return plan === 'weekly' ? 'Weekly' : 'Bi-Weekly';
+};
+
+const formatGoalType = (type: string | null) => {
+  if (!type) return 'Not set';
+  const labels: Record<string, string> = {
+    work: 'Work',
+    learning_field: 'Learning Field',
+    achievement: 'Achievement',
+  };
+  return labels[type] || type;
+};
+
+const formatPotential = (potential: string | null) => {
+  if (!potential) return 'Not set';
+  return potential === 'class_consumption' ? 'Class Consumption' : 'Referral';
+};
+
+const getPoolBadge = (consumption: number | null) => {
+  if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
+  if (consumption === 0) return <Badge variant="destructive">Zero Pool</Badge>;
+  if (consumption >= 1 && consumption <= 7) return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Pool 1-7</Badge>;
+  if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
+  return <Badge variant="outline">{consumption}</Badge>;
+};
+
 export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardProps) {
   const [isEditingBehavior, setIsEditingBehavior] = useState(false);
   const [behaviorRemark, setBehaviorRemark] = useState(customer.behavior_remark || '');
   const [isSaving, setIsSaving] = useState(false);
+  const [fixedStatus, setFixedStatus] = useState<string | null>(null);
 
-  const formatFollowUpPlan = (plan: string | null) => {
-    if (!plan) return 'Not set';
-    return plan === 'weekly' ? 'Weekly' : 'Bi-Weekly';
-  };
-
-  const formatGoalType = (type: string | null) => {
-    if (!type) return 'Not set';
-    const labels: Record<string, string> = {
-      work: 'Work',
-      learning_field: 'Learning Field',
-      achievement: 'Achievement',
+  // Fetch fixed_status from leads_database
+  useEffect(() => {
+    const fetchFixedStatus = async () => {
+      try {
+        const { data, error } = await supabase
+          .rpc('search_lead_by_student_id', { _student_id: customer.student_id });
+        if (!error && data && data.length > 0) {
+          setFixedStatus(data[0].fixed_status || null);
+        }
+      } catch (err) {
+        console.error('Error fetching fixed status:', err);
+      }
     };
-    return labels[type] || type;
-  };
-
-  const getPoolBadge = (consumption: number | null) => {
-    if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
-    if (consumption === 0) return <Badge variant="destructive">Zero Pool</Badge>;
-    if (consumption >= 1 && consumption <= 7) return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Pool 1-7</Badge>;
-    if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
-    return <Badge variant="outline">{consumption}</Badge>;
-  };
+    fetchFixedStatus();
+  }, [customer.student_id]);
 
   const handleSaveBehavior = async () => {
     setIsSaving(true);
@@ -72,6 +94,14 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const getFixedBadge = () => {
+    if (!fixedStatus) return <Badge variant="outline">N/A</Badge>;
+    if (fixedStatus.toLowerCase() === 'fixed') {
+      return <Badge className="bg-green-500/10 text-green-600 border-green-500/30"><Lock className="h-3 w-3 mr-1" />Fixed</Badge>;
+    }
+    return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30"><Unlock className="h-3 w-3 mr-1" />Unfixed</Badge>;
   };
 
   return (
@@ -112,8 +142,8 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
           </div>
         </div>
 
-        {/* Student Level & Consumption */}
-        <div className="grid grid-cols-3 gap-3">
+        {/* Student Level, Consumption & Fixed Status */}
+        <div className="grid grid-cols-4 gap-3">
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <GraduationCap className="h-4 w-4 text-primary mb-1" />
             <p className="text-xs text-muted-foreground">Level</p>
@@ -127,6 +157,10 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <p className="text-xs text-muted-foreground mb-1">Pool</p>
             {getPoolBadge(customer.class_consumption_pct)}
+          </div>
+          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
+            <p className="text-xs text-muted-foreground mb-1">Status</p>
+            {getFixedBadge()}
           </div>
         </div>
 
@@ -152,6 +186,15 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
               {formatGoalType(customer.goal_type)}
               {customer.goal_description && `: ${customer.goal_description}`}
             </p>
+          </div>
+        </div>
+
+        {/* Potential */}
+        <div className="flex items-start gap-3 p-3 bg-muted/50 rounded-lg">
+          <TrendingUp className="h-5 w-5 text-primary mt-0.5" />
+          <div>
+            <p className="font-medium text-sm">Potential</p>
+            <p className="text-sm text-muted-foreground">{formatPotential(customer.potential)}</p>
           </div>
         </div>
 

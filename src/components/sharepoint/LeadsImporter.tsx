@@ -21,6 +21,7 @@ interface LeadRecord {
   follow_up_status?: string;
   last_contact_date?: string;
   student_level?: string;
+  fixed_status?: string;
 }
 
 interface ImportResult {
@@ -82,6 +83,14 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       follow_up_status: findValue(row, ['followupstatus', 'follow_up_status', 'status', 'followup']),
       last_contact_date: findValue(row, ['lastcontactdate', 'last_contact_date', 'lastcontact', 'lplastnotetime', 'LP Last note time']),
       student_level: findValue(row, ['studentlevel', 'student_level', 'level', 'currentlevel', 'Student level']),
+      fixed_status: (() => {
+        const val = findValue(row, ['fixed', 'unfixed', 'fixedunfixed', 'fixed/unfixed', 'fixstatus', 'fix_status', 'fixed_status']);
+        if (!val) return undefined;
+        const lower = String(val).toLowerCase().trim();
+        if (lower === 'fixed' || lower === 'yes' || lower === '1') return 'fixed';
+        if (lower === 'unfixed' || lower === 'no' || lower === '0') return 'unfixed';
+        return lower;
+      })(),
     };
   }).filter(lead => lead.student_id);
 }
@@ -187,23 +196,24 @@ export function LeadsImporter() {
 
       for (const lead of batch) {
         try {
-          const { error } = await supabase
-            .from('leads_database')
-            .upsert({
-              student_id: lead.student_id,
-              student_name: lead.student_name,
-              cm_name: lead.cm_name,
-              team_name: lead.team_name,
-              class_consumption_this_month: lead.class_consumption_this_month,
-              class_consumption_total: lead.class_consumption_total,
-              pool_category: lead.pool_category,
-              follow_up_status: lead.follow_up_status,
-              last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
-              student_level: lead.student_level,
-              import_batch_id: crypto.randomUUID(),
-              import_date: new Date().toISOString().split('T')[0],
-              updated_at: new Date().toISOString(),
-            }, { onConflict: 'student_id' });
+            const { error } = await supabase
+              .from('leads_database')
+              .upsert({
+                student_id: lead.student_id,
+                student_name: lead.student_name,
+                cm_name: lead.cm_name,
+                team_name: lead.team_name,
+                class_consumption_this_month: lead.class_consumption_this_month,
+                class_consumption_total: lead.class_consumption_total,
+                pool_category: lead.pool_category,
+                follow_up_status: lead.follow_up_status,
+                last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
+                student_level: lead.student_level,
+                fixed_status: lead.fixed_status || null,
+                import_batch_id: crypto.randomUUID(),
+                import_date: new Date().toISOString().split('T')[0],
+                updated_at: new Date().toISOString(),
+              } as any, { onConflict: 'student_id' });
 
           if (error) {
             importResult.failed++;

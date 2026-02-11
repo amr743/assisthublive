@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Search, ExternalLink, Phone, AlertTriangle } from 'lucide-react';
+import { Users, Search, ExternalLink, Phone, AlertTriangle, TrendingUp, Lock, Unlock } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -25,12 +26,18 @@ interface CustomerRow {
   follow_up_plan: string | null;
   follow_up_day: string | null;
   behavior_remark: string | null;
+  potential: string | null;
   created_by: string;
   updated_at: string;
 }
 
 const isIncomplete = (c: CustomerRow) =>
   c.age === 0 || c.phone === '—' || c.phone === '--' || c.name.startsWith('Student ');
+
+const formatPotential = (p: string | null) => {
+  if (!p) return '—';
+  return p === 'class_consumption' ? 'Class Consumption' : 'Referral';
+};
 
 export default function MyCustomers() {
   const { user, role } = useAuth();
@@ -43,6 +50,8 @@ export default function MyCustomers() {
   const [poolFilter, setPoolFilter] = useState<string>('all');
   const [sortField, setSortField] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [fixedStatusMap, setFixedStatusMap] = useState<Record<string, string | null>>({});
+  const [remarkCache, setRemarkCache] = useState<Record<string, { text: string; date: string } | null>>({});
 
   const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
 
@@ -50,23 +59,12 @@ export default function MyCustomers() {
     fetchCustomers();
   }, [user]);
 
-  // Realtime subscription — auto-refresh when customers change
   useEffect(() => {
     const channel = supabase
       .channel('my-customers-realtime')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'customers' },
-        () => {
-          // Re-fetch on any INSERT, UPDATE, or DELETE
-          fetchCustomers();
-        }
-      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customers' }, () => fetchCustomers())
       .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return () => { supabase.removeChannel(channel); };
   }, [user]);
 
   const fetchCustomers = async () => {
@@ -80,8 +78,15 @@ export default function MyCustomers() {
         .limit(500);
 
       if (error) throw error;
-      setCustomers(data || []);
-      setFilteredCustomers(data || []);
+      // Cast to include potential which may not be in generated types yet
+      const rows = (data || []) as unknown as CustomerRow[];
+      setCustomers(rows);
+      setFilteredCustomers(rows);
+
+      // Batch-fetch fixed_status for all student IDs
+      if (rows.length > 0) {
+        fetchFixedStatuses(rows.map(c => c.student_id));
+      }
     } catch (error: any) {
       console.error('Error fetching customers:', error);
       toast.error('Failed to load customers');
@@ -89,6 +94,45 @@ export default function MyCustomers() {
       setIsLoading(false);
     }
   };
+
+  const fetchFixedStatuses = async (studentIds: string[]) => {
+    const statusMap: Record<string, string | null> = {};
+    // Fetch in batches of 20
+    for (let i = 0; i < studentIds.length; i += 20) {
+      const batch = studentIds.slice(i, i + 20);
+      const { data } = await supabase
+        .from('leads_database' as any)
+        .select('student_id, fixed_status')
+        .in('student_id', batch);
+      if (data) {
+        for (const row of data as any[]) {
+          statusMap[row.student_id] = row.fixed_status || null;
+        }
+      }
+    }
+    setFixedStatusMap(statusMap);
+  };
+
+  const fetchLastRemark = useCallback(async (customerId: string) => {
+    if (remarkCache[customerId] !== undefined) return;
+    try {
+      const { data, error } = await supabase
+        .from('customer_remarks')
+        .select('remark_text, created_at')
+        .eq('customer_id', customerId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!error && data) {
+        setRemarkCache(prev => ({ ...prev, [customerId]: { text: data.remark_text, date: data.created_at } }));
+      } else {
+        setRemarkCache(prev => ({ ...prev, [customerId]: null }));
+      }
+    } catch {
+      setRemarkCache(prev => ({ ...prev, [customerId]: null }));
+    }
+  }, [remarkCache]);
 
   useEffect(() => {
     let result = [...customers];
@@ -134,6 +178,15 @@ export default function MyCustomers() {
     if (consumption >= 1 && consumption <= 7) return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Pool 1-7</Badge>;
     if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
     return <Badge variant="outline">{consumption}</Badge>;
+  };
+
+  const getFixedBadge = (studentId: string) => {
+    const status = fixedStatusMap[studentId];
+    if (!status) return <Badge variant="outline" className="text-[10px] px-1.5">N/A</Badge>;
+    if (status.toLowerCase() === 'fixed') {
+      return <Badge className="bg-green-500/10 text-green-600 border-green-500/30 text-[10px] px-1.5"><Lock className="h-3 w-3 mr-0.5" />Fixed</Badge>;
+    }
+    return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px] px-1.5"><Unlock className="h-3 w-3 mr-0.5" />Unfixed</Badge>;
   };
 
   const handleSort = (field: string) => {
@@ -285,6 +338,8 @@ export default function MyCustomers() {
                     </TableHead>
                     <TableHead>Pool</TableHead>
                     <TableHead>Follow-up</TableHead>
+                    <TableHead>Potential</TableHead>
+                    <TableHead>Status</TableHead>
                     <TableHead className="cursor-pointer" onClick={() => handleSort('updated_at')}>
                       Last Updated {sortField === 'updated_at' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
@@ -323,8 +378,45 @@ export default function MyCustomers() {
                           <Badge variant="outline">{customer.follow_up_plan} / {customer.follow_up_day || '—'}</Badge>
                         ) : '—'}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {new Date(customer.updated_at).toLocaleDateString()}
+                      <TableCell>
+                        {customer.potential ? (
+                          <Badge variant="outline" className="text-[10px] px-1.5">
+                            <TrendingUp className="h-3 w-3 mr-0.5" />
+                            {formatPotential(customer.potential)}
+                          </Badge>
+                        ) : '—'}
+                      </TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        {getFixedBadge(customer.student_id)}
+                      </TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <HoverCard openDelay={200}>
+                          <HoverCardTrigger asChild>
+                            <span
+                              className="text-xs text-muted-foreground underline decoration-dotted cursor-help"
+                              onMouseEnter={() => fetchLastRemark(customer.id)}
+                            >
+                              {new Date(customer.updated_at).toLocaleDateString()}
+                            </span>
+                          </HoverCardTrigger>
+                          <HoverCardContent className="w-72" side="left">
+                            <div className="space-y-1">
+                              <p className="text-xs font-semibold text-foreground">Last Remark</p>
+                              {remarkCache[customer.id] === undefined ? (
+                                <p className="text-xs text-muted-foreground">Loading...</p>
+                              ) : remarkCache[customer.id] === null ? (
+                                <p className="text-xs text-muted-foreground italic">No remarks yet</p>
+                              ) : (
+                                <>
+                                  <p className="text-sm text-foreground">{remarkCache[customer.id]!.text}</p>
+                                  <p className="text-[10px] text-muted-foreground">
+                                    {new Date(remarkCache[customer.id]!.date).toLocaleString()}
+                                  </p>
+                                </>
+                              )}
+                            </div>
+                          </HoverCardContent>
+                        </HoverCard>
                       </TableCell>
                       <TableCell>
                         <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>

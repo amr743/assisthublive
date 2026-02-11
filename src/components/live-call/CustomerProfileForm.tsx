@@ -23,6 +23,7 @@ const customerSchema = z.object({
   follow_up_time: z.string().optional(),
   goal_type: z.enum(['work', 'learning_field', 'achievement']).optional(),
   goal_description: z.string().optional(),
+  potential: z.enum(['class_consumption', 'referral']).optional(),
   behavior_remark: z.string().optional(),
 });
 
@@ -53,6 +54,7 @@ export function CustomerProfileForm({ initialStudentId, onSuccess, onCancel }: C
       follow_up_time: '',
       goal_type: undefined,
       goal_description: '',
+      potential: undefined,
       behavior_remark: '',
     },
   });
@@ -80,9 +82,10 @@ export function CustomerProfileForm({ initialStudentId, onSuccess, onCancel }: C
           follow_up_time: data.follow_up_time || null,
           goal_type: data.goal_type || null,
           goal_description: data.goal_description || null,
+          potential: data.potential || null,
           behavior_remark: data.behavior_remark || null,
           created_by: user.id,
-        })
+        } as any)
         .select()
         .single();
 
@@ -279,6 +282,32 @@ export function CustomerProfileForm({ initialStudentId, onSuccess, onCancel }: C
                   )}
                 />
               </div>
+            </div>
+
+            {/* Potential */}
+            <div className="space-y-4">
+              <h3 className="font-medium text-foreground">Potential</h3>
+              <FormField
+                control={form.control}
+                name="potential"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Potential Type</FormLabel>
+                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select potential type" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="class_consumption">Class Consumption</SelectItem>
+                        <SelectItem value="referral">Referral</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
 
             {/* Behavior Remark */}
