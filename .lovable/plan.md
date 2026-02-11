@@ -1,123 +1,99 @@
 
-
-# Add Edit and Delete for Planner Tasks
+# Add Potential, Fixed/Unfixed, and Last Remark Hover to Customer Profiles
 
 ## Overview
 
-Add the ability for Senior Agents, Team Leaders, and Admins to edit and delete tasks and plans in the Planner page. Currently, tasks can only be created, started, and completed -- there is no way to modify or remove them.
-
-## What Changes
-
-- Each task card in "My Plan" and "Team Plans" will show Edit (pencil) and Delete (trash) buttons for authorized roles
-- Editing opens a dialog to change the task title, description, type, time, and duration
-- Deleting a task shows a confirmation dialog before removing it
-- Team Leaders and Admins can also delete an entire daily plan (all tasks) for a team member from the Team Plans tab
-- Agents and Trainees can only edit/delete their own manually-created tasks (not locked/published ones)
-
-## Who Can Edit/Delete
-
-| Role | Own Tasks | Team Member Tasks | Delete Entire Plan |
-|------|-----------|-------------------|-------------------|
-| Agent / Trainee | Own manual tasks only | No | No |
-| Senior Agent | Own tasks + small team tasks | Yes (small team) | Yes (small team) |
-| Team Leader | Own tasks + team tasks | Yes (team) | Yes (team) |
-| Admin | All tasks | All | All |
-
-Locked tasks (auto-generated follow-ups) cannot be deleted by agents but can be deleted by Senior Agents, Team Leaders, and Admins.
+This plan adds three features to the customer profile system:
+1. A **"Potential"** dropdown field (Class Consumption or Referral) on customer creation and profile card
+2. A **"Fixed/Unfixed"** status from the leads database, shown on the customer profile and My Customers table
+3. A **hover popup on "Last Updated"** in the My Customers table that shows the most recent remark added to that account
 
 ## Database Changes
 
-A new migration is needed to add a DELETE policy on the `daily_game_plans` table, since currently no role can delete plans:
+### 1. Add `potential` column to `customers` table
 
 ```sql
--- Allow admins to delete daily game plans
-CREATE POLICY "Admin can delete daily_game_plans"
-  ON public.daily_game_plans FOR DELETE
-  USING (has_role(auth.uid(), 'admin'::app_role));
-
--- Allow management hierarchy to delete plans for their members
-CREATE POLICY "Management can delete plans in hierarchy"
-  ON public.daily_game_plans FOR DELETE
-  USING (user_id IN (SELECT get_hierarchy_members(auth.uid())));
+ALTER TABLE public.customers
+  ADD COLUMN potential text DEFAULT NULL;
 ```
 
-The existing `game_plan_tasks` RLS already supports:
-- Admin DELETE via the existing "Admin can delete game_plan_tasks" policy
-- Management ALL via the "Management can manage all tasks in hierarchy" policy
-- Users UPDATE their own tasks via "Users can update their own tasks"
+Allowed values: `'class_consumption'` or `'referral'` (enforced in the UI, stored as text).
 
-A new policy is needed so agents can delete their own non-locked tasks:
+### 2. Add `fixed_status` column to `leads_database` table
 
 ```sql
--- Allow users to delete their own tasks
-CREATE POLICY "Users can delete their own tasks"
-  ON public.game_plan_tasks FOR DELETE
-  USING (auth.uid() = user_id);
+ALTER TABLE public.leads_database
+  ADD COLUMN fixed_status text DEFAULT NULL;
 ```
 
-## Technical Details
+This stores `'fixed'` or `'unfixed'` per lead, imported from the Excel file.
 
-### File: `src/pages/Planner.tsx`
+### 3. Update `search_lead_by_student_id` RPC
 
-1. **Add state for edit/delete dialogs**:
-   - `editingTask`: holds the task being edited (or null)
-   - `showEditDialog`: boolean
-   - `deletingTaskId`: task ID pending deletion confirmation
-   - `showDeleteConfirm`: boolean
-   - `deletingPlanMember`: member whose entire plan is being deleted
+Add `fixed_status` to the returned columns so the customer profile and search can display it:
 
-2. **Add `handleTaskEdit` function**:
-   - Updates the task in `game_plan_tasks` via Supabase
-   - Refreshes the plan after save
-   - Logs the action via `useAuditLog`
+```sql
+CREATE OR REPLACE FUNCTION public.search_lead_by_student_id(_student_id text)
+RETURNS TABLE(..., fixed_status text)
+```
 
-3. **Add `handleTaskDelete` function**:
-   - Deletes from `game_plan_tasks` by task ID
-   - Shows confirmation toast
-   - Refreshes plan after delete
-   - Logs the action
+## Frontend Changes
 
-4. **Add `handleDeleteEntirePlan` function** (Team Plans tab):
-   - Deletes all `game_plan_tasks` where `plan_id` matches
-   - Deletes the `daily_game_plans` record
-   - Refreshes team plans
-   - Logs the action
+### A. Customer Profile Form (`CustomerProfileForm.tsx`)
 
-5. **Update `renderTaskCard` function**:
-   - Add Edit (Pencil icon) and Delete (Trash2 icon) buttons next to existing Start/Complete buttons
-   - Show based on role permissions:
-     - If `readonly` is false (own plan): show for all roles on own manual tasks; show for senior_agent/team_leader/admin on all tasks
-     - If `readonly` is true (team view): show for senior_agent/team_leader/admin only
-   - Locked tasks show delete only for management roles
-   - Completed tasks show delete but not edit
+Add a new **"Potential"** dropdown field in the creation form between the Goal section and Behavior Remark:
+- Label: "Potential"
+- Options: "Class Consumption", "Referral"
+- Saved as `potential` column on the `customers` table
 
-6. **Add Edit Task Dialog**:
-   - Pre-fills with current task values (title, description, type, time, duration)
-   - Save button calls `handleTaskEdit`
-   - Reuses the same form layout as "Add Task" dialog
+### B. Customer Profile Card (`CustomerProfileCard.tsx`)
 
-7. **Add Delete Confirmation Dialog**:
-   - Shows task title being deleted
-   - "Delete" and "Cancel" buttons
-   - Red destructive styling
+1. **Show "Potential"** as a new info row (with a TrendingUp icon) below the Goal section, displaying "Class Consumption" or "Referral" or "Not set"
+2. **Show "Fixed/Unfixed" status** from the leads database:
+   - On mount, fetch the lead record via `search_lead_by_student_id` using the customer's `student_id`
+   - Display a badge: green "Fixed" or orange "Unfixed" or gray "N/A"
+   - Shown next to or below the Student Level/Consumption grid
 
-8. **Update Team Plans section**:
-   - Add a "Delete Plan" button (Trash2 icon) next to "Create Plan" and "AI" buttons for each team member who has tasks
-   - Only visible for roles with `canPublish` permission
-   - Triggers `handleDeleteEntirePlan` with confirmation
+### C. My Customers Table (`MyCustomers.tsx`)
 
-### File changes summary
+1. **Add "Potential" column** to the table between "Follow-up" and "Last Updated"
+2. **Hover on "Last Updated"** cell shows a `HoverCard` popup containing:
+   - The most recent remark text from `customer_remarks` for that customer
+   - The remark date
+   - If no remarks exist, shows "No remarks yet"
+   - Data is fetched on hover (lazy-loaded) to avoid bulk queries
+3. **Add "Fixed/Unfixed" column** to the table:
+   - Fetched in bulk via a new approach: after loading customers, batch-fetch lead records for all student IDs using a server-side function or individual lookups
+   - Display as a small badge in the table
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Add edit/delete task handlers, edit dialog, delete confirmation dialog, update renderTaskCard with action buttons, add "Delete Plan" to team member rows |
-| SQL Migration | Add DELETE policies for `daily_game_plans` and `game_plan_tasks` |
+### D. Leads Importer (`LeadsImporter.tsx`)
 
-## User Experience After This Change
+Update `parseExcelData` to also extract a "fixed/unfixed" column from the Excel file:
+- Look for column names like "fixed", "unfixed", "fixed/unfixed", "fixstatus", "fix_status"
+- Map to `fixed_status` field
+- Include in the upsert to `leads_database`
 
-- In "My Plan" tab: each task card shows small Edit and Delete icons on the right side
-- Clicking Edit opens a dialog pre-filled with the task details; user modifies and saves
-- Clicking Delete shows a confirmation: "Delete task 'Lead Work - Pool 0'?" with Cancel/Delete buttons
-- In "Team Plans" tab: expanded task cards for team members also show Edit/Delete for authorized roles
-- Each team member row shows a "Delete Plan" button (trash icon) next to "Create Plan" to wipe all tasks for that day
-- All operations are logged to audit history
+### E. Customer Type Update (`CustomerSearch.tsx`)
+
+Add `potential` to the `Customer` interface.
+
+## File Change Summary
+
+| File | Action | Description |
+|------|--------|-------------|
+| SQL Migration | New | Add `potential` to `customers`, `fixed_status` to `leads_database`, update RPC |
+| `src/components/live-call/CustomerSearch.tsx` | Edit | Add `potential` to `Customer` interface |
+| `src/components/live-call/CustomerProfileForm.tsx` | Edit | Add "Potential" dropdown field |
+| `src/components/live-call/CustomerProfileCard.tsx` | Edit | Show Potential field and Fixed/Unfixed badge from leads DB |
+| `src/pages/MyCustomers.tsx` | Edit | Add Potential column, Fixed/Unfixed column, HoverCard on Last Updated with latest remark |
+| `src/components/sharepoint/LeadsImporter.tsx` | Edit | Parse and import `fixed_status` column from Excel |
+
+## User Experience
+
+- **Creating a customer**: The form now includes a "Potential" dropdown (Class Consumption / Referral)
+- **Viewing a profile**: The profile card shows Potential type and a Fixed/Unfixed badge pulled from the leads database
+- **My Customers table**: 
+  - New "Potential" column shows the type
+  - New "Status" column shows Fixed/Unfixed badge
+  - Hovering over the "Last Updated" date shows a popup with the last remark text and date
+- **Leads import**: The Excel importer now picks up the "Fixed/Unfixed" column and stores it in the leads database
