@@ -22,6 +22,7 @@ export interface Customer {
   student_level: string | null;
   class_consumption_pct: number | null;
   pool_category: string | null;
+  potential: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;

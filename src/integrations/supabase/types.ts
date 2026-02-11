@@ -3128,6 +3128,7 @@ export type Database = {
           class_consumption_this_month: number
           class_consumption_total: number
           cm_name: string
+          fixed_status: string
           follow_up_status: string
           id: string
           last_contact_date: string
