@@ -41,6 +41,8 @@ interface TicketData {
   submitted_by: string;
   assigned_to: string | null;
   assigned_by: string | null;
+  submitter_crm_name?: string;
+  customer_student_id?: string;
 }
 
 export default function Tickets() {
@@ -87,13 +89,44 @@ export default function Tickets() {
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      
+
+      const ticketRows: TicketData[] = data || [];
+
+      // Resolve submitter CRM names
+      const submitterIds = [...new Set(ticketRows.map(t => t.submitted_by).filter(Boolean))];
+      const profileMap: Record<string, string> = {};
+      if (submitterIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, crm_name')
+          .in('id', submitterIds);
+        (profiles || []).forEach(p => { profileMap[p.id] = p.crm_name || 'Unknown'; });
+      }
+
+      // Resolve customer student IDs
+      const customerIds = [...new Set(ticketRows.map(t => t.customer_id).filter(Boolean))] as string[];
+      const customerMap: Record<string, string> = {};
+      if (customerIds.length > 0) {
+        const { data: customers } = await supabase
+          .from('customers')
+          .select('id, student_id')
+          .in('id', customerIds);
+        (customers || []).forEach(c => { customerMap[c.id] = c.student_id; });
+      }
+
+      // Enrich tickets
+      const enriched = ticketRows.map(t => ({
+        ...t,
+        submitter_crm_name: profileMap[t.submitted_by] || undefined,
+        customer_student_id: t.customer_id ? customerMap[t.customer_id] || undefined : undefined,
+      }));
+
       // Separate own tickets and assigned tickets for seniors/coaches
       if (isSeniorOrCoach) {
-        setTickets((data || []).filter(t => t.submitted_by === user.id));
-        setAssignedTickets((data || []).filter(t => t.assigned_to === user.id));
+        setTickets(enriched.filter(t => t.submitted_by === user.id));
+        setAssignedTickets(enriched.filter(t => t.assigned_to === user.id));
       } else {
-        setTickets(data || []);
+        setTickets(enriched);
       }
     } catch (error) {
       console.error('Error fetching tickets:', error);
@@ -225,6 +258,18 @@ export default function Tickets() {
                 <p className="text-sm text-muted-foreground">
                   {typeLabels[ticket.ticket_type] || ticket.ticket_type} • {format(new Date(ticket.created_at), 'MMM d, h:mm a')}
                 </p>
+                <div className="flex items-center gap-2 mt-1 flex-wrap">
+                  {ticket.submitter_crm_name && (
+                    <Badge variant="outline" className="text-xs bg-accent/30 border-accent">
+                      Submitted by: {ticket.submitter_crm_name}
+                    </Badge>
+                  )}
+                  {ticket.customer_student_id && (
+                    <Badge variant="outline" className="text-xs bg-primary/10 border-primary/30 text-primary">
+                      Customer: {ticket.customer_student_id}
+                    </Badge>
+                  )}
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-2">
