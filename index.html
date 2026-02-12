@@ -26,9 +26,16 @@
   <meta property="og:description" content="51Talk Ault Assisthub">
   <meta name="twitter:description" content="51Talk Ault Assisthub">
 
-  <!-- Preconnect to Google Fonts for faster loading -->
+  <!-- Preconnect to external origins to reduce chain latency -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.gpteng.co" crossorigin />
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
+  <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
+  <link rel="dns-prefetch" href="https://cdn.gpteng.co" />
+
+  <!-- Preload critical Inter font to break CSS→API→woff2 chain -->
+  <link rel="preload" href="https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2" as="font" type="font/woff2" crossorigin />
 
   <!-- Non-render-blocking Google Fonts -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'" />
