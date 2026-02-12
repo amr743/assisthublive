@@ -1,54 +1,43 @@
 
 
-## Team Ticket Visibility for Team Leaders
+## Daily Leads Database Refresh with Stale Record Cleanup
 
-### Problem
-Currently, Team Leaders cannot see tickets submitted by their team members. The RLS policy `Management can view all tickets` uses `has_role_or_higher(auth.uid(), 2)` which requires level 2 or above (Admin, BLM, OM). Team Leaders are level 3, so they are excluded.
+### What Changes
+When you upload a new daily leads file, the system will:
+1. **Update** all existing leads that match by Student ID (already works)
+2. **Insert** new leads not previously in the system (already works)
+3. **Delete** leads from the old upload that are NOT in the new file -- automatically cleaning up stale data
+4. **Preserve customer profile links** -- customer profiles linked via Student ID remain intact; only the raw `leads_database` rows are removed, not the `customers` records
 
-Additionally, the ticket list does not display:
-- **Who submitted** the ticket (by CRM name)
-- **Which customer** the ticket is linked to (by customer ID/name)
+### How It Works
 
-### Changes Required
-
-#### 1. Database: Add RLS Policy for Team Leaders
-Add a new SELECT policy on the `tickets` table so Team Leaders can view tickets submitted by members of their team:
-
-```sql
-CREATE POLICY "Team leaders can view team tickets"
-ON public.tickets FOR SELECT
-TO authenticated
-USING (
-  has_role(auth.uid(), 'team_leader'::app_role)
-  AND submitted_by IN (
-    SELECT get_team_member_ids(get_user_team_id(auth.uid()))
-  )
-);
-```
-
-#### 2. Frontend: Fetch and Display Submitter CRM Name
-In `src/pages/Tickets.tsx`:
-- After fetching tickets, resolve `submitted_by` UUIDs to CRM names by querying the `profiles` table
-- Display the submitter's CRM name on each ticket row (e.g., "Submitted by: AgentCRMName")
-- Store a lookup map of `user_id -> crm_name` in state
-
-#### 3. Frontend: Display Customer ID When Present
-In `src/pages/Tickets.tsx`:
-- When `customer_id` is not null, fetch the customer's `student_id` from the `customers` table
-- Display a badge or label like "Customer: [student_id]" on the ticket row
-- This indicates the ticket was submitted from a specific customer profile
-
-#### 4. Frontend: Update Ticket Interface and Rendering
-- Extend the `TicketData` interface to include resolved `submitter_crm_name` and `customer_student_id` fields
-- Update `renderTicketList` to show these new fields beneath the existing ticket info line
+After the import finishes upserting all new leads:
+- The system collects all Student IDs from today's uploaded file
+- It queries the `leads_database` for any records whose `student_id` is NOT in today's file
+- Those stale records are deleted from `leads_database`
+- Customer profiles (`customers` table) are NOT deleted -- they stay linked and accessible
+- The import summary will show how many stale records were removed
 
 ### Technical Details
 
-**Files to modify:**
-- `src/pages/Tickets.tsx` -- main ticket list page (add profile/customer lookups, update rendering)
-- New database migration -- add Team Leader RLS policy
+**File modified:** `src/components/sharepoint/LeadsImporter.tsx`
 
-**No changes needed to:**
-- `SubmitTicketDialog` -- already correctly passes `customerId` when submitting from a customer profile
-- `TicketDetailDialog` -- already shows ticket details
+**New Phase added between Phase 2 (profile sync) and Phase 3 (logging):**
 
+```text
+Phase 2.5: Cleanup stale leads
+  1. Collect all student_id values from the uploaded file into a Set
+  2. Query leads_database for all existing student_ids
+  3. Identify student_ids present in DB but NOT in today's file
+  4. Delete those stale rows from leads_database in batches
+  5. Track count of removed records in the import result
+```
+
+**ImportResult interface update:**
+- Add `removed: number` field to track how many stale leads were cleaned up
+
+**UI update:**
+- Add a "Removed" counter in the results grid showing how many old leads were cleaned up
+- Update toast messages to include removal count
+
+**No database migration needed** -- this is purely a frontend logic change using existing delete permissions on `leads_database`.
