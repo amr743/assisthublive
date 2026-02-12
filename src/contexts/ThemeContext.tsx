@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './AuthContext';
 
@@ -74,6 +74,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       }
     }
   };
+
+  const themeCssLoaded = useRef(false);
+
+  // Dynamically load theme CSS when a non-default theme is selected
+  useEffect(() => {
+    const needsThemeCss = ['ocean', 'forest', 'sunset', 'professional'].includes(theme);
+    if (needsThemeCss && !themeCssLoaded.current) {
+      import('@/styles/themes.css');
+      themeCssLoaded.current = true;
+    }
+  }, [theme]);
 
   // Apply theme class to document
   useEffect(() => {
