@@ -980,6 +980,7 @@ export type Database = {
           name: string
           phone: string
           pool_category: string | null
+          potential: string | null
           student_id: string
           student_level: string | null
           updated_at: string
@@ -999,6 +1000,7 @@ export type Database = {
           name: string
           phone: string
           pool_category?: string | null
+          potential?: string | null
           student_id: string
           student_level?: string | null
           updated_at?: string
@@ -1018,6 +1020,7 @@ export type Database = {
           name?: string
           phone?: string
           pool_category?: string | null
+          potential?: string | null
           student_id?: string
           student_level?: string | null
           updated_at?: string
