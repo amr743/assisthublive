@@ -126,7 +126,7 @@ export default function Auth() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary/20 via-background to-secondary/20 flex items-center justify-center p-4">
+    <main className="min-h-screen bg-gradient-to-br from-primary/20 via-background to-secondary/20 flex items-center justify-center p-4">
       {/* Password Change Dialog for First Login */}
       <PasswordChangeDialog
         open={showPasswordChange}
@@ -194,6 +194,6 @@ export default function Auth() {
           </Alert>
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }
