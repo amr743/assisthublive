@@ -37,7 +37,8 @@ Phase 2.5: Cleanup stale leads
 - Add `removed: number` field to track how many stale leads were cleaned up
 
 **UI update:**
-- Add a "Removed" counter in the results grid showing how many old leads were cleaned up
+- Add a "Removed" counter (in blue) in the results grid showing how many old leads were cleaned up
 - Update toast messages to include removal count
 
 **No database migration needed** -- this is purely a frontend logic change using existing delete permissions on `leads_database`.
+
