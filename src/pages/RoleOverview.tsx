@@ -448,7 +448,7 @@ export default function RoleOverview() {
         </Card>
       )}
 
-      <Tabs defaultValue={isTeamLeaderRole ? 'team-profile' : 'hierarchy'} className="space-y-4">
+      <Tabs defaultValue={['team_leader', 'senior_agent', 'coach'].includes(role) ? 'small-teams' : 'hierarchy'} className="space-y-4">
         <TabsList>
           <TabsTrigger value="hierarchy">
             <GitBranch className="mr-2 h-4 w-4" />
@@ -476,7 +476,7 @@ export default function RoleOverview() {
               Team Profile
             </TabsTrigger>
           )}
-          {(role === 'admin' || role === 'team_leader') && (
+          {(['admin', 'team_leader', 'senior_agent', 'coach', 'operation_manager', 'business_line_manager'].includes(role)) && (
             <TabsTrigger value="small-teams">
               <UsersRound className="mr-2 h-4 w-4" />
               Small Teams
