@@ -29,6 +29,7 @@ interface ImportResult {
   imported: number;
   updated: number;
   failed: number;
+  removed: number;
   profilesCreated: number;
   profilesUpdated: number;
   errors: string[];
@@ -182,6 +183,7 @@ export function LeadsImporter() {
       imported: 0,
       updated: 0,
       failed: 0,
+      removed: 0,
       profilesCreated: 0,
       profilesUpdated: 0,
       errors: [],
@@ -304,6 +306,45 @@ export function LeadsImporter() {
       setProgress(50 + Math.round(((i + batch.length) / allParsedData.length) * 50));
     }
 
+    // Phase 2.5: Cleanup stale leads not in today's file
+    setProgressLabel('Cleaning up stale leads...');
+    const uploadedStudentIds = new Set(allParsedData.map(l => l.student_id));
+    try {
+      // Fetch all existing student_ids from leads_database
+      let allExistingIds: string[] = [];
+      let from = 0;
+      const pageSize = 1000;
+      while (true) {
+        const { data: page } = await supabase
+          .from('leads_database')
+          .select('student_id')
+          .range(from, from + pageSize - 1);
+        if (!page || page.length === 0) break;
+        allExistingIds.push(...page.map((r: any) => r.student_id));
+        if (page.length < pageSize) break;
+        from += pageSize;
+      }
+
+      const staleIds = allExistingIds.filter(id => !uploadedStudentIds.has(id));
+
+      // Delete stale records in batches
+      const deleteBatchSize = 100;
+      for (let i = 0; i < staleIds.length; i += deleteBatchSize) {
+        const batch = staleIds.slice(i, i + deleteBatchSize);
+        const { error } = await supabase
+          .from('leads_database')
+          .delete()
+          .in('student_id', batch);
+        if (!error) {
+          importResult.removed += batch.length;
+        } else {
+          console.error('Stale cleanup error:', error.message);
+        }
+      }
+    } catch (err: any) {
+      console.error('Stale leads cleanup failed:', err.message);
+    }
+
     // Phase 3: Log to data_flow_logs
     const elapsed = Date.now() - startTime;
     try {
@@ -323,9 +364,9 @@ export function LeadsImporter() {
     setProgressLabel('');
 
     if (importResult.failed === 0) {
-      toast.success(`Imported ${importResult.imported} leads. Created ${importResult.profilesCreated} profiles, updated ${importResult.profilesUpdated}.`);
+      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale. Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
     } else {
-      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
+      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale. Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
     }
   };
 
@@ -464,7 +505,7 @@ export function LeadsImporter() {
         {/* Results */}
         {result && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-primary">{result.imported}</p>
                 <p className="text-xs text-muted-foreground">Leads Imported</p>
@@ -474,11 +515,15 @@ export function LeadsImporter() {
                 <p className="text-xs text-muted-foreground">Failed</p>
               </div>
               <div className="bg-muted/50 rounded-lg p-3 text-center">
-                <p className="text-2xl font-bold text-green-600">{result.profilesCreated}</p>
+                <p className="text-2xl font-bold text-accent-foreground">{result.removed}</p>
+                <p className="text-xs text-muted-foreground">Stale Removed</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-primary">{result.profilesCreated}</p>
                 <p className="text-xs text-muted-foreground">Profiles Created</p>
               </div>
               <div className="bg-muted/50 rounded-lg p-3 text-center">
-                <p className="text-2xl font-bold text-amber-600">{result.profilesUpdated}</p>
+                <p className="text-2xl font-bold text-muted-foreground">{result.profilesUpdated}</p>
                 <p className="text-xs text-muted-foreground">Profiles Updated</p>
               </div>
             </div>
