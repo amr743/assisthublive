@@ -43,6 +43,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { StatusSelector } from '@/components/dashboard/StatusSelector';
 import logo51Talk from '@/assets/51talk-logo.jpg';
 import { useTranslation } from '@/hooks/useTranslation';
+import { TAB_ACCESS, canAccessByRole } from '@/lib/accessControl';
 
 const roleLabels: Record<AppRole, string> = {
   business_line_manager: 'Business Line Manager',
@@ -79,26 +80,6 @@ const navTranslationKeys: Record<string, string> = {
   'planner': 'nav.planner',
   'system-settings': 'nav.systemSettings',
   'sharepoint-database': 'nav.sharepointDatabase',
-};
-
-// Define tab access permissions based on role
-const tabPermissions: Record<string, AppRole[]> = {
-  'start-live-call': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'my-customers': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'monitor': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
-  'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'coaching-hub': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'tickets': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
-  'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
-  'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'role-overview': ['admin', 'business_line_manager', 'operation_manager', 'team_leader'],
-  'admin-dashboard': ['admin'],
-  'planner': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'system-settings': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'sharepoint-database': ['admin'],
 };
 
 interface NavItem {
@@ -154,9 +135,8 @@ export function AppSidebar() {
   const { t } = useTranslation();
 
   const hasAccess = (slug: string) => {
-    if (slug === 'dashboard') return true;
-    const allowedRoles = tabPermissions[slug];
-    return allowedRoles ? allowedRoles.includes(role) : false;
+    const allowedRoles = TAB_ACCESS[slug];
+    return canAccessByRole(role, allowedRoles);
   };
 
   const filteredMainNav = mainNavItems.filter(item => hasAccess(item.slug));
