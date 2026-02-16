@@ -8,6 +8,8 @@
 [build.environment]
   NODE_VERSION = "18"
 
+
+
 # SPA Routing - All routes redirect to index.html
 [[redirects]]
   from = "/*"

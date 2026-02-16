@@ -43,8 +43,20 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   };
 
   const uploadFile = async (file: File) => {
-    const allowedTypes = ['audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm', 'audio/x-m4a'];
-    if (!allowedTypes.includes(file.type)) {
+    const allowedMimeTypes = new Set([
+      'audio/mpeg',
+      'audio/wav',
+      'audio/wave',
+      'audio/x-wav',
+      'audio/vnd.wave',
+      'audio/mp4',
+      'audio/webm',
+      'audio/x-m4a',
+    ]);
+    const allowedExtensions = new Set(['mp3', 'wav', 'm4a', 'webm', 'mp4']);
+    const fileExtension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const isAllowedType = allowedMimeTypes.has(file.type) || allowedExtensions.has(fileExtension);
+    if (!isAllowedType) {
       toast({
         title: 'Invalid file type',
         description: 'Please upload MP3, WAV, M4A, or WebM files only.',
