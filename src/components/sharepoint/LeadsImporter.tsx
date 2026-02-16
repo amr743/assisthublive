@@ -215,7 +215,7 @@ export function LeadsImporter() {
                 import_batch_id: crypto.randomUUID(),
                 import_date: new Date().toISOString().split('T')[0],
                 updated_at: new Date().toISOString(),
-              } as any, { onConflict: 'student_id' });
+              }, { onConflict: 'student_id' });
 
           if (error) {
             importResult.failed++;
