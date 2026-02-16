@@ -663,7 +663,7 @@ Deno.serve(async (req) => {
     // ── Step 4: Trigger embedding generation (fire-and-forget) ──
     if (stats.articlesInserted > 0) {
       console.log('Triggering embedding generation for new articles...');
-      EdgeRuntime.waitUntil((async () => {
+      (async () => {
         try {
           const { data: newArticles } = await adminClient
             .from('knowledge_articles')
@@ -685,7 +685,7 @@ Deno.serve(async (req) => {
         } catch (e) {
           console.error('Embedding batch trigger failed:', e);
         }
-      })());
+      })().catch((e: unknown) => console.error('Background embedding task failed:', e));
     }
 
     const result = {

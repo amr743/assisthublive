@@ -100,20 +100,20 @@ serve(async (req) => {
     const blendedResults = blendResults(keywordResults, vectorResults, limit);
 
     // Log search query for analytics
-    await adminClient.from("kb_search_queries").insert({
+    await Promise.resolve(adminClient.from("kb_search_queries").insert({
       user_id: userId,
       query_text: query.substring(0, 500),
       results_count: blendedResults.length,
-    }).then(() => {}).catch(err => console.error("Failed to log search:", err));
+    })).then(() => {}).catch((err: unknown) => console.error("Failed to log search:", err));
 
     // Log usage event
-    await adminClient.from("kb_usage_events").insert({
+    await Promise.resolve(adminClient.from("kb_usage_events").insert({
       user_id: userId,
       event_type: "search",
       query_text: query.substring(0, 500),
       results_count: blendedResults.length,
       had_results: blendedResults.length > 0,
-    }).then(() => {}).catch(err => console.error("Failed to log usage:", err));
+    })).then(() => {}).catch((err: unknown) => console.error("Failed to log usage:", err));
 
     return new Response(
       JSON.stringify({
