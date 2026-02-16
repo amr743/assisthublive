@@ -91,7 +91,8 @@ export function DPRReportTable({
       }
 
       if (dprData && dprData.length > 0) {
-        setData(dprData as DPRData[]);
+        // Deduplicate: show one row per agent with the latest/best numbers merged
+        setData(deduplicateByAgent(dprData as DPRData[]));
       } else {
         // Fall back to agent_metrics
         await fetchFromAgentMetrics();
@@ -101,6 +102,46 @@ export function DPRReportTable({
     } finally {
       setIsLoading(false);
     }
+  };
+
+  /**
+   * Merge multiple DPR rows for the same agent into a single row,
+   * keeping the most recent non-zero value for each metric field.
+   * This prevents duplicate CRM names from appearing when separate
+   * imports (class_consumption, sop, referrals) create different rows.
+   */
+  const deduplicateByAgent = (rows: DPRData[]): DPRData[] => {
+    const agentMap = new Map<string, DPRData>();
+
+    // Rows are ordered by report_date descending, so the first occurrence
+    // of each agent has the newest date.  Walk through all rows and merge
+    // non-zero values into the first (latest) row for each agent.
+    for (const row of rows) {
+      const existing = agentMap.get(row.agent_id);
+      if (!existing) {
+        // Clone so we don't mutate the original array element
+        agentMap.set(row.agent_id, { ...row });
+      } else {
+        // Merge: prefer existing (latest) non-zero values, fill zeros
+        // from older rows that may have the data from a different import.
+        if (!existing.total_leads && row.total_leads) existing.total_leads = row.total_leads;
+        if (!existing.class_12_plus_pct && row.class_12_plus_pct) existing.class_12_plus_pct = row.class_12_plus_pct;
+        if (!existing.referral_leads_achieved && row.referral_leads_achieved) existing.referral_leads_achieved = row.referral_leads_achieved;
+        if (!existing.referral_leads_target && row.referral_leads_target) existing.referral_leads_target = row.referral_leads_target;
+        if (!existing.referral_paid_achieved && row.referral_paid_achieved) existing.referral_paid_achieved = row.referral_paid_achieved;
+        if (!existing.sop_first_call_total && row.sop_first_call_total) existing.sop_first_call_total = row.sop_first_call_total;
+        if (!existing.sop_first_call_pct && row.sop_first_call_pct) existing.sop_first_call_pct = row.sop_first_call_pct;
+        if (!existing.sop_absence_total && row.sop_absence_total) existing.sop_absence_total = row.sop_absence_total;
+        if (!existing.sop_absence_pct && row.sop_absence_pct) existing.sop_absence_pct = row.sop_absence_pct;
+        if (!existing.sop_class_interruption_total && row.sop_class_interruption_total) existing.sop_class_interruption_total = row.sop_class_interruption_total;
+        if (!existing.sop_class_interruption_pct && row.sop_class_interruption_pct) existing.sop_class_interruption_pct = row.sop_class_interruption_pct;
+        if (!existing.sop_total_score && row.sop_total_score) existing.sop_total_score = row.sop_total_score;
+        if (!existing.quality_score && row.quality_score) existing.quality_score = row.quality_score;
+        if (!existing.total_audits && row.total_audits) existing.total_audits = row.total_audits;
+      }
+    }
+
+    return Array.from(agentMap.values());
   };
 
   const fetchFromAgentMetrics = async () => {
@@ -155,12 +196,12 @@ export function DPRReportTable({
       };
     });
 
-    // Filter by agentIds if provided
+  // Filter by agentIds if provided
     const filteredData = agentIds && agentIds.length > 0
       ? dprData.filter(d => agentIds.includes(d.agent_id))
       : dprData;
 
-    setData(filteredData);
+    setData(deduplicateByAgent(filteredData));
   };
 
   const handleSort = (field: keyof DPRData) => {
