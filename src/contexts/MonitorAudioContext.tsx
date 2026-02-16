@@ -108,6 +108,31 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
   }, []);
 
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+
+    if (!state.audioUrl) {
+      el.pause();
+      el.src = '';
+      return;
+    }
+
+    if (el.src !== state.audioUrl) {
+      el.pause();
+      el.currentTime = 0;
+      el.src = state.audioUrl;
+      el.load();
+    }
+  }, [state.audioUrl]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.volume = state.volume;
+    el.playbackRate = state.playbackRate;
+  }, [state.volume, state.playbackRate]);
+
   // Attach event listeners to audio element
   useEffect(() => {
     const el = audioRef.current;

@@ -66,6 +66,22 @@ function getAdminClient() {
   );
 }
 
+async function downloadAudioFromSignedUrl(audioUrl: string): Promise<string> {
+  const response = await fetch(audioUrl);
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Failed to fetch signed audio URL: ${response.status} - ${errorText}`);
+  }
+
+  const arrayBuffer = await response.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+  const audioBase64 = base64Encode(bytes);
+
+  const sizeMB = (bytes.length / (1024 * 1024)).toFixed(1);
+  console.log(`Downloaded ${sizeMB}MB audio via signed URL, base64 length: ${audioBase64.length}`);
+
+  return audioBase64;
+}
 // Quality analysis system prompt (same v2.2 framework used in analyze-call-quality)
 const QUALITY_PROMPT = `You are an AI Quality Analyst for 51Talk Adult LOB. Evaluate calls using Calibrated SOP Rules & Scoring Logic v2.2.
 
@@ -125,7 +141,7 @@ serve(async (req) => {
       });
     }
 
-    const { audioBase64: directBase64, storagePath, bucket, agentId, customerId, studentId, studentName, agentName } = await req.json();
+    const { audioBase64: directBase64, storagePath, bucket, audioUrl, agentId, customerId, studentId, studentName, agentName } = await req.json();
 
     if (!agentId) {
       return new Response(JSON.stringify({ error: 'agentId is required' }), {
@@ -134,24 +150,38 @@ serve(async (req) => {
     }
 
     const adminClient = getAdminClient();
+    if (!Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) {
+      console.warn('SUPABASE_SERVICE_ROLE_KEY not configured - admin operations may fail');
+    }
 
     // Resolve audio: prefer storage download over direct base64
     let audioBase64: string;
     if (storagePath && bucket) {
       console.log(`Downloading audio from storage: ${bucket}/${storagePath}`);
-      const { data: fileData, error: dlError } = await adminClient.storage
-        .from(bucket)
-        .download(storagePath);
-      if (dlError || !fileData) {
-        throw new Error(`Failed to download audio: ${dlError?.message || 'No data'}`);
+      try {
+        const { data: fileData, error: dlError } = await adminClient.storage
+          .from(bucket)
+          .download(storagePath);
+        if (dlError || !fileData) {
+          throw new Error(`Failed to download audio: ${dlError?.message || 'No data'}`);
+        }
+        const arrayBuffer = await fileData.arrayBuffer();
+        audioBase64 = base64Encode(new Uint8Array(arrayBuffer));
+        console.log(`Downloaded audio, base64 length: ${audioBase64.length}`);
+      } catch (storageError) {
+        if (audioUrl) {
+          console.warn("Storage download failed, trying signed URL fallback:", storageError);
+          audioBase64 = await downloadAudioFromSignedUrl(audioUrl);
+        } else {
+          throw storageError;
+        }
       }
-      const arrayBuffer = await fileData.arrayBuffer();
-      audioBase64 = base64Encode(new Uint8Array(arrayBuffer));
-      console.log(`Downloaded audio, base64 length: ${audioBase64.length}`);
+    } else if (audioUrl) {
+      audioBase64 = await downloadAudioFromSignedUrl(audioUrl);
     } else if (directBase64) {
       audioBase64 = directBase64;
     } else {
-      return new Response(JSON.stringify({ error: 'Provide { storagePath, bucket } or { audioBase64 }' }), {
+      return new Response(JSON.stringify({ error: 'Provide { storagePath, bucket }, { audioUrl }, or { audioBase64 }' }), {
         status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
