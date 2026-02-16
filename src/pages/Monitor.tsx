@@ -6,6 +6,7 @@ import { RemarkAuditTab } from '@/components/monitor/RemarkAuditTab';
 import { QualityScorecardTab } from '@/components/monitor/QualityScorecardTab';
 import { CoachingTicketTab } from '@/components/monitor/CoachingTicketTab';
 import { PersistentAudioBar } from '@/components/monitor/PersistentAudioBar';
+import { BackendAudioPlayer } from '@/components/monitor/BackendAudioPlayer';
 import { DiagnosticsPanel } from '@/components/monitor/DiagnosticsPanel';
 import { MonitorAudioProvider } from '@/contexts/MonitorAudioContext';
 import { CoachingPoint } from '@/components/monitor/CoachingPointsList';
@@ -117,6 +118,7 @@ export default function Monitor() {
 
         {/* Persistent audio player bar - stays visible across all tabs */}
         <PersistentAudioBar />
+        <BackendAudioPlayer />
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="grid w-full grid-cols-4">
