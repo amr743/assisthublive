@@ -10,6 +10,7 @@ import { DiagnosticsPanel } from '@/components/monitor/DiagnosticsPanel';
 import { MonitorAudioProvider } from '@/contexts/MonitorAudioContext';
 import { CoachingPoint } from '@/components/monitor/CoachingPointsList';
 import { ActionItem } from '@/components/monitor/ActionItemsList';
+import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useApiDiagnostics } from '@/hooks/useApiDiagnostics';
@@ -23,7 +24,7 @@ export default function Monitor() {
   const [activeTab, setActiveTab] = useState('upload');
   const { logAction } = useAuditLog();
   const { apiCalls, clearLogs, addLog } = useApiDiagnostics();
-  
+
   // Call Upload & Analysis State
   const [auditData, setAuditData] = useState({
     audioUrl: '',
@@ -55,7 +56,7 @@ export default function Monitor() {
     coachingMinutes: 15,
   });
 
-  // Calculate overall score from scorecard
+  // Calculate overall score from scorecard (weighted)
   const calculateOverallScore = () => {
     const items = Object.values(scorecardData);
     const evaluated = items.filter((i) => i.passed !== null);
@@ -63,7 +64,46 @@ export default function Monitor() {
     return evaluated.length > 0 ? Math.round((passed.length / evaluated.length) * 100) : 0;
   };
 
-  const handleCoachingSubmit = () => {
+  // Save a call_audits record and return the audit id
+  const saveCallAuditRecord = async (): Promise<string | null> => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user || !auditData.agentId) return null;
+
+      const overallScore = calculateOverallScore();
+
+      const { data: audit, error } = await supabase
+        .from('call_audits')
+        .insert({
+          auditor_id: user.id,
+          agent_id: auditData.agentId,
+          customer_id: auditData.customerId || null,
+          student_id: auditData.studentId || null,
+          audio_url: auditData.audioUrl || null,
+          transcript: auditData.transcript || null,
+          ai_analysis: auditData.analysis || null,
+          remark_screenshot_url: remarkData.screenshotUrl || null,
+          remark_audit_result: remarkData.remarkAnalysis || null,
+          scorecard_data: scorecardData as any,
+          coaching_data: coachingData as any,
+          overall_score: overallScore,
+          status: 'completed' as const,
+        } as any)
+        .select('id')
+        .single();
+
+      if (error) {
+        console.error('Error saving call audit:', error);
+        return null;
+      }
+      return audit?.id || null;
+    } catch (err) {
+      console.error('Error saving call audit:', err);
+      return null;
+    }
+  };
+
+  const handleCoachingSubmit = async () => {
     logAction('submit_coaching_ticket', `Coaching ticket submitted for ${auditData.agentName}`, 'coaching_ticket', undefined, {
       agentId: auditData.agentId,
       agentName: auditData.agentName,
@@ -95,7 +135,7 @@ export default function Monitor() {
       coachingMinutes: 15,
     });
     setActiveTab('upload');
-    
+
     toast({
       title: 'Audit complete',
       description: 'Coaching ticket submitted and form reset for new audit.',
@@ -159,6 +199,8 @@ export default function Monitor() {
                     coachingMinutes: result.coaching.estimated_minutes || 15,
                   });
                 }
+                // Auto-advance to scorecard tab after full audit
+                setActiveTab('scorecard');
               }}
             />
           </TabsContent>
@@ -185,10 +227,15 @@ export default function Monitor() {
                 agentName: auditData.agentName,
                 analysis: auditData.analysis,
                 overallScore: calculateOverallScore(),
+                audioUrl: auditData.audioUrl,
+                transcript: auditData.transcript,
+                screenshotUrl: remarkData.screenshotUrl,
               }}
+              scorecardData={scorecardData}
               coachingData={coachingData}
               onCoachingChange={(data) => setCoachingData((prev) => ({ ...prev, ...data }))}
               onSubmit={handleCoachingSubmit}
+              saveCallAudit={saveCallAuditRecord}
             />
           </TabsContent>
         </Tabs>

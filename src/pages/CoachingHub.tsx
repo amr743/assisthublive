@@ -1,11 +1,14 @@
-import { useState, useEffect } from 'react';
-import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, Play, Pause, Volume2, VolumeX, Award, ClipboardCheck, MessageSquare, FileText, Image as ImageIcon } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Textarea } from '@/components/ui/textarea';
+import { Progress } from '@/components/ui/progress';
+import { Slider } from '@/components/ui/slider';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
@@ -23,7 +26,115 @@ interface CoachingTicket {
   created_at: string;
   created_by: string;
   agent_id: string;
+  audit_id: string | null;
   agent_name?: string;
+  completed_at: string | null;
+}
+
+interface AuditDetails {
+  id: string;
+  audio_url: string | null;
+  transcript: string | null;
+  overall_score: number | null;
+  scorecard_data: any;
+  remark_screenshot_url: string | null;
+  ai_analysis: any;
+}
+
+function formatAudioTime(seconds: number): string {
+  if (!isFinite(seconds) || seconds < 0) return '0:00';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+function TicketAudioPlayer({ audioUrl }: { audioUrl: string }) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
+    const onEnded = () => { setIsPlaying(false); setCurrentTime(0); };
+    const onTime = () => setCurrentTime(el.currentTime);
+    const onDur = () => setDuration(el.duration || 0);
+    el.addEventListener('play', onPlay);
+    el.addEventListener('pause', onPause);
+    el.addEventListener('ended', onEnded);
+    el.addEventListener('timeupdate', onTime);
+    el.addEventListener('loadedmetadata', onDur);
+    el.addEventListener('durationchange', onDur);
+    return () => {
+      el.removeEventListener('play', onPlay);
+      el.removeEventListener('pause', onPause);
+      el.removeEventListener('ended', onEnded);
+      el.removeEventListener('timeupdate', onTime);
+      el.removeEventListener('loadedmetadata', onDur);
+      el.removeEventListener('durationchange', onDur);
+    };
+  }, []);
+
+  const togglePlay = () => {
+    if (isPlaying) audioRef.current?.pause();
+    else audioRef.current?.play().catch(console.error);
+  };
+
+  return (
+    <div className="bg-muted/50 rounded-lg p-3">
+      <audio ref={audioRef} src={audioUrl} preload="metadata" />
+      <div className="flex items-center gap-3">
+        <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={togglePlay}>
+          {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+        </Button>
+        <span className="text-xs text-muted-foreground tabular-nums shrink-0">{formatAudioTime(currentTime)}</span>
+        <div className="flex-1 min-w-0">
+          <Slider
+            value={[currentTime]}
+            max={duration || 1}
+            step={0.5}
+            onValueChange={([v]) => { if (audioRef.current) audioRef.current.currentTime = v; }}
+            className="cursor-pointer"
+          />
+        </div>
+        <span className="text-xs text-muted-foreground tabular-nums shrink-0">{formatAudioTime(duration)}</span>
+      </div>
+    </div>
+  );
+}
+
+function ScorecardViewer({ scorecardData }: { scorecardData: any }) {
+  if (!scorecardData || typeof scorecardData !== 'object') return null;
+  const entries = Object.entries(scorecardData);
+  if (entries.length === 0) return null;
+
+  const passed = entries.filter(([, v]: any) => v?.passed === true).length;
+  const total = entries.filter(([, v]: any) => v?.passed !== null).length;
+  const score = total > 0 ? Math.round((passed / total) * 100) : 0;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium">Scorecard Summary</span>
+        <span className={`text-lg font-bold ${score >= 75 ? 'text-green-600' : score >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+          {score}%
+        </span>
+      </div>
+      <Progress value={score} className="h-2" />
+      <p className="text-xs text-muted-foreground">{passed} of {total} items passed</p>
+      <div className="grid grid-cols-2 gap-2">
+        {entries.map(([key, val]: any) => (
+          <div key={key} className={`text-xs p-2 rounded ${val?.passed === true ? 'bg-green-50 text-green-700 dark:bg-green-950/30 dark:text-green-400' : val?.passed === false ? 'bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400' : 'bg-muted text-muted-foreground'}`}>
+            {val?.passed === true ? 'Pass' : val?.passed === false ? 'Fail' : 'N/A'}
+            {val?.notes && <span className="block text-xs opacity-70 mt-0.5 truncate">{val.notes}</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default function CoachingHub() {
@@ -33,6 +144,9 @@ export default function CoachingHub() {
   const [teamTickets, setTeamTickets] = useState<CoachingTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
+  const [auditDetailsMap, setAuditDetailsMap] = useState<Record<string, AuditDetails>>({});
+  const [remarkInputs, setRemarkInputs] = useState<Record<string, string>>({});
+  const [submittingRemark, setSubmittingRemark] = useState<string | null>(null);
 
   // Role-based access logic
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
@@ -61,9 +175,6 @@ export default function CoachingHub() {
 
       // Team/hierarchy tickets based on role
       if (isSeniorOrCoach || isTrainer || isManagement) {
-        // For seniors/coaches: small team tickets they created
-        // For trainers: trainee tickets
-        // For management: all team tickets based on hierarchy
         const { data: teamData, error: teamError } = await supabase
           .from('coaching_tickets')
           .select('*')
@@ -80,17 +191,65 @@ export default function CoachingHub() {
     }
   };
 
-  const handleMarkAsReviewed = async (ticketId: string) => {
+  // Fetch audit details when a ticket with audit_id is expanded
+  const fetchAuditDetails = async (auditId: string) => {
+    if (auditDetailsMap[auditId]) return; // Already loaded
     try {
+      const { data, error } = await supabase
+        .from('call_audits')
+        .select('id, audio_url, transcript, overall_score, scorecard_data, remark_screenshot_url, ai_analysis')
+        .eq('id', auditId)
+        .single();
+      if (!error && data) {
+        setAuditDetailsMap(prev => ({ ...prev, [auditId]: data as AuditDetails }));
+      }
+    } catch (err) {
+      console.error('Error fetching audit details:', err);
+    }
+  };
+
+  const handleExpandTicket = (ticketId: string, auditId: string | null) => {
+    const isOpen = expandedTicket === ticketId;
+    setExpandedTicket(isOpen ? null : ticketId);
+    if (!isOpen && auditId) {
+      fetchAuditDetails(auditId);
+    }
+  };
+
+  const handleMarkComplete = async (ticketId: string) => {
+    try {
+      const remarkText = remarkInputs[ticketId];
+
+      // Update status from pending/scheduled to completed
+      const updateData: any = {
+        status: 'completed',
+        completed_at: new Date().toISOString(),
+      };
+
+      // If the user added a remark, store it in action_items as an agent remark
+      if (remarkText?.trim()) {
+        const ticket = myTickets.find(t => t.id === ticketId);
+        const existingItems = Array.isArray(ticket?.action_items) ? ticket.action_items : [];
+        updateData.action_items = [...existingItems, {
+          id: crypto.randomUUID(),
+          action: `Agent Remark: ${remarkText.trim()}`,
+          due_in_days: 0,
+          measurable_outcome: 'Agent acknowledgment',
+          is_agent_remark: true,
+          remark_date: new Date().toISOString(),
+        }];
+      }
+
       const { error } = await supabase
         .from('coaching_tickets')
-        .update({ status: 'completed', completed_at: new Date().toISOString() })
+        .update(updateData)
         .eq('id', ticketId);
 
       if (error) throw error;
 
-      logAction('complete_coaching', `Marked coaching ticket as reviewed`, 'coaching_ticket', ticketId);
-      toast.success('Coaching ticket marked as reviewed');
+      logAction('complete_coaching', `Marked coaching ticket as complete`, 'coaching_ticket', ticketId);
+      toast.success('Coaching ticket marked as complete');
+      setRemarkInputs(prev => ({ ...prev, [ticketId]: '' }));
       fetchTickets();
     } catch (error) {
       console.error('Error updating ticket:', error);
@@ -98,9 +257,46 @@ export default function CoachingHub() {
     }
   };
 
-  const pendingCount = myTickets.filter((t) => t.status === 'pending').length;
-  const completedCount = myTickets.filter((t) => t.status === 'completed').length;
-  const totalMinutes = myTickets.filter((t) => t.status !== 'completed').reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
+  const handleSubmitRemark = async (ticketId: string) => {
+    const remarkText = remarkInputs[ticketId];
+    if (!remarkText?.trim()) return;
+
+    setSubmittingRemark(ticketId);
+    try {
+      const ticket = myTickets.find(t => t.id === ticketId);
+      const existingItems = Array.isArray(ticket?.action_items) ? ticket.action_items : [];
+
+      const { error } = await supabase
+        .from('coaching_tickets')
+        .update({
+          action_items: [...existingItems, {
+            id: crypto.randomUUID(),
+            action: `Agent Remark: ${remarkText.trim()}`,
+            due_in_days: 0,
+            measurable_outcome: 'Agent acknowledgment',
+            is_agent_remark: true,
+            remark_date: new Date().toISOString(),
+          }],
+        })
+        .eq('id', ticketId);
+
+      if (error) throw error;
+      toast.success('Remark added successfully');
+      setRemarkInputs(prev => ({ ...prev, [ticketId]: '' }));
+      fetchTickets();
+    } catch (error) {
+      console.error('Error adding remark:', error);
+      toast.error('Failed to add remark');
+    } finally {
+      setSubmittingRemark(null);
+    }
+  };
+
+  const openTickets = myTickets.filter((t) => t.status !== 'completed');
+  const closedTickets = myTickets.filter((t) => t.status === 'completed');
+  const pendingCount = openTickets.length;
+  const completedCount = closedTickets.length;
+  const totalMinutes = openTickets.reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
 
   const statusColors: Record<string, string> = {
     pending: 'bg-warning/10 text-warning border-warning/20',
@@ -114,108 +310,211 @@ export default function CoachingHub() {
     low: 'bg-success/10 text-success border-success/20',
   };
 
-  const renderTicketList = (tickets: CoachingTicket[], showMarkReviewed: boolean) => (
-    <ScrollArea className="h-[500px]">
+  const renderTicketList = (tickets: CoachingTicket[], showMarkComplete: boolean) => (
+    <ScrollArea className="h-[600px]">
       <div className="space-y-3 pr-4">
         {tickets.length === 0 ? (
           <p className="text-muted-foreground text-center py-8">
             No coaching tickets found.
           </p>
         ) : (
-          tickets.map((ticket) => (
-            <Collapsible
-              key={ticket.id}
-              open={expandedTicket === ticket.id}
-              onOpenChange={(open) => setExpandedTicket(open ? ticket.id : null)}
-            >
-              <Card className="shadow-sm hover:shadow-md transition-shadow">
-                <CollapsibleTrigger className="w-full">
-                  <CardContent className="p-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        {expandedTicket === ticket.id ? (
-                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                        )}
-                        <div className="text-left">
-                          <p className="font-medium text-sm">
-                            Coaching Session - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min
-                          </p>
+          tickets.map((ticket) => {
+            const auditDetails = ticket.audit_id ? auditDetailsMap[ticket.audit_id] : null;
+            const overallScore = auditDetails?.overall_score ?? null;
+
+            return (
+              <Collapsible
+                key={ticket.id}
+                open={expandedTicket === ticket.id}
+                onOpenChange={() => handleExpandTicket(ticket.id, ticket.audit_id)}
+              >
+                <Card className="shadow-sm hover:shadow-md transition-shadow">
+                  <CollapsibleTrigger className="w-full">
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          {expandedTicket === ticket.id ? (
+                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                          )}
+                          <div className="text-left">
+                            <p className="font-medium text-sm">
+                              Coaching Session - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min
+                              {overallScore !== null && ` • Score: ${overallScore}%`}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {overallScore !== null && (
+                            <span className={`text-sm font-bold ${overallScore >= 75 ? 'text-green-600' : overallScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                              {overallScore}%
+                            </span>
+                          )}
+                          <Badge variant="outline" className={statusColors[ticket.status]}>
+                            {ticket.status === 'completed' ? 'closed' : 'open'}
+                          </Badge>
                         </div>
                       </div>
-                      <Badge variant="outline" className={statusColors[ticket.status]}>
-                        {ticket.status}
-                      </Badge>
-                    </div>
-                  </CardContent>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <CardContent className="pt-0 pb-4 px-4">
-                    <div className="border-t pt-4 space-y-4">
-                      {Array.isArray(ticket.coaching_points) && ticket.coaching_points.length > 0 && (
-                        <div>
-                          <p className="text-sm font-medium mb-2">Coaching Points</p>
-                          <div className="space-y-2">
-                            {ticket.coaching_points.map((point: any, idx: number) => (
-                              <div key={idx} className="bg-muted/50 rounded-lg p-3">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <p className="font-medium text-sm">{point.title}</p>
-                                  {point.priority && (
-                                    <Badge variant="outline" className={priorityColors[point.priority]}>
-                                      {point.priority}
-                                    </Badge>
+                    </CardContent>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <CardContent className="pt-0 pb-4 px-4">
+                      <div className="border-t pt-4 space-y-4">
+                        {/* Quality Score Banner */}
+                        {overallScore !== null && (
+                          <Card className="bg-gradient-to-r from-primary/10 to-primary/5">
+                            <CardContent className="p-3">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                  <Award className="h-5 w-5 text-primary" />
+                                  <span className="text-sm font-medium">Quality Score</span>
+                                </div>
+                                <span className={`text-xl font-bold ${overallScore >= 75 ? 'text-green-600' : overallScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                                  {overallScore}%
+                                </span>
+                              </div>
+                              <Progress value={overallScore} className="h-1.5 mt-2" />
+                            </CardContent>
+                          </Card>
+                        )}
+
+                        {/* Audio Player */}
+                        {auditDetails?.audio_url && (
+                          <div>
+                            <p className="text-sm font-medium mb-2 flex items-center gap-2">
+                              <Volume2 className="h-4 w-4" /> Call Recording
+                            </p>
+                            <TicketAudioPlayer audioUrl={auditDetails.audio_url} />
+                          </div>
+                        )}
+
+                        {/* Scorecard Details */}
+                        {auditDetails?.scorecard_data && (
+                          <div>
+                            <p className="text-sm font-medium mb-2 flex items-center gap-2">
+                              <ClipboardCheck className="h-4 w-4" /> Quality Scorecard
+                            </p>
+                            <ScorecardViewer scorecardData={auditDetails.scorecard_data} />
+                          </div>
+                        )}
+
+                        {/* Screenshot */}
+                        {auditDetails?.remark_screenshot_url && (
+                          <div>
+                            <p className="text-sm font-medium mb-2 flex items-center gap-2">
+                              <ImageIcon className="h-4 w-4" /> Remark Screenshot
+                            </p>
+                            <img
+                              src={auditDetails.remark_screenshot_url}
+                              alt="Remark Screenshot"
+                              className="w-full max-w-md rounded-lg border"
+                            />
+                          </div>
+                        )}
+
+                        {/* Coaching Points */}
+                        {Array.isArray(ticket.coaching_points) && ticket.coaching_points.length > 0 && (
+                          <div>
+                            <p className="text-sm font-medium mb-2">Coaching Points</p>
+                            <div className="space-y-2">
+                              {ticket.coaching_points.map((point: any, idx: number) => (
+                                <div key={idx} className="bg-muted/50 rounded-lg p-3">
+                                  <div className="flex items-center gap-2 mb-1">
+                                    <p className="font-medium text-sm">{point.title}</p>
+                                    {point.priority && (
+                                      <Badge variant="outline" className={priorityColors[point.priority]}>
+                                        {point.priority}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  {point.description && (
+                                    <p className="text-xs text-muted-foreground">{point.description}</p>
                                   )}
                                 </div>
-                                {point.description && (
-                                  <p className="text-xs text-muted-foreground">{point.description}</p>
-                                )}
-                              </div>
-                            ))}
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        )}
 
-                      {Array.isArray(ticket.action_items) && ticket.action_items.length > 0 && (
-                        <div>
-                          <p className="text-sm font-medium mb-2">Action Items</p>
-                          <div className="space-y-2">
-                            {ticket.action_items.map((item: any, idx: number) => (
-                              <div key={idx} className="flex items-start gap-2 text-sm">
-                                <span className="text-primary font-bold">{idx + 1}.</span>
-                                <div>
-                                  <p>{item.action}</p>
-                                  <p className="text-xs text-muted-foreground">
-                                    Due in {item.due_in_days} days
-                                    {item.measurable_outcome && ` • ${item.measurable_outcome}`}
-                                  </p>
+                        {/* Action Items */}
+                        {Array.isArray(ticket.action_items) && ticket.action_items.length > 0 && (
+                          <div>
+                            <p className="text-sm font-medium mb-2">Action Items</p>
+                            <div className="space-y-2">
+                              {ticket.action_items.map((item: any, idx: number) => (
+                                <div key={idx} className={`flex items-start gap-2 text-sm ${item.is_agent_remark ? 'bg-blue-50 dark:bg-blue-950/30 p-2 rounded' : ''}`}>
+                                  <span className="text-primary font-bold">{idx + 1}.</span>
+                                  <div>
+                                    <p>{item.action}</p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {item.is_agent_remark
+                                        ? `Added: ${item.remark_date ? format(new Date(item.remark_date), 'MMM d, yyyy') : ''}`
+                                        : `Due in ${item.due_in_days} days${item.measurable_outcome ? ` • ${item.measurable_outcome}` : ''}`
+                                      }
+                                    </p>
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        )}
 
-                      {showMarkReviewed && ticket.status !== 'completed' && (
-                        <Button
-                          variant="default"
-                          size="sm"
-                          className="w-full"
-                          onClick={() => handleMarkAsReviewed(ticket.id)}
-                        >
-                          <CheckCircle className="mr-2 h-4 w-4" />
-                          Mark as Reviewed & Complete
-                        </Button>
-                      )}
-                    </div>
-                  </CardContent>
-                </CollapsibleContent>
-              </Card>
-            </Collapsible>
-          ))
+                        {/* Agent Remark Input */}
+                        {showMarkComplete && ticket.status !== 'completed' && (
+                          <div className="space-y-3 border-t pt-4">
+                            <div>
+                              <p className="text-sm font-medium mb-2 flex items-center gap-2">
+                                <MessageSquare className="h-4 w-4" /> Add Your Remark
+                              </p>
+                              <Textarea
+                                placeholder="Add your acknowledgment or feedback here..."
+                                value={remarkInputs[ticket.id] || ''}
+                                onChange={(e) => setRemarkInputs(prev => ({ ...prev, [ticket.id]: e.target.value }))}
+                                className="min-h-[80px]"
+                              />
+                              {remarkInputs[ticket.id]?.trim() && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="mt-2"
+                                  disabled={submittingRemark === ticket.id}
+                                  onClick={() => handleSubmitRemark(ticket.id)}
+                                >
+                                  <MessageSquare className="h-3 w-3 mr-1" />
+                                  {submittingRemark === ticket.id ? 'Saving...' : 'Save Remark'}
+                                </Button>
+                              )}
+                            </div>
+
+                            <Button
+                              variant="default"
+                              size="sm"
+                              className="w-full"
+                              onClick={() => handleMarkComplete(ticket.id)}
+                            >
+                              <CheckCircle className="mr-2 h-4 w-4" />
+                              Mark Complete
+                            </Button>
+                          </div>
+                        )}
+
+                        {/* Completed info */}
+                        {ticket.status === 'completed' && ticket.completed_at && (
+                          <div className="text-xs text-muted-foreground border-t pt-3">
+                            Completed on {format(new Date(ticket.completed_at), 'MMM d, yyyy h:mm a')}
+                          </div>
+                        )}
+                      </div>
+                    </CardContent>
+                  </CollapsibleContent>
+                </Card>
+              </Collapsible>
+            );
+          })
         )}
       </div>
     </ScrollArea>
@@ -224,23 +523,29 @@ export default function CoachingHub() {
   // Get tab configuration based on role
   const getTabConfig = () => {
     if (isAgentOrTrainee) {
-      return [{ value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true }];
+      return [
+        { value: 'open-tickets', label: 'Open Coaching', tickets: openTickets, showMark: true },
+        { value: 'closed-tickets', label: 'Closed Coaching', tickets: closedTickets, showMark: false },
+      ];
     }
     if (isSeniorOrCoach) {
       return [
-        { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
+        { value: 'open-tickets', label: 'Open Coaching', tickets: openTickets, showMark: true },
+        { value: 'closed-tickets', label: 'Closed Coaching', tickets: closedTickets, showMark: false },
         { value: 'small-team', label: 'Team Coaching Hub', tickets: teamTickets, showMark: false },
       ];
     }
     if (isTrainer) {
       return [
-        { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
+        { value: 'open-tickets', label: 'Open Coaching', tickets: openTickets, showMark: true },
+        { value: 'closed-tickets', label: 'Closed Coaching', tickets: closedTickets, showMark: false },
         { value: 'trainees', label: 'Trainee Coaching Hub', tickets: teamTickets, showMark: false },
       ];
     }
     // Management roles
     return [
-      { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
+      { value: 'open-tickets', label: 'Open Coaching', tickets: openTickets, showMark: true },
+      { value: 'closed-tickets', label: 'Closed Coaching', tickets: closedTickets, showMark: false },
       { value: 'team-overview', label: 'Team Coaching Overview', tickets: teamTickets, showMark: false },
     ];
   };
@@ -257,7 +562,7 @@ export default function CoachingHub() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Sessions</CardTitle>
+            <CardTitle className="text-sm font-medium">Open Sessions</CardTitle>
             <AlertCircle className="h-4 w-4 text-warning" />
           </CardHeader>
           <CardContent>
@@ -267,7 +572,7 @@ export default function CoachingHub() {
         </Card>
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Completed</CardTitle>
+            <CardTitle className="text-sm font-medium">Closed</CardTitle>
             <CheckCircle className="h-4 w-4 text-success" />
           </CardHeader>
           <CardContent>
@@ -297,52 +602,43 @@ export default function CoachingHub() {
         </Card>
       </div>
 
-      {tabConfig.length > 1 ? (
-        <Tabs defaultValue={tabConfig[0].value} className="space-y-4">
-          <TabsList>
-            {tabConfig.map((tab) => (
-              <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
-            ))}
-          </TabsList>
-
+      <Tabs defaultValue={tabConfig[0].value} className="space-y-4">
+        <TabsList>
           {tabConfig.map((tab) => (
-            <TabsContent key={tab.value} value={tab.value}>
-              <Card className="shadow-sm">
-                <CardHeader>
-                  <CardTitle>{tab.label}</CardTitle>
-                  <CardDescription>
-                    {tab.value === 'my-tickets' 
-                      ? 'Feedback and action items from quality audits'
-                      : `Coaching tickets for your ${isTrainer ? 'trainees' : 'team'}`
-                    }
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {isLoading ? (
-                    <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
-                  ) : (
-                    renderTicketList(tab.tickets, tab.showMark)
-                  )}
-                </CardContent>
-              </Card>
-            </TabsContent>
+            <TabsTrigger key={tab.value} value={tab.value}>
+              {tab.label}
+              {tab.value === 'open-tickets' && pendingCount > 0 && (
+                <Badge variant="secondary" className="ml-2 h-5 w-5 p-0 text-xs flex items-center justify-center rounded-full">{pendingCount}</Badge>
+              )}
+            </TabsTrigger>
           ))}
-        </Tabs>
-      ) : (
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>Your Coaching Tickets</CardTitle>
-            <CardDescription>Feedback and action items from quality audits</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
-            ) : (
-            renderTicketList(myTickets, true)
-          )}
-        </CardContent>
-      </Card>
-      )}
+        </TabsList>
+
+        {tabConfig.map((tab) => (
+          <TabsContent key={tab.value} value={tab.value}>
+            <Card className="shadow-sm">
+              <CardHeader>
+                <CardTitle>{tab.label}</CardTitle>
+                <CardDescription>
+                  {tab.value === 'open-tickets'
+                    ? 'Active coaching tickets awaiting your review and completion'
+                    : tab.value === 'closed-tickets'
+                    ? 'Completed coaching sessions'
+                    : `Coaching tickets for your ${isTrainer ? 'trainees' : 'team'}`
+                  }
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {isLoading ? (
+                  <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
+                ) : (
+                  renderTicketList(tab.tickets, tab.showMark)
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        ))}
+      </Tabs>
 
       {/* Miro Process Maps */}
       <MiroBoardViewer />

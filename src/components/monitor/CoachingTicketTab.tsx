@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Send, Wand2, Loader2, Clock, Award, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -13,13 +13,22 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { parseEdgeFunctionError } from '@/hooks/useApiDiagnostics';
 
+interface ScorecardItemData {
+  passed: boolean | null;
+  notes: string;
+}
+
 interface CoachingTicketTabProps {
   auditData: {
     agentId: string;
     agentName: string;
     analysis: any;
     overallScore: number;
+    audioUrl: string;
+    transcript: string;
+    screenshotUrl: string;
   };
+  scorecardData: Record<string, ScorecardItemData>;
   coachingData: {
     points: CoachingPoint[];
     actionItems: ActionItem[];
@@ -27,13 +36,16 @@ interface CoachingTicketTabProps {
   };
   onCoachingChange: (data: Partial<CoachingTicketTabProps['coachingData']>) => void;
   onSubmit: () => void;
+  saveCallAudit: () => Promise<string | null>;
 }
 
 export function CoachingTicketTab({
   auditData,
+  scorecardData,
   coachingData,
   onCoachingChange,
   onSubmit,
+  saveCallAudit,
 }: CoachingTicketTabProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -117,7 +129,7 @@ export function CoachingTicketTab({
     try {
       // First, add any auto-flags from v2.2 analysis
       const autoFlagPoints = getAutoFlagPoints();
-      
+
       const { data, error } = await supabase.functions.invoke('generate-coaching-points', {
         body: {
           analysis: auditData.analysis,
@@ -128,7 +140,7 @@ export function CoachingTicketTab({
       if (error) throw error;
 
       const coaching = data.coaching;
-      
+
       // Map to our format
       const aiPoints: CoachingPoint[] = (coaching.coaching_points || []).map((p: any) => ({
         id: crypto.randomUUID(),
@@ -199,6 +211,9 @@ export function CoachingTicketTab({
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
 
+      // Save the call audit record first
+      const auditId = await saveCallAudit();
+
       // Get auditor profile for email
       const { data: auditorProfile } = await supabase
         .from('profiles')
@@ -216,6 +231,7 @@ export function CoachingTicketTab({
       const { error } = await supabase.from('coaching_tickets').insert([{
         agent_id: auditData.agentId,
         created_by: user.id,
+        audit_id: auditId || null,
         coaching_points: coachingData.points as unknown as any,
         action_items: coachingData.actionItems as unknown as any,
         coaching_minutes: coachingData.coachingMinutes,

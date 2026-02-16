@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Circle, Coffee, UtensilsCrossed, Users, Headphones, MonitorOff, Clock, Activity } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -34,16 +34,38 @@ interface OccupancySummary {
   total: number;
 }
 
+function useRealtimeClock() {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+  return now;
+}
+
+function formatDurationLive(startTime: string, now: number) {
+  const start = new Date(startTime).getTime();
+  const diffMs = now - start;
+  if (diffMs < 0) return '0m 0s';
+  const totalSecs = Math.floor(diffMs / 1000);
+  const hours = Math.floor(totalSecs / 3600);
+  const mins = Math.floor((totalSecs % 3600) / 60);
+  const secs = totalSecs % 60;
+  if (hours > 0) return `${hours}h ${mins}m ${secs}s`;
+  return `${mins}m ${secs}s`;
+}
+
 export function OccupancyDashboard() {
   const { user } = useAuth();
   const [teamStatus, setTeamStatus] = useState<TeamMemberStatus[]>([]);
   const [summary, setSummary] = useState<OccupancySummary>({
     available: 0, unavailable: 0, coaching: 0, break: 0, lunch: 0, total: 0
   });
+  const now = useRealtimeClock();
 
   useEffect(() => {
     fetchTeamStatus();
-    
+
     // Set up realtime subscription
     const channel = supabase
       .channel('user_status_changes')
@@ -108,20 +130,8 @@ export function OccupancyDashboard() {
     setSummary(newSummary);
   };
 
-  const formatDuration = (startTime: string) => {
-    const start = new Date(startTime);
-    const now = new Date();
-    const diffMs = now.getTime() - start.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    
-    if (diffMins < 60) return `${diffMins}m`;
-    const hours = Math.floor(diffMins / 60);
-    const mins = diffMins % 60;
-    return `${hours}h ${mins}m`;
-  };
-
-  const occupancyRate = summary.total > 0 
-    ? Math.round((summary.available / summary.total) * 100) 
+  const occupancyRate = summary.total > 0
+    ? Math.round((summary.available / summary.total) * 100)
     : 0;
 
   return (
@@ -195,7 +205,7 @@ export function OccupancyDashboard() {
             <Users className="h-5 w-5" />
             Team Members Status
           </CardTitle>
-          <CardDescription>Real-time status with duration in current state</CardDescription>
+          <CardDescription>Real-time status with live duration counting</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
@@ -219,9 +229,9 @@ export function OccupancyDashboard() {
                   </div>
                   <div className="text-right">
                     <span className={cn("text-sm font-medium", config.color)}>{config.label}</span>
-                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
                       <Clock className="h-3 w-3" />
-                      {formatDuration(member.status_started_at)}
+                      {formatDurationLive(member.status_started_at, now)}
                     </div>
                   </div>
                 </div>
