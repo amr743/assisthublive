@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, UserPlus, Send, Trash2 } from 'lucide-react';
+import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, UserPlus, Send, Trash2, Volume2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +27,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { AssignTicketDialog } from '@/components/tickets/AssignTicketDialog';
 import { TicketDetailDialog } from '@/components/tickets/TicketDetailDialog';
+import { TicketScreenshotUploader } from '@/components/tickets/TicketScreenshotUploader';
 import { useAuditLog } from '@/hooks/useAuditLog';
 
 interface TicketData {
@@ -41,24 +42,27 @@ interface TicketData {
   submitted_by: string;
   assigned_to: string | null;
   assigned_by: string | null;
+  screenshot_url?: string | null;
   submitter_crm_name?: string;
   customer_student_id?: string;
 }
 
 export default function Tickets() {
-  const { role } = useAuth();
+  const { user, role, profile } = useAuth();
   const { logAction } = useAuditLog();
   const [tickets, setTickets] = useState<TicketData[]>([]);
   const [assignedTickets, setAssignedTickets] = useState<TicketData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newTicket, setNewTicket] = useState({
     subject: '',
     description: '',
     ticket_type: 'escalation',
     priority: 'medium',
+    screenshot_url: '',
   });
 
   // Role-based access
@@ -69,18 +73,102 @@ export default function Tickets() {
 
   // Page title based on role
   const pageTitle = isAgentOrTrainee ? 'My Requests' : 'Tickets';
-  const pageDescription = isAgentOrTrainee 
-    ? 'Track your escalations and requests' 
+  const pageDescription = isAgentOrTrainee
+    ? 'Track your escalations and requests'
     : 'Manage escalations, requests, and customer issues';
 
   useEffect(() => {
     fetchTickets();
-  }, [role]);
+
+    // Set up real-time subscription for ticket updates
+    if (!user?.id) return;
+    const channel = supabase
+      .channel('tickets-realtime')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tickets',
+        },
+        (payload) => {
+          // Check for status changes that affect the current user (submitter gets notified)
+          if (payload.eventType === 'UPDATE') {
+            const updated = payload.new as any;
+            const old = payload.old as any;
+            // If status changed to resolved/closed and the current user is the submitter
+            if (
+              (updated.status === 'resolved' || updated.status === 'closed') &&
+              old.status !== updated.status &&
+              updated.submitted_by === user.id
+            ) {
+              playResolutionSound();
+              toast.success(`Your ticket has been ${updated.status}!`, {
+                description: updated.subject || 'A ticket you submitted has been updated.',
+              });
+            }
+          }
+          fetchTickets();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [role, user?.id]);
+
+  const playResolutionSound = () => {
+    try {
+      const ctx = new AudioContext();
+      // Play a pleasant ascending two-tone sound for resolution
+      const playTone = (freq: number, startTime: number, duration: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.frequency.setValueAtTime(freq, startTime);
+        osc.type = 'sine';
+        gain.gain.setValueAtTime(0.3, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+        osc.start(startTime);
+        osc.stop(startTime + duration);
+      };
+      playTone(660, ctx.currentTime, 0.2);
+      playTone(880, ctx.currentTime + 0.15, 0.3);
+    } catch {
+      // Silent fail for browsers that block audio
+    }
+  };
+
+  const playUrgentSound = () => {
+    try {
+      const ctx = new AudioContext();
+      // Play an urgent alert sound - rapid beeps
+      const playTone = (freq: number, startTime: number, duration: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.frequency.setValueAtTime(freq, startTime);
+        osc.type = 'square';
+        gain.gain.setValueAtTime(0.25, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+        osc.start(startTime);
+        osc.stop(startTime + duration);
+      };
+      playTone(1000, ctx.currentTime, 0.15);
+      playTone(1200, ctx.currentTime + 0.2, 0.15);
+      playTone(1000, ctx.currentTime + 0.4, 0.15);
+    } catch {
+      // Silent fail
+    }
+  };
 
   const fetchTickets = async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      const { data: { user: currentUser } } = await supabase.auth.getUser();
+      if (!currentUser) return;
 
       // Fetch all accessible tickets based on RLS
       const { data, error } = await supabase
@@ -123,9 +211,13 @@ export default function Tickets() {
 
       // Separate own tickets and assigned tickets for seniors/coaches
       if (isSeniorOrCoach) {
-        setTickets(enriched.filter(t => t.submitted_by === user.id));
-        setAssignedTickets(enriched.filter(t => t.assigned_to === user.id));
+        setTickets(enriched.filter(t => t.submitted_by === currentUser.id));
+        setAssignedTickets(enriched.filter(t => t.assigned_to === currentUser.id));
+      } else if (isAgentOrTrainee) {
+        // Agents/trainees only see their own tickets
+        setTickets(enriched.filter(t => t.submitted_by === currentUser.id));
       } else {
+        // Management sees all tickets from their hierarchy
         setTickets(enriched);
       }
     } catch (error) {
@@ -135,25 +227,118 @@ export default function Tickets() {
     }
   };
 
+  const notifyManagement = async (ticketId: string, ticketSubject: string, ticketPriority: string) => {
+    try {
+      const { data: { user: currentUser } } = await supabase.auth.getUser();
+      if (!currentUser) return;
+
+      // Determine which management users to notify based on hierarchy
+      // Get the submitter's team_id and business_unit_id
+      const { data: submitterProfile } = await supabase
+        .from('profiles')
+        .select('team_id, business_unit_id, small_team_id, crm_name')
+        .eq('user_id', currentUser.id)
+        .maybeSingle();
+
+      if (!submitterProfile) return;
+
+      const managementUserIds: string[] = [];
+
+      // Get team leader if exists
+      if (submitterProfile.team_id) {
+        const { data: team } = await supabase
+          .from('teams')
+          .select('leader_id')
+          .eq('id', submitterProfile.team_id)
+          .maybeSingle();
+        if (team?.leader_id) managementUserIds.push(team.leader_id);
+      }
+
+      // Get business unit manager if exists
+      if (submitterProfile.business_unit_id) {
+        const { data: bu } = await supabase
+          .from('business_units')
+          .select('manager_id')
+          .eq('id', submitterProfile.business_unit_id)
+          .maybeSingle();
+        if (bu?.manager_id) managementUserIds.push(bu.manager_id);
+      }
+
+      // Also notify admins and operation managers
+      const { data: mgmtRoles } = await supabase
+        .from('user_roles')
+        .select('user_id')
+        .in('role', ['admin', 'operation_manager']);
+      if (mgmtRoles) {
+        mgmtRoles.forEach(r => {
+          if (!managementUserIds.includes(r.user_id)) {
+            managementUserIds.push(r.user_id);
+          }
+        });
+      }
+
+      // Remove the submitter from the list
+      const filteredIds = managementUserIds.filter(id => id !== currentUser.id);
+
+      if (filteredIds.length === 0) return;
+
+      const submitterName = submitterProfile.crm_name || profile?.name || 'A team member';
+      const isUrgent = ticketPriority === 'urgent' || ticketPriority === 'critical';
+      const title = isUrgent
+        ? `URGENT Ticket Submitted`
+        : 'New Ticket Submitted';
+      const message = `${submitterName} submitted a new ${ticketPriority} ticket: "${ticketSubject}"`;
+
+      // Insert notifications for all management users
+      const notifications = filteredIds.map(userId => ({
+        user_id: userId,
+        title,
+        message,
+        type: isUrgent ? 'urgent_ticket' : 'ticket_submitted',
+        source_type: 'ticket',
+        source_id: ticketId,
+      }));
+
+      await supabase.from('notifications').insert(notifications);
+    } catch (error) {
+      console.error('Error notifying management:', error);
+    }
+  };
+
   const handleCreateTicket = async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      const { data: { user: currentUser } } = await supabase.auth.getUser();
+      if (!currentUser) return;
 
-      const { error } = await supabase.from('tickets').insert({
+      const { data: insertedTicket, error } = await supabase.from('tickets').insert({
         subject: newTicket.subject,
         description: newTicket.description,
         ticket_type: newTicket.ticket_type,
         priority: newTicket.priority as 'low' | 'medium' | 'high' | 'urgent',
-        submitted_by: user.id,
-      });
+        submitted_by: currentUser.id,
+      }).select().single();
 
       if (error) throw error;
 
-      logAction('create_ticket', `Created ticket: ${newTicket.subject}`, 'ticket', undefined, { type: newTicket.ticket_type, priority: newTicket.priority });
+      // If screenshot was uploaded, store it as a remark with the image
+      if (newTicket.screenshot_url && insertedTicket) {
+        await supabase.from('ticket_remarks').insert({
+          ticket_id: insertedTicket.id,
+          user_id: currentUser.id,
+          remark_text: `[Screenshot attached] ${newTicket.screenshot_url}`,
+        });
+      }
+
+      logAction('create_ticket', `Created ticket: ${newTicket.subject}`, 'ticket', insertedTicket?.id, { type: newTicket.ticket_type, priority: newTicket.priority });
       toast.success('Ticket created successfully');
+
+      // Notify management about the new ticket
+      if (insertedTicket) {
+        notifyManagement(insertedTicket.id, newTicket.subject, newTicket.priority);
+      }
+
       setIsCreateOpen(false);
-      setNewTicket({ subject: '', description: '', ticket_type: 'escalation', priority: 'medium' });
+      setNewTicket({ subject: '', description: '', ticket_type: 'escalation', priority: 'medium', screenshot_url: '' });
       fetchTickets();
     } catch (error) {
       console.error('Error creating ticket:', error);
@@ -185,7 +370,7 @@ export default function Tickets() {
         .from('tickets')
         .update({ deleted_at: new Date().toISOString() })
         .eq('id', ticketId);
-      
+
       if (error) throw error;
       logAction('delete_ticket', `Deleted ticket ${ticketId.slice(0, 8)}`, 'ticket', ticketId);
       toast.success('Ticket deleted');
@@ -211,14 +396,17 @@ export default function Tickets() {
 
   const filteredTickets = tickets.filter((ticket) => {
     const matchesSearch = ticket.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ticket.description?.toLowerCase().includes(searchQuery.toLowerCase());
+      ticket.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      ticket.submitter_crm_name?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesType = filterType === 'all' || ticket.ticket_type === filterType;
-    return matchesSearch && matchesType;
+    const matchesStatus = filterStatus === 'all' || ticket.status === filterStatus;
+    return matchesSearch && matchesType && matchesStatus;
   });
 
   const openCount = tickets.filter((t) => t.status === 'open').length;
   const inProgressCount = tickets.filter((t) => t.status === 'in_progress').length;
   const resolvedCount = tickets.filter((t) => t.status === 'resolved' || t.status === 'closed').length;
+  const urgentCount = tickets.filter((t) => t.priority === 'urgent' || t.priority === 'critical').length;
 
   const statusColors: Record<string, string> = {
     open: 'bg-warning/10 text-warning border-warning/20',
@@ -232,6 +420,7 @@ export default function Tickets() {
     medium: 'bg-warning/10 text-warning border-warning/20',
     high: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300 border-orange-200 dark:border-orange-800',
     urgent: 'bg-destructive/10 text-destructive border-destructive/20',
+    critical: 'bg-destructive/10 text-destructive border-destructive/20',
   };
 
   const typeLabels: Record<string, string> = {
@@ -247,12 +436,19 @@ export default function Tickets() {
         {ticketList.map((ticket) => (
           <div
             key={ticket.id}
-            className="flex items-center justify-between p-4 border rounded-xl hover:bg-muted/50 transition-colors shadow-sm"
+            className={`flex items-center justify-between p-4 border rounded-xl hover:bg-muted/50 transition-colors shadow-sm ${
+              (ticket.priority === 'urgent' || ticket.priority === 'critical') ? 'border-destructive/40 bg-destructive/5' : ''
+            }`}
           >
             <div className="flex items-center gap-4">
-              <Badge variant="outline" className={priorityColors[ticket.priority]}>
-                {ticket.priority}
-              </Badge>
+              <div className="flex flex-col items-center gap-1">
+                <Badge variant="outline" className={priorityColors[ticket.priority]}>
+                  {ticket.priority}
+                </Badge>
+                {(ticket.priority === 'urgent' || ticket.priority === 'critical') && (
+                  <Volume2 className="h-3 w-3 text-destructive animate-pulse" />
+                )}
+              </div>
               <div>
                 <p className="font-medium">{ticket.subject}</p>
                 <p className="text-sm text-muted-foreground">
@@ -260,8 +456,8 @@ export default function Tickets() {
                 </p>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   {ticket.submitter_crm_name && (
-                    <Badge variant="outline" className="text-xs bg-accent/30 border-accent">
-                      Submitted by: {ticket.submitter_crm_name}
+                    <Badge variant="outline" className="text-xs bg-accent/30 border-accent font-semibold">
+                      CRM: {ticket.submitter_crm_name}
                     </Badge>
                   )}
                   {ticket.customer_student_id && (
@@ -328,7 +524,7 @@ export default function Tickets() {
               New {isAgentOrTrainee ? 'Request' : 'Ticket'}
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="sm:max-w-[500px]">
             <DialogHeader>
               <DialogTitle>Create New {isAgentOrTrainee ? 'Request' : 'Ticket'}</DialogTitle>
               <DialogDescription>Submit a new {isAgentOrTrainee ? 'request' : 'ticket'} for escalation or support</DialogDescription>
@@ -381,6 +577,14 @@ export default function Tickets() {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="space-y-2">
+                <Label>Screenshot (Optional)</Label>
+                <TicketScreenshotUploader
+                  onUpload={(url) => setNewTicket({ ...newTicket, screenshot_url: url })}
+                  existingUrl={newTicket.screenshot_url || undefined}
+                  onRemove={() => setNewTicket({ ...newTicket, screenshot_url: '' })}
+                />
+              </div>
               <Button onClick={handleCreateTicket} className="w-full" disabled={!newTicket.subject}>
                 <Send className="mr-2 h-4 w-4" />
                 Submit {isAgentOrTrainee ? 'Request' : 'Ticket'}
@@ -391,7 +595,7 @@ export default function Tickets() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-5">
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Open</CardTitle>
@@ -422,6 +626,16 @@ export default function Tickets() {
             <p className="text-xs text-muted-foreground">Completed</p>
           </CardContent>
         </Card>
+        <Card className={`shadow-sm ${urgentCount > 0 ? 'border-destructive/40' : ''}`}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Urgent</CardTitle>
+            <Volume2 className={`h-4 w-4 text-destructive ${urgentCount > 0 ? 'animate-pulse' : ''}`} />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-destructive">{urgentCount}</div>
+            <p className="text-xs text-muted-foreground">Needs immediate action</p>
+          </CardContent>
+        </Card>
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total</CardTitle>
@@ -437,11 +651,11 @@ export default function Tickets() {
       {/* Filters and Search */}
       <Card className="shadow-sm">
         <CardContent className="pt-6">
-          <div className="flex gap-4">
-            <div className="flex-1 relative">
+          <div className="flex gap-4 flex-wrap">
+            <div className="flex-1 relative min-w-[200px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder={`Search ${isAgentOrTrainee ? 'requests' : 'tickets'}...`}
+                placeholder={`Search ${isAgentOrTrainee ? 'requests' : 'tickets'} or CRM name...`}
                 className="pl-10"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -458,6 +672,18 @@ export default function Tickets() {
                 <SelectItem value="agent_request">Agent Request</SelectItem>
                 <SelectItem value="customer_request">Customer Request</SelectItem>
                 <SelectItem value="department_consultation">Dept. Consultation</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={filterStatus} onValueChange={setFilterStatus}>
+              <SelectTrigger className="w-[160px]">
+                <SelectValue placeholder="Filter by status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="open">Open</SelectItem>
+                <SelectItem value="in_progress">In Progress</SelectItem>
+                <SelectItem value="resolved">Resolved</SelectItem>
+                <SelectItem value="closed">Closed</SelectItem>
               </SelectContent>
             </Select>
           </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Bell, Check, CheckCheck } from 'lucide-react';
+import { Bell, Check, CheckCheck, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -23,10 +23,16 @@ const TYPE_ICONS: Record<string, string> = {
   task_due: '⏰',
   plan_published: '📋',
   ticket_assigned: '🎫',
+  ticket_submitted: '📨',
+  ticket_resolved: '✅',
+  urgent_ticket: '🚨',
   coaching_booked: '🎯',
   follow_up_due: '📞',
   system: '🔔',
 };
+
+// Types that should always play sound regardless of user preference
+const ALWAYS_SOUND_TYPES = ['urgent_ticket', 'ticket_resolved'];
 
 export function NotificationBell() {
   const { user } = useAuth();
@@ -57,7 +63,7 @@ export function NotificationBell() {
       .select('*')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
-      .limit(20);
+      .limit(30);
 
     if (data) {
       setNotifications(data as Notification[]);
@@ -85,9 +91,17 @@ export function NotificationBell() {
         },
         (payload) => {
           const newNotif = payload.new as Notification;
-          setNotifications(prev => [newNotif, ...prev].slice(0, 20));
+          setNotifications(prev => [newNotif, ...prev].slice(0, 30));
           setUnreadCount(prev => prev + 1);
-          playAlertSound();
+
+          // Determine which sound to play based on notification type
+          if (newNotif.type === 'urgent_ticket') {
+            playUrgentSound();
+          } else if (newNotif.type === 'ticket_resolved') {
+            playResolutionSound();
+          } else if (ALWAYS_SOUND_TYPES.includes(newNotif.type) || soundEnabled) {
+            playAlertSound();
+          }
         }
       )
       .subscribe();
@@ -95,15 +109,19 @@ export function NotificationBell() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [user?.id, soundEnabled]);
+
+  const getAudioContext = () => {
+    if (!audioContextRef.current) {
+      audioContextRef.current = new AudioContext();
+    }
+    return audioContextRef.current;
+  };
 
   const playAlertSound = useCallback(() => {
     if (!soundEnabled) return;
     try {
-      if (!audioContextRef.current) {
-        audioContextRef.current = new AudioContext();
-      }
-      const ctx = audioContextRef.current;
+      const ctx = getAudioContext();
       const oscillator = ctx.createOscillator();
       const gainNode = ctx.createGain();
       oscillator.connect(gainNode);
@@ -118,6 +136,55 @@ export function NotificationBell() {
       // Silent fail for browsers that block audio
     }
   }, [soundEnabled]);
+
+  const playUrgentSound = useCallback(() => {
+    try {
+      const ctx = getAudioContext();
+      // Urgent: rapid high-pitched beeps
+      const playTone = (freq: number, startTime: number, duration: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.frequency.setValueAtTime(freq, startTime);
+        osc.type = 'square';
+        gain.gain.setValueAtTime(0.3, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+        osc.start(startTime);
+        osc.stop(startTime + duration);
+      };
+      playTone(1000, ctx.currentTime, 0.12);
+      playTone(1300, ctx.currentTime + 0.15, 0.12);
+      playTone(1000, ctx.currentTime + 0.3, 0.12);
+      playTone(1300, ctx.currentTime + 0.45, 0.15);
+    } catch {
+      // Silent fail
+    }
+  }, []);
+
+  const playResolutionSound = useCallback(() => {
+    try {
+      const ctx = getAudioContext();
+      // Resolution: pleasant ascending chime
+      const playTone = (freq: number, startTime: number, duration: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.frequency.setValueAtTime(freq, startTime);
+        osc.type = 'sine';
+        gain.gain.setValueAtTime(0.25, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+        osc.start(startTime);
+        osc.stop(startTime + duration);
+      };
+      playTone(523, ctx.currentTime, 0.15);
+      playTone(659, ctx.currentTime + 0.12, 0.15);
+      playTone(784, ctx.currentTime + 0.24, 0.25);
+    } catch {
+      // Silent fail
+    }
+  }, []);
 
   const markAsRead = async (id: string) => {
     await supabase
@@ -143,13 +210,19 @@ export function NotificationBell() {
     setUnreadCount(0);
   };
 
+  const isUrgentNotif = (n: Notification) => n.type === 'urgent_ticket';
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative">
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
+            <span className={`absolute -top-1 -right-1 h-4 w-4 text-xs rounded-full flex items-center justify-center ${
+              notifications.some(n => !n.is_read && isUrgentNotif(n))
+                ? 'bg-destructive text-destructive-foreground animate-pulse'
+                : 'bg-destructive text-destructive-foreground'
+            }`}>
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>
           )}
@@ -165,7 +238,7 @@ export function NotificationBell() {
             </Button>
           )}
         </div>
-        <ScrollArea className="h-[300px]">
+        <ScrollArea className="h-[350px]">
           {notifications.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground text-sm">
               No notifications yet
@@ -175,15 +248,26 @@ export function NotificationBell() {
               {notifications.map((n) => (
                 <div
                   key={n.id}
-                  className={`px-4 py-3 hover:bg-accent/50 transition-colors ${!n.is_read ? 'bg-primary/5' : ''}`}
+                  className={`px-4 py-3 hover:bg-accent/50 transition-colors ${
+                    !n.is_read
+                      ? isUrgentNotif(n)
+                        ? 'bg-destructive/10 border-l-2 border-l-destructive'
+                        : 'bg-primary/5'
+                      : ''
+                  }`}
                 >
                   <div className="flex items-start gap-2">
                     <span className="text-base mt-0.5">{TYPE_ICONS[n.type] || '🔔'}</span>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-1">
-                        <span className={`text-sm font-medium truncate ${!n.is_read ? 'text-foreground' : 'text-muted-foreground'}`}>
-                          {n.title}
-                        </span>
+                        <div className="flex items-center gap-1">
+                          <span className={`text-sm font-medium truncate ${!n.is_read ? 'text-foreground' : 'text-muted-foreground'}`}>
+                            {n.title}
+                          </span>
+                          {isUrgentNotif(n) && !n.is_read && (
+                            <Volume2 className="h-3 w-3 text-destructive animate-pulse shrink-0" />
+                          )}
+                        </div>
                         {!n.is_read && (
                           <Button
                             variant="ghost"
