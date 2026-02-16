@@ -1,44 +1,41 @@
 
 
-## Daily Leads Database Refresh with Stale Record Cleanup
+## Fix Build Errors Across Edge Functions
 
-### What Changes
-When you upload a new daily leads file, the system will:
-1. **Update** all existing leads that match by Student ID (already works)
-2. **Insert** new leads not previously in the system (already works)
-3. **Delete** leads from the old upload that are NOT in the new file -- automatically cleaning up stale data
-4. **Preserve customer profile links** -- customer profiles linked via Student ID remain intact; only the raw `leads_database` rows are removed, not the `customers` records
+There are 9 TypeScript errors across 5 edge function files. Here is the fix for each:
 
-### How It Works
+### 1. `supabase/functions/delete-user/index.ts` (2 errors)
+- **Line 49**: `roleData?.role` returns `{} | null` because the Supabase client infers a generic type. Fix by casting `roleData` to a typed object.
+- **Line 80**: The `supabaseAdmin` client type mismatch. Fix by typing the function parameter more loosely.
 
-After the import finishes upserting all new leads:
-- The system collects all Student IDs from today's uploaded file
-- It queries the `leads_database` for any records whose `student_id` is NOT in today's file
-- Those stale records are deleted from `leads_database`
-- Customer profiles (`customers` table) are NOT deleted -- they stay linked and accessible
-- The import summary will show how many stale records were removed
+**Fix**: Change `getUserRole` to accept `any` for the client parameter and cast the role result to `string`.
 
-### Technical Details
+### 2. `supabase/functions/full-call-audit/index.ts` (1 error)
+- **Line 149**: `base64Encode` expects `string | ArrayBuffer`, not `Uint8Array`.
 
-**File modified:** `src/components/sharepoint/LeadsImporter.tsx`
+**Fix**: Pass `arrayBuffer` directly instead of wrapping in `Uint8Array`.
 
-**New Phase added between Phase 2 (profile sync) and Phase 3 (logging):**
+### 3. `supabase/functions/transcribe-call/index.ts` (1 error)
+- **Line 37**: Same `base64Encode(bytes)` issue -- `Uint8Array` not assignable.
 
-```text
-Phase 2.5: Cleanup stale leads
-  1. Collect all student_id values from the uploaded file into a Set
-  2. Query leads_database for all existing student_ids
-  3. Identify student_ids present in DB but NOT in today's file
-  4. Delete those stale rows from leads_database in batches
-  5. Track count of removed records in the import result
-```
+**Fix**: Pass the raw `ArrayBuffer` to `base64Encode` instead of wrapping in `Uint8Array`.
 
-**ImportResult interface update:**
-- Add `removed: number` field to track how many stale leads were cleaned up
+### 4. `supabase/functions/kb-smart-search/index.ts` (4 errors)
+- **Lines 107, 116**: `.catch()` does not exist on `PromiseLike<void>` (the Supabase `.insert()` returns a `PromiseLike`, not a full `Promise`).
+- Implicit `any` on `err` parameters.
 
-**UI update:**
-- Add a "Removed" counter (in blue) in the results grid showing how many old leads were cleaned up
-- Update toast messages to include removal count
+**Fix**: Wrap each insert call in `Promise.resolve(...)` so `.then().catch()` chain works, and type `err` as `unknown`.
 
-**No database migration needed** -- this is purely a frontend logic change using existing delete permissions on `leads_database`.
+### 5. `supabase/functions/seed-kb-articles/index.ts` (1 error)
+- **Line 666**: `EdgeRuntime` is not available in Deno/Supabase edge functions.
 
+**Fix**: Replace `EdgeRuntime.waitUntil(...)` with a simple fire-and-forget async IIFE (just call the async function without awaiting, with a `.catch()` for safety).
+
+### Files Modified
+- `supabase/functions/delete-user/index.ts`
+- `supabase/functions/full-call-audit/index.ts`
+- `supabase/functions/transcribe-call/index.ts`
+- `supabase/functions/kb-smart-search/index.ts`
+- `supabase/functions/seed-kb-articles/index.ts`
+
+No database changes or new dependencies needed.
