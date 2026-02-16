@@ -7,6 +7,18 @@
 
 [build.environment]
   NODE_VERSION = "18"
+  # Enable Simple Analytics edge script injection when configured in Netlify env vars.
+  # Requires SIMPLE_ANALYTICS_DATA_DOMAIN (and optional SIMPLE_ANALYTICS_* settings) in the Netlify UI.
+  ENABLE_SIMPLE_ANALYTICS = "true"
+  # Fallback Cloudinary cloud name to satisfy netlify-plugin-cloudinary when UI env vars are missing.
+  # Override in Netlify UI with the real cloud name if Cloudinary is in use.
+  CLOUDINARY_CLOUD_NAME = "demo"
+
+[[plugins]]
+  package = "./netlify/plugins/neon-buildhooks"
+
+[[plugins]]
+  package = "./netlify/plugins/simpleanalytics-buildhooks"
 
 # SPA Routing - All routes redirect to index.html
 [[redirects]]
