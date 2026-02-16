@@ -64,7 +64,11 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
     const start = performance.now();
     try {
       const { data, error } = await supabase.functions.invoke('transcribe-call', {
-        body: { storagePath: auditData.audioStoragePath, bucket: 'audit-uploads' },
+        body: {
+          storagePath: auditData.audioStoragePath,
+          bucket: 'audit-uploads',
+          audioUrl: auditData.audioUrl,
+        },
       });
 
       const duration = Math.round(performance.now() - start);
@@ -164,6 +168,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
           body: {
             storagePath: auditData.audioStoragePath,
             bucket: 'audit-uploads',
+            audioUrl: auditData.audioUrl,
             agentId: auditData.agentId,
             customerId: auditData.customerId,
             studentId: auditData.studentId,

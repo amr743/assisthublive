@@ -20,6 +20,23 @@ function getAdminClient() {
   );
 }
 
+async function downloadAudioFromSignedUrl(audioUrl: string): Promise<string> {
+  const response = await fetch(audioUrl);
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Failed to fetch signed audio URL: ${response.status} - ${errorText}`);
+  }
+
+  const arrayBuffer = await response.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+  const audioBase64 = base64Encode(bytes);
+
+  const sizeMB = (bytes.length / (1024 * 1024)).toFixed(1);
+  console.log(`Downloaded ${sizeMB}MB audio via signed URL, base64 length: ${audioBase64.length}`);
+
+  return audioBase64;
+}
+
 async function downloadAudioFromStorage(storagePath: string, bucket: string): Promise<string> {
   const adminClient = getAdminClient();
   console.log(`Downloading audio from storage: ${bucket}/${storagePath}`);
@@ -119,18 +136,29 @@ serve(async (req) => {
     }
 
     const body = await req.json();
-    const { audio, storagePath, bucket } = body;
+    const { audio, storagePath, bucket, audioUrl } = body;
 
     // Resolve audio base64 from either direct upload or storage path
     let audioBase64: string;
 
     if (storagePath && bucket) {
       // Download from Supabase Storage (preferred for large files)
-      audioBase64 = await downloadAudioFromStorage(storagePath, bucket);
+      try {
+        audioBase64 = await downloadAudioFromStorage(storagePath, bucket);
+      } catch (storageError) {
+        if (audioUrl) {
+          console.warn("Storage download failed, trying signed URL fallback:", storageError);
+          audioBase64 = await downloadAudioFromSignedUrl(audioUrl);
+        } else {
+          throw storageError;
+        }
+      }
+    } else if (audioUrl && typeof audioUrl === 'string') {
+      audioBase64 = await downloadAudioFromSignedUrl(audioUrl);
     } else if (audio && typeof audio === 'string') {
       audioBase64 = audio;
     } else {
-      return validationErrorResponse(['Provide either { storagePath, bucket } or { audio } (base64 string)']);
+      return validationErrorResponse(['Provide { storagePath, bucket }, { audioUrl }, or { audio } (base64 string)']);
     }
 
     // Reject very small segments (likely empty/corrupt) - minimum ~5KB for useful audio
