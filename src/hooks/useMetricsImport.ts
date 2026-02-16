@@ -203,7 +203,56 @@ export function useMetricsImport() {
     }
   }, [fetchProfiles, detectImportType, matchCrmName]);
 
-  // Import data to database (unchanged logic)
+  // Archive existing DPR records to history before overwriting
+  const archiveExistingRecords = useCallback(async (agentIds: string[], reportDate: string) => {
+    try {
+      // Fetch current records for these agents on this date
+      const { data: existingRecords, error } = await supabase
+        .from('dpr_reports')
+        .select('*')
+        .in('agent_id', agentIds)
+        .eq('report_date', reportDate);
+
+      if (error || !existingRecords || existingRecords.length === 0) return;
+
+      // Insert into history table with archived_at timestamp
+      const historyRecords = existingRecords.map((record: any) => ({
+        original_dpr_id: record.id,
+        agent_id: record.agent_id,
+        agent_crm_name: record.agent_crm_name,
+        team_name: record.team_name,
+        report_date: record.report_date,
+        total_leads: record.total_leads,
+        class_12_plus_pct: record.class_12_plus_pct,
+        referral_leads_target: record.referral_leads_target,
+        referral_leads_achieved: record.referral_leads_achieved,
+        referral_paid_target: record.referral_paid_target,
+        referral_paid_achieved: record.referral_paid_achieved,
+        sop_first_call_total: record.sop_first_call_total,
+        sop_first_call_pct: record.sop_first_call_pct,
+        sop_absence_total: record.sop_absence_total,
+        sop_absence_pct: record.sop_absence_pct,
+        sop_class_interruption_total: record.sop_class_interruption_total,
+        sop_class_interruption_pct: record.sop_class_interruption_pct,
+        sop_total_score: record.sop_total_score,
+        sop_average_pct: record.sop_average_pct,
+        quality_score: record.quality_score,
+        total_audits: record.total_audits,
+        import_source: record.import_source,
+        import_batch_id: record.import_batch_id,
+        archived_at: new Date().toISOString(),
+        original_imported_at: record.imported_at,
+      }));
+
+      await supabase
+        .from('dpr_reports_history' as any)
+        .insert(historyRecords);
+    } catch (err) {
+      console.error('Archive error (non-blocking):', err);
+    }
+  }, []);
+
+  // Import data to database — archives old metrics before upserting updated ones
   const importToDatabase = useCallback(async (fileName: string): Promise<boolean> => {
     if (!user?.id || parsedData.length === 0 || importType === 'unknown') {
       toast.error('No valid data to import');
@@ -234,12 +283,18 @@ export function useMetricsImport() {
 
       if (batchError) throw batchError;
 
+      const reportDate = new Date().toISOString().split('T')[0];
+
+      // Archive existing records before overwriting — saves old performance numbers by date/time
+      const agentIds = matchedRows.map(r => r.matchedUserId).filter(Boolean) as string[];
+      await archiveExistingRecords(agentIds, reportDate);
+
       const upsertData = matchedRows.map(row => {
         const baseData: any = {
           agent_id: row.matchedUserId,
           agent_crm_name: row.crmName,
           team_name: row.teamName,
-          report_date: new Date().toISOString().split('T')[0],
+          report_date: reportDate,
           import_source: importType,
           imported_at: new Date().toISOString(),
           import_batch_id: batchRecord.id,
@@ -273,7 +328,7 @@ export function useMetricsImport() {
 
       if (upsertError) throw upsertError;
 
-      toast.success(`Successfully imported ${matchedRows.length} records`);
+      toast.success(`Successfully imported ${matchedRows.length} records (previous values archived)`);
       setParsedData([]);
       setImportType('unknown');
       setIsLoading(false);
@@ -284,7 +339,7 @@ export function useMetricsImport() {
       setIsLoading(false);
       return false;
     }
-  }, [user?.id, parsedData, importType]);
+  }, [user?.id, parsedData, importType, archiveExistingRecords]);
 
   const clearData = useCallback(() => {
     setParsedData([]);

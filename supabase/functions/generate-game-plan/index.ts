@@ -105,6 +105,7 @@ async function resolveCrmName(supabaseAdmin: any, userId: string, providedCrmNam
 
 /**
  * Query leads_database for pool-based student breakdown
+ * Excludes students with 0 cards remaining (expired accounts)
  */
 async function getPoolLeadBreakdown(
   supabaseAdmin: any,
@@ -115,7 +116,7 @@ async function getPoolLeadBreakdown(
   // Build filter based on pool category
   let query = supabaseAdmin
     .from('leads_database')
-    .select('student_id, student_name, student_level, class_consumption_this_month, last_contact_date')
+    .select('student_id, student_name, student_level, class_consumption_this_month, last_contact_date, class_consumption_total, cards_remaining')
     .eq('cm_name', crmName);
 
   if (pool === '0') {
@@ -136,9 +137,20 @@ async function getPoolLeadBreakdown(
     return { actionItems: [], totalInPool: 0 };
   }
 
-  const totalInPool = leads.length;
+  // Filter out expired students (0 cards remaining = expired account)
+  const activeLeads = leads.filter((lead: any) => {
+    const cardsRemaining = lead.cards_remaining ?? lead.class_consumption_total ?? null;
+    // Exclude students with exactly 0 cards remaining (expired)
+    // null/undefined means cards_remaining info not available — include them
+    if (cardsRemaining !== null && cardsRemaining !== undefined && Number(cardsRemaining) === 0) {
+      return false;
+    }
+    return true;
+  });
+
+  const totalInPool = activeLeads.length;
   const targetCount = Math.ceil((percentage / 100) * totalInPool);
-  const selected = leads.slice(0, targetCount);
+  const selected = activeLeads.slice(0, targetCount);
 
   const actionItems: ActionItem[] = selected.map((lead: any) => ({
     student_id: lead.student_id,
@@ -152,6 +164,7 @@ async function getPoolLeadBreakdown(
 
 /**
  * Get customer follow-ups due on the plan date
+ * Excludes expired customers (is_expired = true)
  */
 async function getCustomerFollowUps(
   supabaseAdmin: any,
@@ -160,18 +173,20 @@ async function getCustomerFollowUps(
   existingFollowUpCustomerIds: Set<string>
 ): Promise<any[]> {
   const dayOfWeek = getDayOfWeek(planDate);
-  
+
   const { data: customers } = await supabaseAdmin
     .from('customers')
-    .select('id, name, student_id, follow_up_time')
+    .select('id, name, student_id, follow_up_time, is_expired')
     .eq('created_by', userId)
     .eq('follow_up_day', dayOfWeek)
     .not('follow_up_day', 'is', null);
 
   if (!customers || customers.length === 0) return [];
 
-  // Deduplicate: skip if already in follow_up_schedules
-  return customers.filter((c: any) => !existingFollowUpCustomerIds.has(c.id));
+  // Deduplicate: skip if already in follow_up_schedules, and skip expired customers
+  return customers.filter((c: any) =>
+    !existingFollowUpCustomerIds.has(c.id) && c.is_expired !== true
+  );
 }
 
 /**
