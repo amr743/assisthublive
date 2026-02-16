@@ -117,21 +117,77 @@ export function useIntegrationStatus() {
   };
 
   const checkN8nWebhooks = async (): Promise<IntegrationStatus> => {
-    return {
-      name: 'n8n Webhooks',
-      status: 'connected',
-      lastChecked: new Date(),
-      details: '3 webhook endpoints configured (ticket-routing, data-sync, report-generation)'
-    };
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        return {
+          name: 'n8n Webhooks',
+          status: 'disconnected',
+          lastChecked: new Date(),
+          details: 'Authentication required to verify webhooks'
+        };
+      }
+
+      // Verify n8n integration by testing the ticket-routing function
+      const { error } = await supabase.functions.invoke('n8n-ticket-routing', {
+        body: { action: 'health_check' },
+      });
+
+      const isDeployed = !error || !error.message?.includes('404');
+
+      return {
+        name: 'n8n Webhooks',
+        status: isDeployed ? 'connected' : 'error',
+        lastChecked: new Date(),
+        details: isDeployed
+          ? '3 webhook endpoints configured (ticket-routing, data-sync, report-generation)'
+          : 'One or more n8n endpoints not reachable'
+      };
+    } catch (e) {
+      return {
+        name: 'n8n Webhooks',
+        status: 'error',
+        lastChecked: new Date(),
+        details: e instanceof Error ? e.message : 'Webhook check failed'
+      };
+    }
   };
 
   const checkAIServices = async (): Promise<IntegrationStatus> => {
-    return {
-      name: 'AI Services',
-      status: 'connected',
-      lastChecked: new Date(),
-      details: 'Lovable AI models available (Gemini, GPT-5)'
-    };
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        return {
+          name: 'AI Services',
+          status: 'disconnected',
+          lastChecked: new Date(),
+          details: 'Authentication required to verify AI services'
+        };
+      }
+
+      // Verify AI service by pinging analyze-call-quality
+      const { error } = await supabase.functions.invoke('analyze-call-quality', {
+        body: { action: 'health_check' },
+      });
+
+      const isReachable = !error || !error.message?.includes('404');
+
+      return {
+        name: 'AI Services',
+        status: isReachable ? 'connected' : 'error',
+        lastChecked: new Date(),
+        details: isReachable
+          ? 'AI models available (analysis, sentiment, coaching, TTS)'
+          : 'AI service endpoint not reachable'
+      };
+    } catch (e) {
+      return {
+        name: 'AI Services',
+        status: 'error',
+        lastChecked: new Date(),
+        details: e instanceof Error ? e.message : 'AI service check failed'
+      };
+    }
   };
 
   const checkAllIntegrations = useCallback(async () => {

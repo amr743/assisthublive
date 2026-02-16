@@ -142,7 +142,6 @@ export function AdminCredentialsManager() {
         
         // Show temporary passwords from response
         if (data.results && data.results.length > 0) {
-          console.log('Admin seeding results:', data.results);
           data.results.forEach((result: any) => {
             if (result.temporaryPassword) {
               toast.info(`Temp password for ${result.email}: ${result.temporaryPassword}`, { duration: 30000 });

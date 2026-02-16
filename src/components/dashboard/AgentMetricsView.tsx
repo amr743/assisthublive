@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { FileSpreadsheet, FileText, ArrowRight, Target, Ticket, BarChart3 } from 'lucide-react';
+import { FileSpreadsheet, FileText, ArrowRight, Target, Ticket, BarChart3, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
 import { DPRReportTable } from './DPRReportTable';
 import { cn } from '@/lib/utils';
 
@@ -141,14 +142,45 @@ export function AgentMetricsView() {
     });
   };
 
-  const handleGenerateReview = () => {
-    // Navigate to review generation or trigger function
-    console.log('Generate review');
+  const [isGeneratingReview, setIsGeneratingReview] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+  const handleGenerateReview = async () => {
+    setIsGeneratingReview(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-powerpoint-review', {
+        body: { userId: user?.id, metrics },
+      });
+      if (error) throw error;
+      if (data?.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+      }
+      toast.success('Performance review generated');
+    } catch (err) {
+      console.error('Generate review error:', err);
+      toast.error('Failed to generate review');
+    } finally {
+      setIsGeneratingReview(false);
+    }
   };
 
-  const handleExportExcel = () => {
-    // Trigger Excel export
-    console.log('Export Excel');
+  const handleExportExcel = async () => {
+    setIsExportingExcel(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-excel-report', {
+        body: { reportType: 'agent_metrics', userId: user?.id },
+      });
+      if (error) throw error;
+      if (data?.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+      }
+      toast.success('Excel report exported');
+    } catch (err) {
+      console.error('Export Excel error:', err);
+      toast.error('Failed to export report');
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   if (!metrics) return <div className="text-muted-foreground">Loading metrics...</div>;

@@ -1,10 +1,21 @@
 import { useState, useEffect } from 'react';
-import { Bell, Shield, Database, Volume2 } from 'lucide-react';
+import { Bell, Shield, Database, Volume2, Download, Trash, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { TroubleshootingPanel } from '@/components/settings/TroubleshootingPanel';
 import { KBManagementPanel } from '@/components/settings/KBManagementPanel';
@@ -110,6 +121,73 @@ export default function SystemSettings() {
       console.error('Error saving setting:', error);
       toast.error('Failed to save setting');
       setSettings(prev => ({ ...prev, [key]: !value }));
+    }
+  };
+
+  const [isExporting, setIsExporting] = useState(false);
+  const [isClearingCache, setIsClearingCache] = useState(false);
+
+  const handleExportData = async () => {
+    setIsExporting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-excel-report', {
+        body: { reportType: 'user_data_export' },
+      });
+      if (error) throw error;
+
+      if (data?.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+        toast.success('Export generated successfully');
+      } else {
+        toast.success('Export request submitted. You will be notified when ready.');
+      }
+    } catch (error) {
+      console.error('Export error:', error);
+      toast.error('Failed to export data');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleClearCache = async () => {
+    setIsClearingCache(true);
+    try {
+      // Clear local storage caches (except auth)
+      const authKeys = ['supabase.auth.token', 'sb-'];
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && !authKeys.some(prefix => key.startsWith(prefix))) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach(key => localStorage.removeItem(key));
+      toast.success(`Cache cleared (${keysToRemove.length} entries removed)`);
+    } catch (error) {
+      console.error('Clear cache error:', error);
+      toast.error('Failed to clear cache');
+    } finally {
+      setIsClearingCache(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    try {
+      const { data: { user: currentUser } } = await supabase.auth.getUser();
+      if (!currentUser) return;
+
+      const { error } = await supabase.functions.invoke('delete-user', {
+        body: { userId: currentUser.id, selfDelete: true },
+      });
+
+      if (error) throw error;
+
+      await supabase.auth.signOut();
+      toast.success('Account deleted. Redirecting...');
+      window.location.href = '/auth';
+    } catch (error) {
+      console.error('Delete account error:', error);
+      toast.error('Failed to delete account. Contact your administrator.');
     }
   };
 
@@ -301,9 +379,33 @@ export default function SystemSettings() {
             <CardDescription>Manage your data and exports</CardDescription>
           </CardHeader>
           <CardContent className="flex gap-4">
-            <Button variant="outline">Export Data</Button>
-            <Button variant="outline">Clear Cache</Button>
-            <Button variant="destructive">Delete Account</Button>
+            <Button variant="outline" onClick={handleExportData} disabled={isExporting}>
+              {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+              Export Data
+            </Button>
+            <Button variant="outline" onClick={handleClearCache} disabled={isClearingCache}>
+              {isClearingCache ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash className="mr-2 h-4 w-4" />}
+              Clear Cache
+            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="destructive">Delete Account</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This action cannot be undone. This will permanently delete your account and remove all your data from the system.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleDeleteAccount} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                    Yes, delete my account
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </CardContent>
         </Card>
       )}

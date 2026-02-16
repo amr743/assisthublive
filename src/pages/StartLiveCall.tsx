@@ -51,9 +51,7 @@ export default function StartLiveCall() {
         binary += String.fromCharCode(bytes[i]);
       }
       const base64 = btoa(binary);
-      
-      console.log(`Sending audio segment: ${(blob.size / 1024).toFixed(1)}KB, type: ${blob.type}`);
-      
+
       const { data, error } = await supabase.functions.invoke('transcribe-call', {
         body: { audio: base64 },
       });
@@ -377,7 +375,7 @@ export default function StartLiveCall() {
                 remarks={remarks}
                 onRemarksChange={setRemarks}
               />
-              <AIRemarkGenerator 
+              <AIRemarkGenerator
                 transcription={transcription}
                 callType={selectedCallType || ''}
                 onRemarkGenerated={(remark) => {
@@ -385,7 +383,10 @@ export default function StartLiveCall() {
                     supabase
                       .from('calls')
                       .update({ ai_generated_remark: remark })
-                      .eq('id', currentCallId);
+                      .eq('id', currentCallId)
+                      .then(({ error }) => {
+                        if (error) console.error('Failed to save AI remark:', error.message);
+                      });
                   }
                 }}
               />
