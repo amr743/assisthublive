@@ -40,6 +40,7 @@ export function OccupancyDashboard() {
   const [summary, setSummary] = useState<OccupancySummary>({
     available: 0, unavailable: 0, coaching: 0, break: 0, lunch: 0, total: 0
   });
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
     fetchTeamStatus();
@@ -56,6 +57,11 @@ export function OccupancyDashboard() {
       supabase.removeChannel(channel);
     };
   }, [user]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const fetchTeamStatus = async () => {
     // Fetch all user statuses with profile info
@@ -110,14 +116,16 @@ export function OccupancyDashboard() {
 
   const formatDuration = (startTime: string) => {
     const start = new Date(startTime);
-    const now = new Date();
     const diffMs = now.getTime() - start.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    
-    if (diffMins < 60) return `${diffMins}m`;
-    const hours = Math.floor(diffMins / 60);
-    const mins = diffMins % 60;
-    return `${hours}h ${mins}m`;
+    const totalSeconds = Math.max(0, Math.floor(diffMs / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (hours > 0) {
+      return `${hours}h ${minutes}m ${seconds}s`;
+    }
+    return `${minutes}m ${seconds}s`;
   };
 
   const occupancyRate = summary.total > 0 

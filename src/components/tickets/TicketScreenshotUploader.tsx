@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Upload, X, Image, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -6,15 +6,48 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
 interface TicketScreenshotUploaderProps {
-  onUpload: (url: string) => void;
+  onUpload: (url: string, storagePath?: string, bucket?: string) => void;
   existingUrl?: string;
+  existingStoragePath?: string;
+  existingBucket?: string;
   onRemove?: () => void;
 }
 
-export function TicketScreenshotUploader({ onUpload, existingUrl, onRemove }: TicketScreenshotUploaderProps) {
+export function TicketScreenshotUploader({
+  onUpload,
+  existingUrl,
+  existingStoragePath,
+  existingBucket = 'ticket-screenshots',
+  onRemove,
+}: TicketScreenshotUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(existingUrl || null);
+
+  const getSignedUrl = async (fileName: string, bucket = 'ticket-screenshots'): Promise<string | null> => {
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .createSignedUrl(fileName, 3600);
+
+    if (error) {
+      console.error('Error creating signed URL:', error);
+      return null;
+    }
+
+    return data.signedUrl;
+  };
+
+  useEffect(() => {
+    if (existingUrl) {
+      setPreviewUrl(existingUrl);
+      return;
+    }
+    if (existingStoragePath) {
+      getSignedUrl(existingStoragePath, existingBucket).then((url) => {
+        if (url) setPreviewUrl(url);
+      });
+    }
+  }, [existingUrl, existingStoragePath, existingBucket]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -76,13 +109,11 @@ export function TicketScreenshotUploader({ onUpload, existingUrl, onRemove }: Ti
 
       if (error) throw error;
 
-      // Get public URL
-      const { data: { publicUrl } } = supabase.storage
-        .from('ticket-screenshots')
-        .getPublicUrl(data.path);
+      const signedUrl = await getSignedUrl(data.path, 'ticket-screenshots');
+      if (!signedUrl) throw new Error('Failed to generate secure URL');
 
-      setPreviewUrl(publicUrl);
-      onUpload(publicUrl);
+      setPreviewUrl(signedUrl);
+      onUpload(signedUrl, data.path, 'ticket-screenshots');
       toast.success('Screenshot uploaded');
     } catch (error: any) {
       console.error('Upload error:', error);

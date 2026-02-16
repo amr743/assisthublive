@@ -46,6 +46,8 @@ interface TicketDetailDialogProps {
     customer_id: string | null;
     submitted_by: string;
     assigned_to: string | null;
+    screenshot_storage_path?: string | null;
+    screenshot_bucket?: string | null;
   };
   onUpdate: () => void;
 }
@@ -60,6 +62,7 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
   const [availableUsers, setAvailableUsers] = useState<{ user_id: string; name: string; crm_name: string }[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [activeAction, setActiveAction] = useState<'status' | 'assign' | null>(null);
+  const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
 
   const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
   const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
@@ -69,11 +72,26 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
   useEffect(() => {
     if (open) {
       fetchRemarks();
+      loadScreenshot();
       if (canAssign) {
         fetchAvailableUsers();
       }
     }
   }, [open]);
+
+  const loadScreenshot = async () => {
+    if (!ticket.screenshot_storage_path) {
+      setScreenshotUrl(null);
+      return;
+    }
+    const bucket = ticket.screenshot_bucket || 'ticket-screenshots';
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .createSignedUrl(ticket.screenshot_storage_path, 3600);
+    if (!error && data?.signedUrl) {
+      setScreenshotUrl(data.signedUrl);
+    }
+  };
 
   const fetchRemarks = async () => {
     const { data, error } = await supabase
@@ -239,6 +257,13 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
                 <p className="text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
                   {ticket.description}
                 </p>
+              </div>
+            )}
+
+            {screenshotUrl && (
+              <div className="space-y-2">
+                <h4 className="text-sm font-medium">Screenshot</h4>
+                <img src={screenshotUrl} alt="Ticket Screenshot" className="w-full rounded-lg border" />
               </div>
             )}
 

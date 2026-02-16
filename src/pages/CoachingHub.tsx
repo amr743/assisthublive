@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
@@ -24,6 +25,15 @@ interface CoachingTicket {
   created_by: string;
   agent_id: string;
   agent_name?: string;
+  overall_score?: number | null;
+  scorecard_data?: Record<string, { passed: boolean | null; notes: string }>;
+  audio_storage_path?: string | null;
+  audio_bucket?: string | null;
+  transcript?: string | null;
+  analysis?: any;
+  remark_screenshot_path?: string | null;
+  remark_screenshot_bucket?: string | null;
+  agent_remark?: string | null;
 }
 
 export default function CoachingHub() {
@@ -33,6 +43,9 @@ export default function CoachingHub() {
   const [teamTickets, setTeamTickets] = useState<CoachingTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
+  const [audioUrls, setAudioUrls] = useState<Record<string, string>>({});
+  const [screenshotUrls, setScreenshotUrls] = useState<Record<string, string>>({});
+  const [remarkDrafts, setRemarkDrafts] = useState<Record<string, string>>({});
 
   // Role-based access logic
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
@@ -43,6 +56,34 @@ export default function CoachingHub() {
   useEffect(() => {
     fetchTickets();
   }, [role]);
+
+  useEffect(() => {
+    if (!expandedTicket) return;
+    const ticket = [...myTickets, ...teamTickets].find(t => t.id === expandedTicket);
+    if (!ticket) return;
+
+    if (ticket.audio_storage_path && !audioUrls[ticket.id]) {
+      const bucket = ticket.audio_bucket || 'audit-uploads';
+      supabase.storage
+        .from(bucket)
+        .createSignedUrl(ticket.audio_storage_path, 3600)
+        .then(({ data, error }) => {
+          if (error || !data?.signedUrl) return;
+          setAudioUrls((prev) => ({ ...prev, [ticket.id]: data.signedUrl }));
+        });
+    }
+
+    if (ticket.remark_screenshot_path && !screenshotUrls[ticket.id]) {
+      const bucket = ticket.remark_screenshot_bucket || 'audit-uploads';
+      supabase.storage
+        .from(bucket)
+        .createSignedUrl(ticket.remark_screenshot_path, 3600)
+        .then(({ data, error }) => {
+          if (error || !data?.signedUrl) return;
+          setScreenshotUrls((prev) => ({ ...prev, [ticket.id]: data.signedUrl }));
+        });
+    }
+  }, [expandedTicket, myTickets, teamTickets, audioUrls, screenshotUrls]);
 
   const fetchTickets = async () => {
     try {
@@ -57,7 +98,8 @@ export default function CoachingHub() {
         .order('created_at', { ascending: false });
 
       if (receivedError) throw receivedError;
-      setMyTickets(receivedData || []);
+      const receivedTickets = receivedData || [];
+      setMyTickets(receivedTickets);
 
       // Team/hierarchy tickets based on role
       if (isSeniorOrCoach || isTrainer || isManagement) {
@@ -71,7 +113,28 @@ export default function CoachingHub() {
           .order('created_at', { ascending: false });
 
         if (teamError) throw teamError;
-        setTeamTickets(teamData || []);
+        const teamResults = teamData || [];
+        setTeamTickets(teamResults);
+
+        setRemarkDrafts((prev) => {
+          const next = { ...prev };
+          [...receivedTickets, ...teamResults].forEach((ticket) => {
+            if (ticket.agent_remark && next[ticket.id] === undefined) {
+              next[ticket.id] = ticket.agent_remark;
+            }
+          });
+          return next;
+        });
+      } else {
+        setRemarkDrafts((prev) => {
+          const next = { ...prev };
+          receivedTickets.forEach((ticket) => {
+            if (ticket.agent_remark && next[ticket.id] === undefined) {
+              next[ticket.id] = ticket.agent_remark;
+            }
+          });
+          return next;
+        });
       }
     } catch (error) {
       console.error('Error fetching tickets:', error);
@@ -80,17 +143,21 @@ export default function CoachingHub() {
     }
   };
 
-  const handleMarkAsReviewed = async (ticketId: string) => {
+  const handleMarkAsReviewed = async (ticketId: string, remark?: string) => {
     try {
       const { error } = await supabase
         .from('coaching_tickets')
-        .update({ status: 'completed', completed_at: new Date().toISOString() })
+        .update({ 
+          status: 'completed', 
+          completed_at: new Date().toISOString(),
+          agent_remark: remark || null,
+        })
         .eq('id', ticketId);
 
       if (error) throw error;
 
-      logAction('complete_coaching', `Marked coaching ticket as reviewed`, 'coaching_ticket', ticketId);
-      toast.success('Coaching ticket marked as reviewed');
+      logAction('complete_coaching', `Marked coaching ticket as complete`, 'coaching_ticket', ticketId);
+      toast.success('Coaching ticket marked as complete');
       fetchTickets();
     } catch (error) {
       console.error('Error updating ticket:', error);
@@ -148,7 +215,7 @@ export default function CoachingHub() {
                         </div>
                       </div>
                       <Badge variant="outline" className={statusColors[ticket.status]}>
-                        {ticket.status}
+                        {ticket.status === 'pending' ? 'open' : ticket.status}
                       </Badge>
                     </div>
                   </CardContent>
@@ -156,6 +223,55 @@ export default function CoachingHub() {
                 <CollapsibleContent>
                   <CardContent className="pt-0 pb-4 px-4">
                     <div className="border-t pt-4 space-y-4">
+                      {ticket.overall_score !== null && ticket.overall_score !== undefined && (
+                        <div className="flex items-center justify-between">
+                          <p className="text-sm font-medium">Quality Score</p>
+                          <span className="text-sm font-semibold">{Math.round(ticket.overall_score)}%</span>
+                        </div>
+                      )}
+
+                      {audioUrls[ticket.id] && (
+                        <div className="space-y-2">
+                          <p className="text-sm font-medium">Call Audio</p>
+                          <audio controls src={audioUrls[ticket.id]} className="w-full" />
+                        </div>
+                      )}
+
+                      {ticket.scorecard_data && Object.keys(ticket.scorecard_data).length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-sm font-medium">Scorecard Details</p>
+                          <div className="space-y-2">
+                            {Object.entries(ticket.scorecard_data).map(([key, value]) => {
+                              const [category, attribute] = key.split('.');
+                              return (
+                                <div key={key} className="flex items-start justify-between gap-4 rounded-md border p-2">
+                                  <div>
+                                    <p className="text-xs uppercase text-muted-foreground">{category?.replace('_', ' ') || 'General'}</p>
+                                    <p className="text-sm font-medium">{attribute?.replace(/_/g, ' ') || key}</p>
+                                    {value?.notes && (
+                                      <p className="text-xs text-muted-foreground mt-1">{value.notes}</p>
+                                    )}
+                                  </div>
+                                  <Badge
+                                    variant="outline"
+                                    className={value?.passed ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : value?.passed === false ? 'bg-red-50 text-red-700 border-red-200' : 'bg-muted text-muted-foreground'}
+                                  >
+                                    {value?.passed === true ? 'Pass' : value?.passed === false ? 'Fail' : 'N/A'}
+                                  </Badge>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {screenshotUrls[ticket.id] && (
+                        <div className="space-y-2">
+                          <p className="text-sm font-medium">Remark Screenshot</p>
+                          <img src={screenshotUrls[ticket.id]} alt="Remark Screenshot" className="w-full rounded-lg border" />
+                        </div>
+                      )}
+
                       {Array.isArray(ticket.coaching_points) && ticket.coaching_points.length > 0 && (
                         <div>
                           <p className="text-sm font-medium mb-2">Coaching Points</p>
@@ -200,15 +316,30 @@ export default function CoachingHub() {
                       )}
 
                       {showMarkReviewed && ticket.status !== 'completed' && (
-                        <Button
-                          variant="default"
-                          size="sm"
-                          className="w-full"
-                          onClick={() => handleMarkAsReviewed(ticket.id)}
-                        >
-                          <CheckCircle className="mr-2 h-4 w-4" />
-                          Mark as Reviewed & Complete
-                        </Button>
+                        <div className="space-y-2">
+                          <Textarea
+                            placeholder="Add a remark before marking complete..."
+                            value={remarkDrafts[ticket.id] || ''}
+                            onChange={(e) => setRemarkDrafts((prev) => ({ ...prev, [ticket.id]: e.target.value }))}
+                            rows={3}
+                          />
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="w-full"
+                            onClick={() => handleMarkAsReviewed(ticket.id, remarkDrafts[ticket.id])}
+                          >
+                            <CheckCircle className="mr-2 h-4 w-4" />
+                            Mark Complete
+                          </Button>
+                        </div>
+                      )}
+
+                      {!showMarkReviewed && ticket.agent_remark && (
+                        <div className="space-y-1">
+                          <p className="text-sm font-medium">Agent Remark</p>
+                          <p className="text-sm text-muted-foreground">{ticket.agent_remark}</p>
+                        </div>
                       )}
                     </div>
                   </CardContent>

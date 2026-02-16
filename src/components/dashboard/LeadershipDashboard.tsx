@@ -59,7 +59,7 @@ export function LeadershipDashboard() {
     let auditsQuery = supabase
       .from('call_audits')
       .select('*', { count: 'exact', head: true })
-      .eq('status', 'completed');
+      .not('audio_storage_path', 'is', null);
 
     if (teamMemberIds && teamMemberIds.length > 0) {
       auditsQuery = auditsQuery.in('agent_id', teamMemberIds);

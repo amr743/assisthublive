@@ -19,7 +19,8 @@ const ticketSchema = z.object({
   priority: z.enum(['low', 'medium', 'high', 'urgent']),
   subject: z.string().min(1, 'Subject is required'),
   description: z.string().optional(),
-  screenshot_url: z.string().optional(),
+  screenshot_storage_path: z.string().optional(),
+  screenshot_bucket: z.string().optional(),
 });
 
 type TicketFormData = z.infer<typeof ticketSchema>;
@@ -47,6 +48,7 @@ export function SubmitTicketDialog({ customerId, callId }: SubmitTicketDialogPro
       priority: 'medium',
       subject: '',
       description: '',
+      screenshot_bucket: 'ticket-screenshots',
     },
   });
 
@@ -71,7 +73,9 @@ export function SubmitTicketDialog({ customerId, callId }: SubmitTicketDialogPro
           priority: data.priority,
           subject: data.subject,
           description: data.description || null,
-        });
+          screenshot_storage_path: data.screenshot_storage_path || null,
+          screenshot_bucket: data.screenshot_bucket || 'ticket-screenshots',
+        } as any);
 
       if (error) throw error;
 
@@ -196,14 +200,18 @@ export function SubmitTicketDialog({ customerId, callId }: SubmitTicketDialogPro
 
             <FormField
               control={form.control}
-              name="screenshot_url"
+              name="screenshot_storage_path"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Screenshot (Optional)</FormLabel>
                   <FormControl>
                     <TicketScreenshotUploader 
-                      onUpload={(url) => field.onChange(url)}
-                      existingUrl={field.value}
+                      existingStoragePath={field.value}
+                      existingBucket={form.getValues('screenshot_bucket') || 'ticket-screenshots'}
+                      onUpload={(_url, storagePath, bucket) => {
+                        field.onChange(storagePath || '');
+                        form.setValue('screenshot_bucket', bucket || 'ticket-screenshots');
+                      }}
                       onRemove={() => field.onChange('')}
                     />
                   </FormControl>
