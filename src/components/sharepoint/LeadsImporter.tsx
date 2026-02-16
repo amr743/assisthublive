@@ -17,6 +17,7 @@ interface LeadRecord {
   team_name?: string;
   class_consumption_this_month?: number;
   class_consumption_total?: number;
+  cards_remaining?: number;
   pool_category?: string;
   follow_up_status?: string;
   last_contact_date?: string;
@@ -32,6 +33,8 @@ interface ImportResult {
   removed: number;
   profilesCreated: number;
   profilesUpdated: number;
+  profilesReassigned: number;
+  profilesExpired: number;
   errors: string[];
 }
 
@@ -58,6 +61,12 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       'Class consumption last month',
     ]) || '0') || 0;
 
+    const cardsRemaining = parseFloat(findValue(row, [
+      'totalnumberofcards', 'Total number of cards',
+      'cardsremaining', 'cards_remaining', 'remainingcards',
+      'classconsumptiontotal', 'class_consumption_total', 'totalconsumption',
+    ]) || '0') || 0;
+
     const poolCategory = consumption === 0 ? 'Pool 0' : consumption <= 7 ? 'Pool 1-7' : 'Pool 8+';
 
     return {
@@ -76,10 +85,8 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
         'teamname', 'team_name', 'team',
       ]),
       class_consumption_this_month: consumption,
-      class_consumption_total: parseFloat(findValue(row, [
-        'totalnumberofcards', 'Total number of cards',
-        'classconsumptiontotal', 'class_consumption_total', 'totalconsumption',
-      ]) || '0') || 0,
+      class_consumption_total: cardsRemaining,
+      cards_remaining: cardsRemaining,
       pool_category: poolCategory,
       follow_up_status: findValue(row, ['followupstatus', 'follow_up_status', 'status', 'followup']),
       last_contact_date: findValue(row, ['lastcontactdate', 'last_contact_date', 'lastcontact', 'lplastnotetime', 'LP Last note time']),
@@ -186,12 +193,15 @@ export function LeadsImporter() {
       removed: 0,
       profilesCreated: 0,
       profilesUpdated: 0,
+      profilesReassigned: 0,
+      profilesExpired: 0,
       errors: [],
     };
 
     const batchSize = 50;
+    const importBatchId = crypto.randomUUID();
 
-    // Phase 1: Import leads into leads_database
+    // Phase 1: Import leads into leads_database (upsert by student_id)
     setProgressLabel('Importing leads...');
     for (let i = 0; i < allParsedData.length; i += batchSize) {
       const batch = allParsedData.slice(i, i + batchSize);
@@ -207,12 +217,13 @@ export function LeadsImporter() {
                 team_name: lead.team_name,
                 class_consumption_this_month: lead.class_consumption_this_month,
                 class_consumption_total: lead.class_consumption_total,
+                cards_remaining: lead.cards_remaining ?? 0,
                 pool_category: lead.pool_category,
                 follow_up_status: lead.follow_up_status,
                 last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
                 student_level: lead.student_level,
                 fixed_status: lead.fixed_status || null,
-                import_batch_id: crypto.randomUUID(),
+                import_batch_id: importBatchId,
                 import_date: new Date().toISOString().split('T')[0],
                 updated_at: new Date().toISOString(),
               } as any, { onConflict: 'student_id' });
@@ -229,26 +240,23 @@ export function LeadsImporter() {
         }
       }
 
-      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 50));
+      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 30));
     }
 
-    // Phase 2: Smart sync — create/update customer profiles
-    setProgressLabel('Syncing customer profiles...');
+    // Phase 2: Smart sync — analyse CRM assignments and update customer profiles
+    setProgressLabel('Analysing CRM assignments & syncing profiles...');
 
-    const uniqueCrmNames = [...new Set(allParsedData.map(l => l.cm_name).filter(Boolean))] as string[];
+    // Build CRM name -> user_id lookup
     const crmToUserId = new Map<string, string>();
+    const { data: profileMatches } = await supabase
+      .from('profiles')
+      .select('user_id, crm_name')
+      .not('crm_name', 'is', null);
 
-    if (uniqueCrmNames.length > 0) {
-      const { data: profileMatches } = await supabase
-        .from('profiles')
-        .select('user_id, crm_name')
-        .not('crm_name', 'is', null);
-
-      if (profileMatches) {
-        for (const p of profileMatches) {
-          if (p.crm_name) {
-            crmToUserId.set(p.crm_name.toLowerCase(), p.user_id);
-          }
+    if (profileMatches) {
+      for (const p of profileMatches) {
+        if (p.crm_name) {
+          crmToUserId.set(p.crm_name.toLowerCase().trim(), p.user_id);
         }
       }
     }
@@ -259,30 +267,59 @@ export function LeadsImporter() {
       for (const lead of batch) {
         if (!lead.cm_name) continue;
 
-        const userId = crmToUserId.get(lead.cm_name.toLowerCase());
-        if (!userId) continue;
+        const newUserId = crmToUserId.get(lead.cm_name.toLowerCase().trim());
+        if (!newUserId) continue;
+
+        const isExpired = (lead.cards_remaining ?? lead.class_consumption_total ?? 0) === 0;
 
         try {
-          const { data: existing } = await supabase
+          // Check if customer profile exists for this student_id (from ANY user)
+          const { data: existingProfiles } = await supabase
             .from('customers')
-            .select('id')
-            .eq('student_id', lead.student_id)
-            .eq('created_by', userId)
-            .maybeSingle();
+            .select('id, created_by, class_consumption_pct, pool_category, is_expired')
+            .eq('student_id', lead.student_id);
 
-          if (existing) {
-            const { error } = await supabase
-              .from('customers')
-              .update({
-                student_level: lead.student_level || null,
-                class_consumption_pct: lead.class_consumption_this_month ?? null,
-                pool_category: lead.pool_category || null,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', existing.id);
+          if (existingProfiles && existingProfiles.length > 0) {
+            // Profile(s) already exist for this student_id
+            const existingProfile = existingProfiles[0];
 
-            if (!error) importResult.profilesUpdated++;
+            if (existingProfile.created_by !== newUserId) {
+              // LP assignment has CHANGED — reassign the customer profile to the new user
+              const { error } = await supabase
+                .from('customers')
+                .update({
+                  created_by: newUserId,
+                  student_level: lead.student_level || null,
+                  class_consumption_pct: lead.class_consumption_this_month ?? null,
+                  pool_category: lead.pool_category || null,
+                  is_expired: isExpired,
+                  updated_at: new Date().toISOString(),
+                } as any)
+                .eq('id', existingProfile.id);
+
+              if (!error) {
+                importResult.profilesReassigned++;
+                importResult.profilesUpdated++;
+              }
+            } else {
+              // Same LP — just update the metrics (class consumption, pool, expired status)
+              const { error } = await supabase
+                .from('customers')
+                .update({
+                  student_level: lead.student_level || null,
+                  class_consumption_pct: lead.class_consumption_this_month ?? null,
+                  pool_category: lead.pool_category || null,
+                  is_expired: isExpired,
+                  updated_at: new Date().toISOString(),
+                } as any)
+                .eq('id', existingProfile.id);
+
+              if (!error) importResult.profilesUpdated++;
+            }
+
+            if (isExpired) importResult.profilesExpired++;
           } else {
+            // No existing profile — create a new customer profile assigned to the CRM user
             const { error } = await supabase
               .from('customers')
               .insert({
@@ -293,24 +330,27 @@ export function LeadsImporter() {
                 student_level: lead.student_level || null,
                 class_consumption_pct: lead.class_consumption_this_month ?? null,
                 pool_category: lead.pool_category || null,
-                created_by: userId,
-              });
+                is_expired: isExpired,
+                created_by: newUserId,
+              } as any);
 
-            if (!error) importResult.profilesCreated++;
+            if (!error) {
+              importResult.profilesCreated++;
+              if (isExpired) importResult.profilesExpired++;
+            }
           }
         } catch (err: any) {
           console.error('Profile sync error for', lead.student_id, err.message);
         }
       }
 
-      setProgress(50 + Math.round(((i + batch.length) / allParsedData.length) * 50));
+      setProgress(30 + Math.round(((i + batch.length) / allParsedData.length) * 40));
     }
 
-    // Phase 2.5: Cleanup stale leads not in today's file
+    // Phase 3: Cleanup stale leads not in today's file
     setProgressLabel('Cleaning up stale leads...');
     const uploadedStudentIds = new Set(allParsedData.map(l => l.student_id));
     try {
-      // Fetch all existing student_ids from leads_database
       let allExistingIds: string[] = [];
       let from = 0;
       const pageSize = 1000;
@@ -327,7 +367,6 @@ export function LeadsImporter() {
 
       const staleIds = allExistingIds.filter(id => !uploadedStudentIds.has(id));
 
-      // Delete stale records in batches
       const deleteBatchSize = 100;
       for (let i = 0; i < staleIds.length; i += deleteBatchSize) {
         const batch = staleIds.slice(i, i + deleteBatchSize);
@@ -345,7 +384,9 @@ export function LeadsImporter() {
       console.error('Stale leads cleanup failed:', err.message);
     }
 
-    // Phase 3: Log to data_flow_logs
+    setProgress(95);
+
+    // Phase 4: Log to data_flow_logs
     const elapsed = Date.now() - startTime;
     try {
       await supabase.from('data_flow_logs').insert({
@@ -359,14 +400,23 @@ export function LeadsImporter() {
       });
     } catch { /* best effort */ }
 
+    setProgress(100);
     setResult(importResult);
     setIsImporting(false);
     setProgressLabel('');
 
+    const summaryParts = [
+      `Imported ${importResult.imported} leads`,
+      importResult.removed > 0 ? `Removed ${importResult.removed} stale` : null,
+      `Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated`,
+      importResult.profilesReassigned > 0 ? `${importResult.profilesReassigned} reassigned to new LP` : null,
+      importResult.profilesExpired > 0 ? `${importResult.profilesExpired} marked expired` : null,
+    ].filter(Boolean).join('. ');
+
     if (importResult.failed === 0) {
-      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale. Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
+      toast.success(summaryParts + '.');
     } else {
-      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale. Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
+      toast.warning(`${summaryParts}. (${importResult.failed} failed)`);
     }
   };
 
@@ -505,7 +555,7 @@ export function LeadsImporter() {
         {/* Results */}
         {result && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-primary">{result.imported}</p>
                 <p className="text-xs text-muted-foreground">Leads Imported</p>
@@ -525,6 +575,14 @@ export function LeadsImporter() {
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-muted-foreground">{result.profilesUpdated}</p>
                 <p className="text-xs text-muted-foreground">Profiles Updated</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-amber-500">{result.profilesReassigned}</p>
+                <p className="text-xs text-muted-foreground">LP Reassigned</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-destructive">{result.profilesExpired}</p>
+                <p className="text-xs text-muted-foreground">Expired (0 Cards)</p>
               </div>
             </div>
 

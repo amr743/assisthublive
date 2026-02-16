@@ -91,7 +91,28 @@ export function DPRReportTable({
       }
 
       if (dprData && dprData.length > 0) {
-        setData(dprData as DPRData[]);
+        // Deduplicate: keep only the latest record per agent (by report_date, then imported_at)
+        const latestByAgent = new Map<string, any>();
+        for (const record of dprData) {
+          const existing = latestByAgent.get(record.agent_id);
+          if (!existing) {
+            latestByAgent.set(record.agent_id, record);
+          } else {
+            // Compare report_date first, then imported_at timestamp
+            const existingDate = existing.report_date || '';
+            const newDate = record.report_date || '';
+            if (newDate > existingDate) {
+              latestByAgent.set(record.agent_id, record);
+            } else if (newDate === existingDate) {
+              const existingImport = existing.imported_at || existing.created_at || '';
+              const newImport = record.imported_at || record.created_at || '';
+              if (newImport > existingImport) {
+                latestByAgent.set(record.agent_id, record);
+              }
+            }
+          }
+        }
+        setData(Array.from(latestByAgent.values()) as DPRData[]);
       } else {
         // Fall back to agent_metrics
         await fetchFromAgentMetrics();

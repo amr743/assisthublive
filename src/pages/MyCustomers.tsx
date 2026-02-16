@@ -27,6 +27,7 @@ interface CustomerRow {
   follow_up_day: string | null;
   behavior_remark: string | null;
   potential: string | null;
+  is_expired: boolean;
   created_by: string;
   updated_at: string;
 }
@@ -73,7 +74,7 @@ export default function MyCustomers() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, is_expired')
         .order('updated_at', { ascending: false })
         .limit(500);
 
@@ -148,6 +149,8 @@ export default function MyCustomers() {
 
     if (poolFilter === 'incomplete') {
       result = result.filter(isIncomplete);
+    } else if (poolFilter === 'expired') {
+      result = result.filter(c => c.is_expired === true);
     } else if (poolFilter !== 'all') {
       result = result.filter(c => {
         const consumption = c.class_consumption_pct ?? 0;
@@ -231,7 +234,8 @@ export default function MyCustomers() {
                 <SelectItem value="0">Zero Pool</SelectItem>
                 <SelectItem value="1-7">Pool 1-7</SelectItem>
                 <SelectItem value="8+">Pool 8+</SelectItem>
-                <SelectItem value="incomplete">⚠ Incomplete Profiles</SelectItem>
+                <SelectItem value="expired">Expired (0 Cards)</SelectItem>
+                <SelectItem value="incomplete">Incomplete Profiles</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -364,6 +368,11 @@ export default function MyCustomers() {
                       <TableCell className="font-mono text-sm">{customer.student_id}</TableCell>
                       <TableCell className="font-medium">
                         {customer.name}
+                        {customer.is_expired && (
+                          <Badge variant="destructive" className="ml-2 text-[10px] px-1.5 py-0">
+                            Expired
+                          </Badge>
+                        )}
                         {isIncomplete(customer) && (
                           <Badge variant="outline" className="ml-2 text-amber-600 border-amber-500/30 text-[10px] px-1.5 py-0">
                             Incomplete
