@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Database, FileText, Upload, Download, Lock, Users, HardDrive, RefreshCw } from 'lucide-react';
+import { Database, FileText, Upload, Download, Lock, Users, HardDrive, RefreshCw, Loader2 } from 'lucide-react';
 import { LeadsImporter } from '@/components/sharepoint/LeadsImporter';
 import { SyncHistoryPanel } from '@/components/sharepoint/SyncHistoryPanel';
 import { BackendStatsCard } from '@/components/sharepoint/BackendStatsCard';
@@ -10,12 +10,16 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { useBackendMetrics } from '@/hooks/useBackendMetrics';
+import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { useNavigate } from 'react-router-dom';
 
 export default function SharePointDatabase() {
   const { role } = useAuth();
+  const navigate = useNavigate();
   const { stats, isLoading, getTotalRecords } = useBackendMetrics();
-  
+  const [isExportingReports, setIsExportingReports] = useState(false);
+
   // Determine access level based on role
   const isAdmin = role === 'admin';
   const isTrainer = role === 'trainer';
@@ -31,6 +35,44 @@ export default function SharePointDatabase() {
   };
 
   const totalRecords = getTotalRecords();
+
+  const handleExportReports = async () => {
+    setIsExportingReports(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-excel-report', {
+        body: { reportType: 'backend_data_export' },
+      });
+      if (error) throw error;
+      if (data?.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+      }
+      toast.success('Report export started');
+    } catch (error) {
+      console.error('Export error:', error);
+      toast.error('Failed to export reports');
+    } finally {
+      setIsExportingReports(false);
+    }
+  };
+
+  const handleNavigateSection = (section: string) => {
+    switch (section) {
+      case 'calls':
+        toast.info('Opening call records...');
+        navigate('/audit-history');
+        break;
+      case 'knowledge_articles':
+        toast.info('Opening knowledge base...');
+        navigate('/knowledge-base');
+        break;
+      case 'dpr_reports':
+        toast.info('Opening metrics dashboard...');
+        navigate('/metrics-dashboard');
+        break;
+      default:
+        toast.info(`Opening ${section}...`);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -120,9 +162,9 @@ export default function SharePointDatabase() {
                     </div>
                   </div>
                   {isAdmin ? (
-                    <Button size="sm">Manage</Button>
+                    <Button size="sm" onClick={() => handleNavigateSection('calls')}>Manage</Button>
                   ) : (
-                    <Button size="sm" variant="outline">View</Button>
+                    <Button size="sm" variant="outline" onClick={() => handleNavigateSection('calls')}>View</Button>
                   )}
                 </div>
                 <div className="flex items-center justify-between p-3 border rounded-lg">
@@ -134,9 +176,9 @@ export default function SharePointDatabase() {
                     </div>
                   </div>
                   {(isAdmin || isTrainer) ? (
-                    <Button size="sm">Edit</Button>
+                    <Button size="sm" onClick={() => handleNavigateSection('knowledge_articles')}>Edit</Button>
                   ) : (
-                    <Button size="sm" variant="outline">View</Button>
+                    <Button size="sm" variant="outline" onClick={() => handleNavigateSection('knowledge_articles')}>View</Button>
                   )}
                 </div>
                 <div className="flex items-center justify-between p-3 border rounded-lg">
@@ -148,9 +190,9 @@ export default function SharePointDatabase() {
                     </div>
                   </div>
                   {(isAdmin || isReportingTeam) ? (
-                    <Button size="sm">Manage</Button>
+                    <Button size="sm" onClick={() => handleNavigateSection('dpr_reports')}>Manage</Button>
                   ) : (
-                    <Button size="sm" variant="outline">View</Button>
+                    <Button size="sm" variant="outline" onClick={() => handleNavigateSection('dpr_reports')}>View</Button>
                   )}
                 </div>
                 <div className="flex items-center justify-between p-3 border rounded-lg">
@@ -180,16 +222,16 @@ export default function SharePointDatabase() {
               <CardDescription>Common database operations</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-3">
-              <Button variant="outline" disabled={!isAdmin}>
+              <Button variant="outline" disabled={!isAdmin} onClick={() => isAdmin && toast.info('Navigate to the Import Data tab to upload data.')}>
                 <Upload className="mr-2 h-4 w-4" />
                 Upload Data
                 {!isAdmin && <Lock className="ml-2 h-4 w-4" />}
               </Button>
-              <Button variant="outline">
-                <Download className="mr-2 h-4 w-4" />
+              <Button variant="outline" onClick={handleExportReports} disabled={isExportingReports}>
+                {isExportingReports ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
                 Export Reports
               </Button>
-              <Button variant="outline" disabled={!isAdmin}>
+              <Button variant="outline" disabled={!isAdmin} onClick={() => isAdmin && toast.info('SQL Query console is available via the Supabase dashboard.')}>
                 <Database className="mr-2 h-4 w-4" />
                 Run SQL Query
                 {!isAdmin && <Lock className="ml-2 h-4 w-4" />}

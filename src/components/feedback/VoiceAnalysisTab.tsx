@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Brain, TrendingUp, AlertTriangle, User, Filter, Volume2 } from 'lucide-react';
 import { TextToSpeechButton } from '@/components/shared/TextToSpeechButton';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -260,9 +260,8 @@ export function VoiceAnalysisTab() {
                 </TableHeader>
                 <TableBody>
                   {filtered.map(a => (
-                    <>
-                      <TableRow 
-                        key={a.id} 
+                    <React.Fragment key={a.id}>
+                      <TableRow
                         className="cursor-pointer hover:bg-accent/50"
                         onClick={() => setExpandedId(expandedId === a.id ? null : a.id)}
                       >
@@ -325,7 +324,7 @@ export function VoiceAnalysisTab() {
                                   <div className="space-y-1">
                                     {a.verbatim_feedback.slice(0, 3).map((v: any, i: number) => (
                                       <p key={i} className={`text-xs p-2 rounded ${
-                                        v.sentiment === 'positive' ? 'bg-success/10' : 
+                                        v.sentiment === 'positive' ? 'bg-success/10' :
                                         v.sentiment === 'negative' ? 'bg-destructive/10' : 'bg-muted'
                                       }`}>
                                         "{v.quote}" <span className="text-muted-foreground">— {v.topic}</span>
@@ -338,7 +337,7 @@ export function VoiceAnalysisTab() {
                           </TableCell>
                         </TableRow>
                       )}
-                    </>
+                    </React.Fragment>
                   ))}
                 </TableBody>
               </Table>

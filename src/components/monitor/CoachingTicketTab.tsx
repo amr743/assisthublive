@@ -238,7 +238,6 @@ export function CoachingTicketTab({
               auditor_name: auditorProfile?.name || 'Quality Analyst',
             },
           });
-          console.log('Email notification sent for low score');
         } catch (emailError) {
           console.error('Failed to send email notification:', emailError);
           // Don't fail the whole submission if email fails

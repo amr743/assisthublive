@@ -33,17 +33,61 @@ export function DiagnosticsPanel({ apiCalls, onClearLogs }: DiagnosticsPanelProp
 
   const runHealthCheck = async () => {
     setIsChecking(true);
+    const results: HealthResult = {
+      auth: { ok: false, ms: 0 },
+      database: { ok: false, ms: 0 },
+      storage: { ok: false, ms: 0 },
+      ai: { ok: false, ms: 0 },
+    };
+
     try {
-      const { data, error } = await supabase.functions.invoke('monitor-health-check');
-      if (error) throw error;
-      setHealthResults(data);
+      // Check Auth
+      const authStart = performance.now();
+      const { data: { session }, error: authError } = await supabase.auth.getSession();
+      results.auth = {
+        ok: !!session && !authError,
+        ms: Math.round(performance.now() - authStart),
+        error: authError?.message,
+      };
+
+      // Check Database
+      const dbStart = performance.now();
+      const { error: dbError } = await supabase.from('profiles').select('id').limit(1);
+      results.database = {
+        ok: !dbError,
+        ms: Math.round(performance.now() - dbStart),
+        error: dbError?.message,
+      };
+
+      // Check Storage
+      const storageStart = performance.now();
+      const { error: storageError } = await supabase.storage.from('audit-uploads').list('', { limit: 1 });
+      results.storage = {
+        ok: !storageError,
+        ms: Math.round(performance.now() - storageStart),
+        error: storageError?.message,
+      };
+
+      // Check AI (edge function reachability)
+      const aiStart = performance.now();
+      const { error: aiError } = await supabase.functions.invoke('analyze-call-quality', {
+        body: { action: 'health_check' },
+      });
+      const aiReachable = !aiError || !aiError.message?.includes('404');
+      results.ai = {
+        ok: aiReachable,
+        ms: Math.round(performance.now() - aiStart),
+        error: aiReachable ? undefined : aiError?.message,
+      };
+
+      setHealthResults(results);
     } catch (err) {
       console.error('Health check failed:', err);
       setHealthResults({
-        auth: { ok: false, ms: 0, error: 'Health check endpoint failed' },
-        database: { ok: false, ms: 0, error: 'Health check endpoint failed' },
-        storage: { ok: false, ms: 0, error: 'Health check endpoint failed' },
-        ai: { ok: false, ms: 0, error: 'Health check endpoint failed' },
+        auth: { ok: false, ms: 0, error: 'Health check failed' },
+        database: { ok: false, ms: 0, error: 'Health check failed' },
+        storage: { ok: false, ms: 0, error: 'Health check failed' },
+        ai: { ok: false, ms: 0, error: 'Health check failed' },
       });
     } finally {
       setIsChecking(false);

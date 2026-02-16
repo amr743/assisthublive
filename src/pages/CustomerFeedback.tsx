@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
@@ -54,6 +55,8 @@ export default function CustomerFeedback() {
   const [pendingCalls, setPendingCalls] = useState<CallForAnalysis[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [analyzingCallId, setAnalyzingCallId] = useState<string | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [viewingAnalysis, setViewingAnalysis] = useState<SentimentAnalysis | null>(null);
 
   useEffect(() => {
     fetchData();
@@ -136,6 +139,34 @@ export default function CustomerFeedback() {
     }
   };
 
+  const handleExportReport = async () => {
+    setIsExporting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-excel-report', {
+        body: {
+          reportType: 'customer_feedback',
+          feedbackCount: feedback.length,
+          analysisCount: analyses.length,
+          csatScore,
+          npsScore,
+        },
+      });
+
+      if (error) throw error;
+
+      if (data?.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+      }
+      logAction('export_feedback_report', `Exported feedback report (${feedback.length} records)`, 'report');
+      toast.success('Report exported successfully');
+    } catch (error) {
+      console.error('Export error:', error);
+      toast.error('Failed to export report');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   // Calculate CSAT (percentage of ratings 4-5)
   const ratingsWithValues = feedback.filter((f) => f.rating !== null);
   const satisfiedCount = ratingsWithValues.filter((f) => (f.rating || 0) >= 4).length;
@@ -195,8 +226,12 @@ export default function CustomerFeedback() {
           <h1 className="text-3xl font-bold text-foreground">Customer Feedback Analysis</h1>
           <p className="text-muted-foreground">AI-powered sentiment analysis and root cause detection</p>
         </div>
-        <Button variant="outline" className="shadow-sm">
-          <Download className="mr-2 h-4 w-4" />
+        <Button variant="outline" className="shadow-sm" onClick={handleExportReport} disabled={isExporting}>
+          {isExporting ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <Download className="mr-2 h-4 w-4" />
+          )}
           Export Report
         </Button>
       </div>
@@ -442,7 +477,7 @@ export default function CustomerFeedback() {
                               </ul>
                             </div>
                           )}
-                          <Button variant="outline" size="sm" className="mt-3 w-full">
+                          <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setViewingAnalysis(analysis)}>
                             View Full Report
                           </Button>
                         </CardContent>
@@ -502,6 +537,74 @@ export default function CustomerFeedback() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Full Analysis Report Dialog */}
+      <Dialog open={!!viewingAnalysis} onOpenChange={(open) => !open && setViewingAnalysis(null)}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Sentiment Analysis Report</DialogTitle>
+            <DialogDescription>
+              {viewingAnalysis && `Analysis #${viewingAnalysis.id.slice(0, 8)} — ${format(new Date(viewingAnalysis.analyzed_at), 'MMM d, yyyy h:mm a')}`}
+            </DialogDescription>
+          </DialogHeader>
+          {viewingAnalysis && (
+            <div className="space-y-4 pt-2">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">Severity:</span>
+                <Badge variant="outline" className={getSeverityColor(viewingAnalysis.severity_level)}>
+                  {viewingAnalysis.severity_level}
+                </Badge>
+              </div>
+
+              {viewingAnalysis.frustration_moments.length > 0 && (
+                <div>
+                  <h4 className="text-sm font-semibold mb-2">Frustration Moments</h4>
+                  <div className="space-y-2">
+                    {viewingAnalysis.frustration_moments.map((moment: any, idx: number) => (
+                      <div key={idx} className="p-3 bg-destructive/5 rounded-lg">
+                        <p className="text-sm font-medium">"{moment.customer_words}"</p>
+                        {moment.context && <p className="text-xs text-muted-foreground mt-1">Context: {moment.context}</p>}
+                        {moment.timestamp && <p className="text-xs text-muted-foreground">At: {moment.timestamp}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {viewingAnalysis.root_causes.length > 0 && (
+                <div>
+                  <h4 className="text-sm font-semibold mb-2">Root Causes</h4>
+                  <div className="space-y-2">
+                    {viewingAnalysis.root_causes.map((cause: any, idx: number) => (
+                      <div key={idx} className="p-3 bg-warning/5 rounded-lg">
+                        <p className="text-sm font-medium">{cause.category || cause.cause}</p>
+                        {cause.description && <p className="text-xs text-muted-foreground mt-1">{cause.description}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {viewingAnalysis.recommendations.length > 0 && (
+                <div>
+                  <h4 className="text-sm font-semibold mb-2">Recommendations</h4>
+                  <ul className="space-y-2">
+                    {viewingAnalysis.recommendations.map((rec: any, idx: number) => (
+                      <li key={idx} className="flex items-start gap-2 p-3 bg-primary/5 rounded-lg">
+                        <span className="text-primary font-bold">{idx + 1}.</span>
+                        <div>
+                          <p className="text-sm">{rec.action}</p>
+                          {rec.priority && <Badge variant="outline" className="mt-1 text-xs">{rec.priority}</Badge>}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

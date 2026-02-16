@@ -160,6 +160,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
         setPipelineStep('Transcribing & Analyzing...');
         updateProgress(20);
 
+        const pipelineStart = performance.now();
         const { data: result, error: fnError } = await supabase.functions.invoke('full-call-audit', {
           body: {
             storagePath: auditData.audioStoragePath,
@@ -172,7 +173,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
           },
         });
 
-        const duration = Math.round(performance.now());
+        const duration = Math.round(performance.now() - pipelineStart);
 
         if (fnError) {
           logApiCall('full-call-audit', 'error', duration, fnError.message);
