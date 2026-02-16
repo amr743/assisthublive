@@ -32,7 +32,7 @@ function createAdminClient() {
 }
 
 // Get user role from JWT
-async function getUserRole(supabaseAdmin: ReturnType<typeof createClient>, authHeader: string | null): Promise<{ userId: string | null; role: string | null }> {
+async function getUserRole(supabaseAdmin: any, authHeader: string | null): Promise<{ userId: string | null; role: string | null }> {
   if (!authHeader) return { userId: null, role: null };
   
   const token = authHeader.replace('Bearer ', '');
@@ -46,7 +46,7 @@ async function getUserRole(supabaseAdmin: ReturnType<typeof createClient>, authH
     .eq('user_id', user.id)
     .single();
   
-  return { userId: user.id, role: roleData?.role || null };
+  return { userId: user.id, role: (roleData as { role: string } | null)?.role || null };
 }
 
 serve(async (req) => {

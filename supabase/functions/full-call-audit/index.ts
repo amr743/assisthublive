@@ -146,7 +146,7 @@ serve(async (req) => {
         throw new Error(`Failed to download audio: ${dlError?.message || 'No data'}`);
       }
       const arrayBuffer = await fileData.arrayBuffer();
-      audioBase64 = base64Encode(new Uint8Array(arrayBuffer));
+      audioBase64 = base64Encode(arrayBuffer);
       console.log(`Downloaded audio, base64 length: ${audioBase64.length}`);
     } else if (directBase64) {
       audioBase64 = directBase64;
