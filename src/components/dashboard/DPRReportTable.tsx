@@ -91,7 +91,14 @@ export function DPRReportTable({
       }
 
       if (dprData && dprData.length > 0) {
-        setData(dprData as DPRData[]);
+        // Deduplicate: keep only the latest record per agent (data is sorted by report_date DESC)
+        const seen = new Map<string, DPRData>();
+        for (const row of dprData as DPRData[]) {
+          if (!seen.has(row.agent_id)) {
+            seen.set(row.agent_id, row);
+          }
+        }
+        setData(Array.from(seen.values()));
       } else {
         // Fall back to agent_metrics
         await fetchFromAgentMetrics();
@@ -160,7 +167,14 @@ export function DPRReportTable({
       ? dprData.filter(d => agentIds.includes(d.agent_id))
       : dprData;
 
-    setData(filteredData);
+    // Deduplicate: keep only latest record per agent
+    const seen = new Map<string, DPRData>();
+    for (const row of filteredData) {
+      if (!seen.has(row.agent_id)) {
+        seen.set(row.agent_id, row);
+      }
+    }
+    setData(Array.from(seen.values()));
   };
 
   const handleSort = (field: keyof DPRData) => {

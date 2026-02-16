@@ -35,7 +35,7 @@ async function downloadAudioFromStorage(storagePath: string, bucket: string): Pr
   const arrayBuffer = await data.arrayBuffer();
   const audioBase64 = base64Encode(arrayBuffer);
 
-  const sizeMB = (bytes.length / (1024 * 1024)).toFixed(1);
+  const sizeMB = (arrayBuffer.byteLength / (1024 * 1024)).toFixed(1);
   console.log(`Downloaded ${sizeMB}MB audio, base64 length: ${audioBase64.length}`);
 
   return audioBase64;
