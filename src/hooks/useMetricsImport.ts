@@ -234,15 +234,50 @@ export function useMetricsImport() {
 
       if (batchError) throw batchError;
 
+      const reportDate = new Date().toISOString().split('T')[0];
+
+      // Fetch existing DPR rows for these agents on today's date so we can
+      // merge new metric fields without overwriting previously imported data.
+      const agentIds = matchedRows
+        .map(r => r.matchedUserId!)
+        .filter((v, i, a) => a.indexOf(v) === i);
+
+      const { data: existingRows } = await supabase
+        .from('dpr_reports')
+        .select('*')
+        .in('agent_id', agentIds)
+        .eq('report_date', reportDate);
+
+      const existingMap = new Map(
+        (existingRows || []).map((r: any) => [r.agent_id, r])
+      );
+
       const upsertData = matchedRows.map(row => {
+        const existing = existingMap.get(row.matchedUserId!) || {};
+
         const baseData: any = {
           agent_id: row.matchedUserId,
           agent_crm_name: row.crmName,
           team_name: row.teamName,
-          report_date: new Date().toISOString().split('T')[0],
+          report_date: reportDate,
           import_source: importType,
           imported_at: new Date().toISOString(),
           import_batch_id: batchRecord.id,
+          // Preserve existing values for fields not in this import
+          total_leads: existing.total_leads || 0,
+          class_12_plus_pct: existing.class_12_plus_pct || 0,
+          referral_leads_target: existing.referral_leads_target || 0,
+          referral_leads_achieved: existing.referral_leads_achieved || 0,
+          referral_paid_target: existing.referral_paid_target || 0,
+          referral_paid_achieved: existing.referral_paid_achieved || 0,
+          sop_first_call_total: existing.sop_first_call_total || 0,
+          sop_first_call_pct: existing.sop_first_call_pct || 0,
+          sop_absence_total: existing.sop_absence_total || 0,
+          sop_absence_pct: existing.sop_absence_pct || 0,
+          sop_class_interruption_total: existing.sop_class_interruption_total || 0,
+          sop_class_interruption_pct: existing.sop_class_interruption_pct || 0,
+          sop_total_score: existing.sop_total_score || 0,
+          sop_average_pct: existing.sop_average_pct || 0,
         };
 
         if (importType === 'class_consumption') {
