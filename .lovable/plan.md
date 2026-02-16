@@ -1,41 +1,38 @@
 
 
-## Fix Build Errors Across Edge Functions
+## Fix Build Error + Deduplicate Metrics Dashboard
 
-There are 9 TypeScript errors across 5 edge function files. Here is the fix for each:
+### Problem 1: Build Error
+Line 38 of `supabase/functions/transcribe-call/index.ts` references `bytes` which no longer exists after the previous refactor removed the `Uint8Array` wrapper. It should use `arrayBuffer.byteLength` instead.
 
-### 1. `supabase/functions/delete-user/index.ts` (2 errors)
-- **Line 49**: `roleData?.role` returns `{} | null` because the Supabase client infers a generic type. Fix by casting `roleData` to a typed object.
-- **Line 80**: The `supabaseAdmin` client type mismatch. Fix by typing the function parameter more loosely.
+### Problem 2: Duplicate Agent Names in Metrics Dashboard
+The DPR Report Table fetches all records from `dpr_reports` ordered by date descending, without filtering to the latest record per agent. This means if an agent has data for multiple report dates, they appear multiple times in the table.
 
-**Fix**: Change `getUserRole` to accept `any` for the client parameter and cast the role result to `string`.
+### Changes
 
-### 2. `supabase/functions/full-call-audit/index.ts` (1 error)
-- **Line 149**: `base64Encode` expects `string | ArrayBuffer`, not `Uint8Array`.
+**File 1: `supabase/functions/transcribe-call/index.ts`**
+- Line 38: Replace `bytes.length` with `arrayBuffer.byteLength`
 
-**Fix**: Pass `arrayBuffer` directly instead of wrapping in `Uint8Array`.
+**File 2: `src/components/dashboard/DPRReportTable.tsx`**
+- After fetching DPR data, deduplicate by `agent_id` keeping only the most recent `report_date` record per agent
+- Same deduplication applied to the `fetchFromAgentMetrics` fallback (deduplicate by `agent_id`, keep latest `period_end`)
 
-### 3. `supabase/functions/transcribe-call/index.ts` (1 error)
-- **Line 37**: Same `base64Encode(bytes)` issue -- `Uint8Array` not assignable.
+The deduplication logic:
+```text
+After fetching all rows:
+  1. Build a Map keyed by agent_id
+  2. For each row, only keep it if no entry exists yet 
+     (data is already sorted by report_date DESC, so the first seen is the latest)
+  3. Set data to the deduplicated array
+```
 
-**Fix**: Pass the raw `ArrayBuffer` to `base64Encode` instead of wrapping in `Uint8Array`.
+This ensures each CRM name appears exactly once, always showing the most recently uploaded numbers.
 
-### 4. `supabase/functions/kb-smart-search/index.ts` (4 errors)
-- **Lines 107, 116**: `.catch()` does not exist on `PromiseLike<void>` (the Supabase `.insert()` returns a `PromiseLike`, not a full `Promise`).
-- Implicit `any` on `err` parameters.
+**File 3: `src/hooks/useMetricsImport.ts`** (no changes needed)
+- The upsert with `onConflict: 'agent_id,report_date'` already prevents same-day duplicates at the database level. The display issue is purely in the query/rendering layer.
 
-**Fix**: Wrap each insert call in `Promise.resolve(...)` so `.then().catch()` chain works, and type `err` as `unknown`.
+### Technical Details
+- No database migration needed
+- The unique index `idx_dpr_reports_unique` on `(report_date, agent_id)` already prevents same-day duplicates
+- The fix is purely in the frontend query layer: show only the latest record per agent
 
-### 5. `supabase/functions/seed-kb-articles/index.ts` (1 error)
-- **Line 666**: `EdgeRuntime` is not available in Deno/Supabase edge functions.
-
-**Fix**: Replace `EdgeRuntime.waitUntil(...)` with a simple fire-and-forget async IIFE (just call the async function without awaiting, with a `.catch()` for safety).
-
-### Files Modified
-- `supabase/functions/delete-user/index.ts`
-- `supabase/functions/full-call-audit/index.ts`
-- `supabase/functions/transcribe-call/index.ts`
-- `supabase/functions/kb-smart-search/index.ts`
-- `supabase/functions/seed-kb-articles/index.ts`
-
-No database changes or new dependencies needed.
