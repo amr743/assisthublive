@@ -15,10 +15,18 @@ import { parseEdgeFunctionError } from '@/hooks/useApiDiagnostics';
 
 interface CoachingTicketTabProps {
   auditData: {
+    auditId: string;
     agentId: string;
     agentName: string;
     analysis: any;
     overallScore: number;
+    audioStoragePath: string;
+    audioBucket: string;
+    transcript: string;
+    scorecardData: Record<string, { passed: boolean | null; notes: string }>;
+    remarkScreenshotPath?: string;
+    remarkScreenshotBucket?: string;
+    remarkText?: string;
   };
   coachingData: {
     points: CoachingPoint[];
@@ -214,13 +222,22 @@ export function CoachingTicketTab({
         .single();
 
       const { error } = await supabase.from('coaching_tickets').insert([{
+        audit_id: auditData.auditId || null,
         agent_id: auditData.agentId,
         created_by: user.id,
         coaching_points: coachingData.points as unknown as any,
         action_items: coachingData.actionItems as unknown as any,
         coaching_minutes: coachingData.coachingMinutes,
         status: 'pending' as const,
-      }]);
+        overall_score: auditData.overallScore,
+        scorecard_data: auditData.scorecardData as unknown as any,
+        audio_storage_path: auditData.audioStoragePath || null,
+        audio_bucket: auditData.audioBucket || 'audit-uploads',
+        transcript: auditData.transcript || null,
+        analysis: auditData.analysis as unknown as any,
+        remark_screenshot_path: auditData.remarkScreenshotPath || null,
+        remark_screenshot_bucket: auditData.remarkScreenshotBucket || 'audit-uploads',
+      } as any]);
 
       if (error) throw error;
 

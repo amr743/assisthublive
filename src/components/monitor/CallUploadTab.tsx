@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Mic, Wand2, Loader2, ToggleLeft, ToggleRight, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +9,7 @@ import { AgentSelector } from './AgentSelector';
 import { StudentSelector } from './StudentSelector';
 import { TranscriptDisplay } from './TranscriptDisplay';
 import { AIAnalysisReport } from './AIAnalysisReport';
+import { AudioPlaybackCard } from './AudioPlaybackCard';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { useBackgroundTask } from '@/hooks/useBackgroundOperations';
@@ -16,8 +17,10 @@ import { parseEdgeFunctionError, type ApiCallLog } from '@/hooks/useApiDiagnosti
 
 interface CallUploadTabProps {
   auditData: {
+    auditId: string;
     audioUrl: string;
     audioStoragePath: string;
+    audioBucket: string;
     agentId: string;
     agentName: string;
     studentId: string;
@@ -38,6 +41,39 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
   const [pipelineStep, setPipelineStep] = useState('');
   const [isRunningPipeline, setIsRunningPipeline] = useState(false);
   const { runTask } = useBackgroundTask();
+
+  const ensureAuditRecord = useCallback(async () => {
+    if (!auditData.audioStoragePath || !auditData.agentId || auditData.auditId) return;
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const { data, error } = await supabase
+        .from('call_audits')
+        .insert({
+          auditor_id: user.id,
+          agent_id: auditData.agentId,
+          customer_id: auditData.customerId || null,
+          audio_storage_path: auditData.audioStoragePath,
+          audio_bucket: auditData.audioBucket || 'audit-uploads',
+          audio_url: auditData.audioStoragePath,
+          status: 'draft',
+        } as any)
+        .select('id')
+        .single();
+
+      if (error) throw error;
+      if (data?.id) {
+        onUpdate({ auditId: data.id });
+      }
+    } catch (error) {
+      console.error('Failed to create audit record:', error);
+    }
+  }, [auditData.audioStoragePath, auditData.agentId, auditData.auditId, auditData.customerId, auditData.audioBucket, onUpdate]);
+
+  useEffect(() => {
+    ensureAuditRecord();
+  }, [ensureAuditRecord]);
 
   const logApiCall = (functionName: string, status: 'success' | 'error', duration: number, error?: string) => {
     onApiCall?.({
@@ -64,7 +100,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
     const start = performance.now();
     try {
       const { data, error } = await supabase.functions.invoke('transcribe-call', {
-        body: { storagePath: auditData.audioStoragePath, bucket: 'audit-uploads' },
+        body: { storagePath: auditData.audioStoragePath, bucket: auditData.audioBucket || 'audit-uploads' },
       });
 
       const duration = Math.round(performance.now() - start);
@@ -75,10 +111,17 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
       }
 
       logApiCall('transcribe-call', 'success', duration);
-      onUpdate({ transcript: data.transcript || data.text || '' });
+      const transcript = data.transcript || data.text || '';
+      onUpdate({ transcript });
+      if (auditData.auditId) {
+        await supabase.from('call_audits').update({
+          transcript,
+        } as any).eq('id', auditData.auditId);
+      }
+      await runAnalyze(transcript);
       toast({
         title: 'Transcription complete',
-        description: 'Audio has been transcribed successfully.',
+        description: 'Audio has been transcribed and analyzed successfully.',
       });
     } catch (error: any) {
       const duration = Math.round(performance.now() - start);
@@ -94,21 +137,12 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
     }
   };
 
-  const handleAnalyze = async () => {
-    if (!auditData.transcript) {
-      toast({
-        title: 'No transcript',
-        description: 'Please transcribe the audio first.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
+  const runAnalyze = async (transcript: string) => {
     setIsAnalyzing(true);
     const start = performance.now();
     try {
       const { data, error } = await supabase.functions.invoke('analyze-call-quality', {
-        body: { transcript: auditData.transcript },
+        body: { transcript },
       });
 
       const duration = Math.round(performance.now() - start);
@@ -120,6 +154,14 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
 
       logApiCall('analyze-call-quality', 'success', duration);
       onUpdate({ analysis: data.analysis });
+      if (auditData.auditId) {
+        const computedScore = data.analysis?.weighted_total_score ?? data.analysis?.overall_score ?? null;
+        await supabase.from('call_audits').update({
+          ai_analysis: data.analysis,
+          overall_score: computedScore,
+          status: 'completed',
+        } as any).eq('id', auditData.auditId);
+      }
       toast({
         title: 'Analysis complete',
         description: 'Call quality analysis generated.',
@@ -136,6 +178,19 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
     } finally {
       setIsAnalyzing(false);
     }
+  };
+
+  const handleAnalyze = async () => {
+    if (!auditData.transcript) {
+      toast({
+        title: 'No transcript',
+        description: 'Please transcribe the audio first.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    await runAnalyze(auditData.transcript);
   };
 
   const handleFullAudit = async () => {
@@ -157,20 +212,24 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
         setPipelineStep('Preparing audit...');
         updateProgress(5);
 
-        setPipelineStep('Transcribing & Analyzing...');
-        updateProgress(20);
+        setPipelineStep('Analyzing audio...');
+        updateProgress(25);
 
         const { data: result, error: fnError } = await supabase.functions.invoke('full-call-audit', {
           body: {
             storagePath: auditData.audioStoragePath,
-            bucket: 'audit-uploads',
+            bucket: auditData.audioBucket || 'audit-uploads',
             agentId: auditData.agentId,
             customerId: auditData.customerId,
             studentId: auditData.studentId,
             studentName: auditData.studentName,
             agentName: auditData.agentName,
+            auditId: auditData.auditId || undefined,
           },
         });
+
+        setPipelineStep('Scoring scorecard...');
+        updateProgress(70);
 
         const duration = Math.round(performance.now());
 
@@ -184,6 +243,8 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
         }
 
         logApiCall('full-call-audit', 'success', duration);
+        setPipelineStep('Generating coaching ticket...');
+        updateProgress(90);
         updateProgress(100);
         setPipelineStep('');
         return result;
@@ -196,6 +257,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
     if (success && data) {
       const result = data as any;
       onUpdate({
+        auditId: result.auditId || auditData.auditId,
         transcript: result.transcript,
         analysis: result.analysis,
       });
@@ -282,10 +344,16 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
             <CardContent>
               <AudioUploader
                 existingUrl={auditData.audioUrl}
-                onAudioUploaded={(url, _name, storagePath) => onUpdate({ audioUrl: url, audioStoragePath: storagePath })}
+                existingStoragePath={auditData.audioStoragePath}
+                existingBucket={auditData.audioBucket}
+                onAudioUploaded={(url, _name, storagePath) =>
+                  onUpdate({ audioUrl: url, audioStoragePath: storagePath, audioBucket: 'audit-uploads' })
+                }
               />
             </CardContent>
           </Card>
+
+          <AudioPlaybackCard />
 
           <Card>
             <CardHeader>

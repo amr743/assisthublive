@@ -5,7 +5,6 @@ import { CallUploadTab } from '@/components/monitor/CallUploadTab';
 import { RemarkAuditTab } from '@/components/monitor/RemarkAuditTab';
 import { QualityScorecardTab } from '@/components/monitor/QualityScorecardTab';
 import { CoachingTicketTab } from '@/components/monitor/CoachingTicketTab';
-import { PersistentAudioBar } from '@/components/monitor/PersistentAudioBar';
 import { DiagnosticsPanel } from '@/components/monitor/DiagnosticsPanel';
 import { MonitorAudioProvider } from '@/contexts/MonitorAudioContext';
 import { CoachingPoint } from '@/components/monitor/CoachingPointsList';
@@ -26,8 +25,10 @@ export default function Monitor() {
   
   // Call Upload & Analysis State
   const [auditData, setAuditData] = useState({
+    auditId: '',
     audioUrl: '',
     audioStoragePath: '',
+    audioBucket: 'audit-uploads',
     agentId: '',
     agentName: '',
     studentId: '',
@@ -41,6 +42,8 @@ export default function Monitor() {
   const [remarkData, setRemarkData] = useState({
     screenshotUrl: '',
     screenshotBase64: '',
+    screenshotStoragePath: '',
+    screenshotBucket: 'audit-uploads',
     remarkAnalysis: null as any,
     manualRemarkText: '',
   });
@@ -72,8 +75,10 @@ export default function Monitor() {
 
     // Reset form after successful submission
     setAuditData({
+      auditId: '',
       audioUrl: '',
       audioStoragePath: '',
+      audioBucket: 'audit-uploads',
       agentId: '',
       agentName: '',
       studentId: '',
@@ -85,6 +90,8 @@ export default function Monitor() {
     setRemarkData({
       screenshotUrl: '',
       screenshotBase64: '',
+      screenshotStoragePath: '',
+      screenshotBucket: 'audit-uploads',
       remarkAnalysis: null,
       manualRemarkText: '',
     });
@@ -114,9 +121,6 @@ export default function Monitor() {
             AI-powered call quality analysis for 51Talk Adult LOB
           </p>
         </div>
-
-        {/* Persistent audio player bar - stays visible across all tabs */}
-        <PersistentAudioBar />
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="grid w-full grid-cols-4">
@@ -181,10 +185,18 @@ export default function Monitor() {
           <TabsContent value="coaching" className="mt-6">
             <CoachingTicketTab
               auditData={{
+                auditId: auditData.auditId,
                 agentId: auditData.agentId,
                 agentName: auditData.agentName,
                 analysis: auditData.analysis,
                 overallScore: calculateOverallScore(),
+                audioStoragePath: auditData.audioStoragePath,
+                audioBucket: auditData.audioBucket,
+                transcript: auditData.transcript,
+                scorecardData,
+                remarkScreenshotPath: remarkData.screenshotStoragePath,
+                remarkScreenshotBucket: remarkData.screenshotBucket,
+                remarkText: remarkData.manualRemarkText,
               }}
               coachingData={coachingData}
               onCoachingChange={(data) => setCoachingData((prev) => ({ ...prev, ...data }))}

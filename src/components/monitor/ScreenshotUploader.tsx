@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Upload, Image, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -6,11 +6,18 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 
 interface ScreenshotUploaderProps {
-  onImageUploaded: (url: string, base64: string) => void;
+  onImageUploaded: (url: string, base64: string, storagePath?: string, bucket?: string) => void;
   existingUrl?: string;
+  existingStoragePath?: string;
+  existingBucket?: string;
 }
 
-export function ScreenshotUploader({ onImageUploaded, existingUrl }: ScreenshotUploaderProps) {
+export function ScreenshotUploader({
+  onImageUploaded,
+  existingUrl,
+  existingStoragePath,
+  existingBucket = 'audit-uploads',
+}: ScreenshotUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadedImage, setUploadedImage] = useState<{ url: string } | null>(
@@ -29,7 +36,7 @@ export function ScreenshotUploader({ onImageUploaded, existingUrl }: ScreenshotU
 
   const getSignedUrl = async (fileName: string): Promise<string | null> => {
     const { data, error } = await supabase.storage
-      .from('audit-uploads')
+      .from(existingBucket)
       .createSignedUrl(fileName, 3600); // 1 hour expiry
 
     if (error) {
@@ -39,6 +46,18 @@ export function ScreenshotUploader({ onImageUploaded, existingUrl }: ScreenshotU
 
     return data.signedUrl;
   };
+
+  useEffect(() => {
+    if (existingUrl) {
+      setUploadedImage({ url: existingUrl });
+      return;
+    }
+    if (existingStoragePath) {
+      getSignedUrl(existingStoragePath).then((signedUrl) => {
+        if (signedUrl) setUploadedImage({ url: signedUrl });
+      });
+    }
+  }, [existingUrl, existingStoragePath, existingBucket]);
 
   const uploadFile = async (file: File) => {
     const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
@@ -91,7 +110,7 @@ export function ScreenshotUploader({ onImageUploaded, existingUrl }: ScreenshotU
       }
 
       setUploadedImage({ url: signedUrl });
-      onImageUploaded(signedUrl, base64);
+      onImageUploaded(signedUrl, base64, fileName, 'audit-uploads');
       
       toast({
         title: 'Screenshot uploaded',

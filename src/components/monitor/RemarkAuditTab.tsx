@@ -13,6 +13,8 @@ interface RemarkAuditTabProps {
   auditData: {
     screenshotUrl: string;
     screenshotBase64: string;
+    screenshotStoragePath: string;
+    screenshotBucket: string;
     remarkAnalysis: any;
     manualRemarkText: string;
   };
@@ -72,8 +74,15 @@ export function RemarkAuditTab({ auditData, onUpdate }: RemarkAuditTabProps) {
             <CardContent>
               <ScreenshotUploader
                 existingUrl={auditData.screenshotUrl}
-                onImageUploaded={(url, base64) =>
-                  onUpdate({ screenshotUrl: url, screenshotBase64: base64 })
+                existingStoragePath={auditData.screenshotStoragePath}
+                existingBucket={auditData.screenshotBucket}
+                onImageUploaded={(url, base64, storagePath, bucket) =>
+                  onUpdate({
+                    screenshotUrl: url,
+                    screenshotBase64: base64,
+                    screenshotStoragePath: storagePath || '',
+                    screenshotBucket: bucket || 'audit-uploads',
+                  })
                 }
               />
             </CardContent>

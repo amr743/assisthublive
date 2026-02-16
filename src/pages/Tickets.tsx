@@ -27,6 +27,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { AssignTicketDialog } from '@/components/tickets/AssignTicketDialog';
 import { TicketDetailDialog } from '@/components/tickets/TicketDetailDialog';
+import { TicketScreenshotUploader } from '@/components/tickets/TicketScreenshotUploader';
 import { useAuditLog } from '@/hooks/useAuditLog';
 
 interface TicketData {
@@ -41,6 +42,8 @@ interface TicketData {
   submitted_by: string;
   assigned_to: string | null;
   assigned_by: string | null;
+  screenshot_storage_path?: string | null;
+  screenshot_bucket?: string | null;
   submitter_crm_name?: string;
   customer_student_id?: string;
 }
@@ -59,6 +62,8 @@ export default function Tickets() {
     description: '',
     ticket_type: 'escalation',
     priority: 'medium',
+    screenshot_storage_path: '',
+    screenshot_bucket: 'ticket-screenshots',
   });
 
   // Role-based access
@@ -146,14 +151,23 @@ export default function Tickets() {
         ticket_type: newTicket.ticket_type,
         priority: newTicket.priority as 'low' | 'medium' | 'high' | 'urgent',
         submitted_by: user.id,
-      });
+        screenshot_storage_path: newTicket.screenshot_storage_path || null,
+        screenshot_bucket: newTicket.screenshot_bucket || 'ticket-screenshots',
+      } as any);
 
       if (error) throw error;
 
       logAction('create_ticket', `Created ticket: ${newTicket.subject}`, 'ticket', undefined, { type: newTicket.ticket_type, priority: newTicket.priority });
       toast.success('Ticket created successfully');
       setIsCreateOpen(false);
-      setNewTicket({ subject: '', description: '', ticket_type: 'escalation', priority: 'medium' });
+      setNewTicket({
+        subject: '',
+        description: '',
+        ticket_type: 'escalation',
+        priority: 'medium',
+        screenshot_storage_path: '',
+        screenshot_bucket: 'ticket-screenshots',
+      });
       fetchTickets();
     } catch (error) {
       console.error('Error creating ticket:', error);
@@ -365,6 +379,27 @@ export default function Tickets() {
                   onChange={(e) => setNewTicket({ ...newTicket, description: e.target.value })}
                   placeholder="Detailed explanation..."
                   rows={4}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Screenshot (Optional)</Label>
+                <TicketScreenshotUploader
+                  existingStoragePath={newTicket.screenshot_storage_path || undefined}
+                  existingBucket={newTicket.screenshot_bucket || 'ticket-screenshots'}
+                  onUpload={(_url, storagePath, bucket) =>
+                    setNewTicket({
+                      ...newTicket,
+                      screenshot_storage_path: storagePath || '',
+                      screenshot_bucket: bucket || 'ticket-screenshots',
+                    })
+                  }
+                  onRemove={() =>
+                    setNewTicket({
+                      ...newTicket,
+                      screenshot_storage_path: '',
+                      screenshot_bucket: 'ticket-screenshots',
+                    })
+                  }
                 />
               </div>
               <div className="space-y-2">

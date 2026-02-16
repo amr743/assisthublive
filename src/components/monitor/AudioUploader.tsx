@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Upload, FileAudio, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -9,9 +9,16 @@ import { useMonitorAudio } from '@/contexts/MonitorAudioContext';
 interface AudioUploaderProps {
   onAudioUploaded: (url: string, fileName: string, storagePath: string) => void;
   existingUrl?: string;
+  existingStoragePath?: string;
+  existingBucket?: string;
 }
 
-export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderProps) {
+export function AudioUploader({
+  onAudioUploaded,
+  existingUrl,
+  existingStoragePath,
+  existingBucket = 'audit-uploads',
+}: AudioUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadedFile, setUploadedFile] = useState<{ name: string; url: string } | null>(
@@ -31,7 +38,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
   const getSignedUrl = async (fileName: string): Promise<string | null> => {
     const { data, error } = await supabase.storage
-      .from('audit-uploads')
+      .from(existingBucket)
       .createSignedUrl(fileName, 14400); // 4-hour expiry for long audit sessions
 
     if (error) {
@@ -41,6 +48,22 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
     return data.signedUrl;
   };
+
+  useEffect(() => {
+    if (existingUrl) {
+      setUploadedFile({ name: 'Existing recording', url: existingUrl });
+      setAudioSource(existingUrl, 'Existing recording');
+      return;
+    }
+    if (existingStoragePath) {
+      const fallbackName = existingStoragePath.split('/').pop() || 'Existing recording';
+      getSignedUrl(existingStoragePath).then((signedUrl) => {
+        if (!signedUrl) return;
+        setUploadedFile({ name: fallbackName, url: signedUrl });
+        setAudioSource(signedUrl, fallbackName);
+      });
+    }
+  }, [existingUrl, existingStoragePath, existingBucket, setAudioSource]);
 
   const uploadFile = async (file: File) => {
     const allowedTypes = ['audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm', 'audio/x-m4a'];

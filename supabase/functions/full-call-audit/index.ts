@@ -125,7 +125,7 @@ serve(async (req) => {
       });
     }
 
-    const { audioBase64: directBase64, storagePath, bucket, agentId, customerId, studentId, studentName, agentName } = await req.json();
+    const { audioBase64: directBase64, storagePath, bucket, agentId, customerId, studentId, studentName, agentName, auditId } = await req.json();
 
     if (!agentId) {
       return new Response(JSON.stringify({ error: 'agentId is required' }), {
@@ -250,23 +250,35 @@ serve(async (req) => {
 
     // ========== STEP 5: SAVE CALL AUDIT ==========
     console.log("Step 5: Saving call audit record...");
-    const { data: auditRecord, error: auditError } = await adminClient
-      .from('call_audits')
-      .insert({
-        agent_id: agentId,
-        auditor_id: user.id,
-        customer_id: customerId || null,
-        transcript: transcript,
-        ai_analysis: analysis,
-        overall_score: Math.round(overallScore),
-        scorecard_data: scorecardData,
-        coaching_data: coaching,
-        pipeline_status: 'completed',
-        student_id: studentId || null,
-        status: 'draft'
-      })
-      .select('id')
-      .single();
+    const auditPayload = {
+      agent_id: agentId,
+      auditor_id: user.id,
+      customer_id: customerId || null,
+      transcript: transcript,
+      ai_analysis: analysis,
+      overall_score: Math.round(overallScore),
+      scorecard_data: scorecardData,
+      coaching_data: coaching,
+      pipeline_status: 'completed',
+      student_id: studentId || null,
+      status: 'completed',
+      audio_storage_path: storagePath || null,
+      audio_bucket: bucket || null,
+      audio_url: storagePath || null,
+    };
+
+    const { data: auditRecord, error: auditError } = auditId
+      ? await adminClient
+        .from('call_audits')
+        .update(auditPayload)
+        .eq('id', auditId)
+        .select('id')
+        .single()
+      : await adminClient
+        .from('call_audits')
+        .insert(auditPayload)
+        .select('id')
+        .single();
 
     if (auditError) {
       console.error("Failed to save audit:", auditError);
