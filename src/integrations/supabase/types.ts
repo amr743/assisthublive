@@ -1868,6 +1868,7 @@ export type Database = {
           class_consumption_total: number | null
           cm_name: string | null
           created_at: string
+          fixed_status: string | null
           follow_up_status: string | null
           id: string
           import_batch_id: string | null
@@ -1885,6 +1886,7 @@ export type Database = {
           class_consumption_total?: number | null
           cm_name?: string | null
           created_at?: string
+          fixed_status?: string | null
           follow_up_status?: string | null
           id?: string
           import_batch_id?: string | null
@@ -1902,6 +1904,7 @@ export type Database = {
           class_consumption_total?: number | null
           cm_name?: string | null
           created_at?: string
+          fixed_status?: string | null
           follow_up_status?: string | null
           id?: string
           import_batch_id?: string | null
