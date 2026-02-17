@@ -60,3 +60,17 @@
   for = "*.svg"
   [headers.values]
     Cache-Control = "public, max-age=86400"
+
+[[plugins]]
+  package = "netlify-plugin-fetch-feeds"
+  [plugins.inputs]
+    dataDir = "src/data/feeds"
+    feeds = [
+      { name = "netlify_blog", url = "https://hnrss.org/frontpage", ttl = 3600 }
+    ]
+
+[[plugins]]
+  package = "netlify-plugin-ghost-markdown"
+  [plugins.inputs]
+    ghostURL = "$GHOST_URL"
+    ghostKey = "$GHOST_KEY"
