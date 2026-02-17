@@ -6,7 +6,7 @@
   publish = "dist"
 
 [build.environment]
-  NODE_VERSION = "18"
+  NODE_VERSION = "18.20.3"
 
 # SPA Routing - All routes redirect to index.html
 [[redirects]]
@@ -60,6 +60,9 @@
   for = "*.svg"
   [headers.values]
     Cache-Control = "public, max-age=86400"
+
+[[plugins]]
+  package = "./netlify/plugins/cleanup-flutter"
 
 [[plugins]]
   package = "netlify-plugin-fetch-feeds"
