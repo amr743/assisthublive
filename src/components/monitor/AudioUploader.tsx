@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { Upload, FileAudio, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -14,10 +14,29 @@ interface AudioUploaderProps {
 export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [localAudioUrl, setLocalAudioUrl] = useState<string | null>(null);
+  const [serverAudioUrl, setServerAudioUrl] = useState<string>(existingUrl || '');
+  const objectUrlRef = useRef<string | null>(null);
   const [uploadedFile, setUploadedFile] = useState<{ name: string; url: string } | null>(
     existingUrl ? { name: 'Existing recording', url: existingUrl } : null
   );
   const { setAudioSource, clearAudio } = useMonitorAudio();
+
+  const currentAudioUrl = localAudioUrl || serverAudioUrl || uploadedFile?.url || '';
+
+  useEffect(() => {
+    if (!existingUrl) return;
+    setServerAudioUrl(existingUrl);
+  }, [existingUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -32,7 +51,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   const getSignedUrl = async (fileName: string): Promise<string | null> => {
     const { data, error } = await supabase.storage
       .from('audit-uploads')
-      .createSignedUrl(fileName, 14400); // 4-hour expiry for long audit sessions
+      .createSignedUrl(fileName, 14400);
 
     if (error) {
       console.error('Error creating signed URL:', error);
@@ -40,6 +59,26 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
     }
 
     return data.signedUrl;
+  };
+
+  const pollAudioReady = async (audioUrl: string): Promise<string> => {
+    const maxAttempts = 8;
+    const delayMs = 400;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const response = await fetch(audioUrl, { method: 'HEAD' });
+        if (response.ok) {
+          return audioUrl;
+        }
+      } catch {
+        // Keep polling until max attempts.
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+
+    return audioUrl;
   };
 
   const uploadFile = async (file: File) => {
@@ -63,29 +102,46 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
     }
 
     setIsUploading(true);
+
+    const nextObjectUrl = URL.createObjectURL(file);
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+    }
+
+    objectUrlRef.current = nextObjectUrl;
+    setLocalAudioUrl(nextObjectUrl);
+    setServerAudioUrl('');
+    setUploadedFile({ name: file.name, url: nextObjectUrl });
+    setAudioSource(nextObjectUrl, file.name);
+
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       const userId = user?.id || 'anonymous';
       const fileName = `${userId}/${Date.now()}-${file.name}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from('audit-uploads')
-        .upload(fileName, file);
-
+      const { error: uploadError } = await supabase.storage.from('audit-uploads').upload(fileName, file);
       if (uploadError) throw uploadError;
 
       const signedUrl = await getSignedUrl(fileName);
-      
       if (!signedUrl) {
         throw new Error('Failed to generate secure URL');
       }
 
-      setUploadedFile({ name: file.name, url: signedUrl });
-      onAudioUploaded(signedUrl, file.name, fileName);
-      
-      // Set audio in persistent context so it plays across tab switches
-      setAudioSource(signedUrl, file.name);
-      
+      const readyAudioUrl = await pollAudioReady(signedUrl);
+
+      setServerAudioUrl(readyAudioUrl);
+      onAudioUploaded(readyAudioUrl, file.name, fileName);
+      setAudioSource(readyAudioUrl, file.name);
+      setLocalAudioUrl(null);
+      setUploadedFile({ name: file.name, url: readyAudioUrl });
+
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+
       toast({
         title: 'Audio uploaded',
         description: 'File uploaded successfully. Use the player bar to control playback.',
@@ -115,6 +171,13 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   };
 
   const clearFile = () => {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+
+    setLocalAudioUrl(null);
+    setServerAudioUrl('');
     setUploadedFile(null);
     onAudioUploaded('', '', '');
     clearAudio();
@@ -129,7 +192,11 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
               <FileAudio className="h-8 w-8 text-primary" />
               <div>
                 <p className="font-medium text-sm">{uploadedFile.name}</p>
-                <p className="text-xs text-muted-foreground">Use the player bar above to control playback</p>
+                <p className="text-xs text-muted-foreground">
+                  {currentAudioUrl === localAudioUrl && localAudioUrl
+                    ? 'Ready to play locally while upload is processing'
+                    : 'Use the player bar above to control playback'}
+                </p>
               </div>
             </div>
             <Button variant="ghost" size="icon" onClick={clearFile}>
@@ -161,12 +228,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
           <p className="text-sm font-medium mb-1">Drag & drop audio file here</p>
           <p className="text-xs text-muted-foreground mb-4">MP3, WAV, M4A, WebM (max 50MB)</p>
           <label>
-            <input
-              type="file"
-              accept="audio/*"
-              className="hidden"
-              onChange={handleFileSelect}
-            />
+            <input type="file" accept="audio/*" className="hidden" onChange={handleFileSelect} />
             <Button variant="outline" size="sm" asChild>
               <span>Browse files</span>
             </Button>
