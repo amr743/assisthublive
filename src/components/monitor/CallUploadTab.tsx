@@ -25,6 +25,7 @@ interface CallUploadTabProps {
     customerId: string | null;
     transcript: string;
     analysis: any;
+    monitorSessionId: string;
   };
   onUpdate: (data: Partial<CallUploadTabProps['auditData']>) => void;
   onFullAuditComplete?: (result: any) => void;
@@ -282,7 +283,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
             <CardContent>
               <AudioUploader
                 existingUrl={auditData.audioUrl}
-                onAudioUploaded={(url, _name, storagePath) => onUpdate({ audioUrl: url, audioStoragePath: storagePath })}
+                onAudioUploaded={(url, _name, storagePath, monitorSessionId) => onUpdate({ audioUrl: url, audioStoragePath: storagePath, monitorSessionId })}
               />
             </CardContent>
           </Card>

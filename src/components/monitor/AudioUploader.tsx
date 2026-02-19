@@ -2,12 +2,12 @@ import { useState, useCallback } from 'react';
 import { Upload, FileAudio, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { useMonitorAudio } from '@/contexts/MonitorAudioContext';
+import { getMonitorAudioStatus, uploadMonitorAudio } from '@/lib/netlifyMonitorApi';
 
 interface AudioUploaderProps {
-  onAudioUploaded: (url: string, fileName: string, storagePath: string) => void;
+  onAudioUploaded: (url: string, fileName: string, storagePath: string, monitorSessionId: string) => void;
   existingUrl?: string;
 }
 
@@ -29,17 +29,20 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
     setIsDragging(false);
   }, []);
 
-  const getSignedUrl = async (fileName: string): Promise<string | null> => {
-    const { data, error } = await supabase.storage
-      .from('audit-uploads')
-      .createSignedUrl(fileName, 14400); // 4-hour expiry for long audit sessions
-
-    if (error) {
-      console.error('Error creating signed URL:', error);
-      return null;
+  const waitForReadyAudio = async (sessionId: string, timeoutMs = 30_000) => {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeoutMs) {
+      const status = await getMonitorAudioStatus(sessionId);
+      if (status.status === 'ready' && status.playableUrl) {
+        return status;
+      }
+      if (status.status === 'failed') {
+        throw new Error(status.error || 'Audio analysis failed');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1200));
     }
 
-    return data.signedUrl;
+    throw new Error('Audio analysis timed out');
   };
 
   const uploadFile = async (file: File) => {
@@ -64,37 +67,23 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
     setIsUploading(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      const userId = user?.id || 'anonymous';
-      const fileName = `${userId}/${Date.now()}-${file.name}`;
+      const uploadResult = await uploadMonitorAudio(file);
+      const analyzed = await waitForReadyAudio(uploadResult.sessionId);
+      const playableUrl = analyzed.playableUrl as string;
 
-      const { error: uploadError } = await supabase.storage
-        .from('audit-uploads')
-        .upload(fileName, file);
+      setUploadedFile({ name: file.name, url: playableUrl });
+      onAudioUploaded(playableUrl, file.name, analyzed.storagePath, uploadResult.sessionId);
+      setAudioSource(playableUrl, file.name);
 
-      if (uploadError) throw uploadError;
-
-      const signedUrl = await getSignedUrl(fileName);
-      
-      if (!signedUrl) {
-        throw new Error('Failed to generate secure URL');
-      }
-
-      setUploadedFile({ name: file.name, url: signedUrl });
-      onAudioUploaded(signedUrl, file.name, fileName);
-      
-      // Set audio in persistent context so it plays across tab switches
-      setAudioSource(signedUrl, file.name);
-      
       toast({
         title: 'Audio uploaded',
-        description: 'File uploaded successfully. Use the player bar to control playback.',
+        description: 'Audio analyzed successfully. Playback is now ready.',
       });
     } catch (error) {
       console.error('Upload error:', error);
       toast({
         title: 'Upload failed',
-        description: 'Failed to upload audio file.',
+        description: error instanceof Error ? error.message : 'Failed to upload audio file.',
         variant: 'destructive',
       });
     } finally {
@@ -116,7 +105,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
   const clearFile = () => {
     setUploadedFile(null);
-    onAudioUploaded('', '', '');
+    onAudioUploaded('', '', '', '');
     clearAudio();
   };
 
@@ -153,7 +142,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
       {isUploading ? (
         <div className="flex flex-col items-center gap-2">
           <Loader2 className="h-10 w-10 text-primary animate-spin" />
-          <p className="text-sm text-muted-foreground">Uploading...</p>
+          <p className="text-sm text-muted-foreground">Uploading and analyzing audio...</p>
         </div>
       ) : (
         <>
@@ -161,12 +150,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
           <p className="text-sm font-medium mb-1">Drag & drop audio file here</p>
           <p className="text-xs text-muted-foreground mb-4">MP3, WAV, M4A, WebM (max 50MB)</p>
           <label>
-            <input
-              type="file"
-              accept="audio/*"
-              className="hidden"
-              onChange={handleFileSelect}
-            />
+            <input type="file" accept="audio/*" className="hidden" onChange={handleFileSelect} />
             <Button variant="outline" size="sm" asChild>
               <span>Browse files</span>
             </Button>

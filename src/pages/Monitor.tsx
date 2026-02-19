@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Monitor as MonitorIcon } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CallUploadTab } from '@/components/monitor/CallUploadTab';
@@ -13,6 +13,7 @@ import { ActionItem } from '@/components/monitor/ActionItemsList';
 import { toast } from '@/hooks/use-toast';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useApiDiagnostics } from '@/hooks/useApiDiagnostics';
+import { sendMonitorSessionClose } from '@/lib/netlifyMonitorApi';
 
 interface ScorecardItemData {
   passed: boolean | null;
@@ -35,6 +36,7 @@ export default function Monitor() {
     customerId: null as string | null,
     transcript: '',
     analysis: null as any,
+    monitorSessionId: '',
   });
 
   // Remark Audit State
@@ -63,6 +65,21 @@ export default function Monitor() {
     return evaluated.length > 0 ? Math.round((passed.length / evaluated.length) * 100) : 0;
   };
 
+
+  useEffect(() => {
+    return () => {
+      if (!auditData.audioUrl && !auditData.transcript && !auditData.analysis) return;
+      sendMonitorSessionClose({
+        sessionId: auditData.monitorSessionId,
+        agentId: auditData.agentId,
+        agentName: auditData.agentName,
+        overallScore: calculateOverallScore(),
+        transcript: auditData.transcript,
+        analysis: auditData.analysis,
+      });
+    };
+  }, [auditData, scorecardData]);
+
   const handleCoachingSubmit = () => {
     logAction('submit_coaching_ticket', `Coaching ticket submitted for ${auditData.agentName}`, 'coaching_ticket', undefined, {
       agentId: auditData.agentId,
@@ -81,6 +98,7 @@ export default function Monitor() {
       customerId: null,
       transcript: '',
       analysis: null,
+      monitorSessionId: '',
     });
     setRemarkData({
       screenshotUrl: '',
