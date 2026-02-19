@@ -8,6 +8,15 @@
 [build.environment]
   NODE_VERSION = "18"
 
+[functions]
+  directory = "netlify/functions"
+
+# SPA Routing - Preserve function routes
+[[redirects]]
+  from = "/.netlify/functions/*"
+  to = "/.netlify/functions/:splat"
+  status = 200
+
 # SPA Routing - All routes redirect to index.html
 [[redirects]]
   from = "/*"
