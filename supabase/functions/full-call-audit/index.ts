@@ -10,6 +10,55 @@ const corsHeaders = {
 const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const OPENAI_API = "https://api.openai.com/v1/chat/completions";
 
+class FormatValidationError extends Error {}
+
+const AUDIO_FORMAT_MAP: Record<string, string> = {
+  mp3: "mp3",
+  mpeg: "mp3",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  wav: "wav",
+  wave: "wav",
+  "audio/wav": "wav",
+  "audio/wave": "wav",
+  "audio/x-wav": "wav",
+  m4a: "m4a",
+  mp4: "m4a",
+  "audio/m4a": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/mp4": "m4a",
+  webm: "webm",
+  "audio/webm": "webm",
+};
+
+function extractPathExtension(path?: string): string | null {
+  if (!path) return null;
+  const cleaned = path.split("?")[0].split("#")[0];
+  const match = cleaned.match(/\.([a-zA-Z0-9]+)$/);
+  return match?.[1]?.toLowerCase() ?? null;
+}
+
+function normalizeAudioFormat(input: { mimeType?: string; extension?: string; storagePath?: string }): string {
+  const mimeType = input.mimeType?.split(";")[0].trim().toLowerCase();
+  const requestExtension = input.extension?.replace(/^\./, "").trim().toLowerCase();
+  const storageExtension = extractPathExtension(input.storagePath);
+
+  const candidates = [mimeType, requestExtension, storageExtension].filter(Boolean) as string[];
+  for (const candidate of candidates) {
+    const mapped = AUDIO_FORMAT_MAP[candidate];
+    if (mapped) return mapped;
+
+    if (candidate.startsWith("audio/") || /^[a-z0-9]+$/.test(candidate)) {
+      throw new FormatValidationError(
+        `Unsupported audio format '${candidate}'. Supported formats: mp3, m4a, webm, wav. Pass mimeType or extension in the request body.`,
+      );
+    }
+  }
+
+  return "wav";
+}
+
+
 async function callAI(messages: any[], options: { response_format?: any; temperature?: number; max_tokens?: number } = {}) {
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
   const OPENAI_API_KEY = Deno.env.get("assisthub");
@@ -125,12 +174,24 @@ serve(async (req) => {
       });
     }
 
-    const { audioBase64: directBase64, storagePath, bucket, agentId, customerId, studentId, studentName, agentName } = await req.json();
+    const { audioBase64: directBase64, storagePath, bucket, mimeType, extension, agentId, customerId, studentId, studentName, agentName } = await req.json();
 
     if (!agentId) {
       return new Response(JSON.stringify({ error: 'agentId is required' }), {
         status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
+    }
+
+    let audioFormat: string;
+    try {
+      audioFormat = normalizeAudioFormat({ mimeType, extension, storagePath });
+    } catch (error) {
+      if (error instanceof FormatValidationError) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+      throw error;
     }
 
     const adminClient = getAdminClient();
@@ -147,7 +208,7 @@ serve(async (req) => {
       }
       const arrayBuffer = await fileData.arrayBuffer();
       audioBase64 = base64Encode(arrayBuffer);
-      console.log(`Downloaded audio, base64 length: ${audioBase64.length}`);
+      console.log(`Downloaded audio, base64 length: ${audioBase64.length}, format: ${audioFormat}`);
     } else if (directBase64) {
       audioBase64 = directBase64;
     } else {
@@ -179,7 +240,7 @@ serve(async (req) => {
         role: "user",
         content: [
           { type: "text", text: "Transcribe this audio, detecting language:" },
-          { type: "input_audio", input_audio: { data: audioBase64, format: "wav" } }
+          { type: "input_audio", input_audio: { data: audioBase64, format: audioFormat } }
         ]
       }
     ], { temperature: 0.1 });
@@ -349,12 +410,13 @@ serve(async (req) => {
   } catch (error) {
     console.error("full-call-audit error:", error);
     const message = error instanceof Error ? error.message : 'Unknown error';
-    const statusCode = message.includes('rate limit') || message.includes('429') ? 429
+    const statusCode = message.includes('Unsupported audio format') ? 400
+      : message.includes('rate limit') || message.includes('429') ? 429
       : message.includes('402') || message.includes('payment') ? 402
       : 500;
     return new Response(JSON.stringify({ 
       error: message,
-      errorType: statusCode === 429 ? 'rate_limited' : statusCode === 402 ? 'payment_required' : 'server_error'
+      errorType: statusCode === 400 ? 'validation_error' : statusCode === 429 ? 'rate_limited' : statusCode === 402 ? 'payment_required' : 'server_error'
     }), {
       status: statusCode, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });

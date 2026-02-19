@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.0";
 import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
-import { validators, validationErrorResponse } from "../_shared/validation.ts";
+import { validationErrorResponse } from "../_shared/validation.ts";
 import { encode as base64Encode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 
 const corsHeaders = {
@@ -11,6 +11,54 @@ const corsHeaders = {
 
 const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+
+class FormatValidationError extends Error {}
+
+const AUDIO_FORMAT_MAP: Record<string, string> = {
+  mp3: "mp3",
+  mpeg: "mp3",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  wav: "wav",
+  wave: "wav",
+  "audio/wav": "wav",
+  "audio/wave": "wav",
+  "audio/x-wav": "wav",
+  m4a: "m4a",
+  mp4: "m4a",
+  "audio/m4a": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/mp4": "m4a",
+  webm: "webm",
+  "audio/webm": "webm",
+};
+
+function extractPathExtension(path?: string): string | null {
+  if (!path) return null;
+  const cleaned = path.split("?")[0].split("#")[0];
+  const match = cleaned.match(/\.([a-zA-Z0-9]+)$/);
+  return match?.[1]?.toLowerCase() ?? null;
+}
+
+function normalizeAudioFormat(input: { mimeType?: string; extension?: string; storagePath?: string }): string {
+  const mimeType = input.mimeType?.split(";")[0].trim().toLowerCase();
+  const requestExtension = input.extension?.replace(/^\./, "").trim().toLowerCase();
+  const storageExtension = extractPathExtension(input.storagePath);
+
+  const candidates = [mimeType, requestExtension, storageExtension].filter(Boolean) as string[];
+  for (const candidate of candidates) {
+    const mapped = AUDIO_FORMAT_MAP[candidate];
+    if (mapped) return mapped;
+
+    if (candidate.startsWith("audio/") || /^[a-z0-9]+$/.test(candidate)) {
+      throw new FormatValidationError(
+        `Unsupported audio format '${candidate}'. Supported formats: mp3, m4a, webm, wav. Pass mimeType or extension in the request body.`,
+      );
+    }
+  }
+
+  return "wav";
+}
 
 function getAdminClient() {
   return createClient(
@@ -118,7 +166,20 @@ serve(async (req) => {
     }
 
     const body = await req.json();
-    const { audio, storagePath, bucket } = body;
+    const { audio, storagePath, bucket, mimeType, extension } = body;
+
+    let audioFormat: string;
+    try {
+      audioFormat = normalizeAudioFormat({ mimeType, extension, storagePath });
+    } catch (error) {
+      if (error instanceof FormatValidationError) {
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      throw error;
+    }
 
     // Resolve audio base64 from either direct upload or storage path
     let audioBase64: string;
@@ -143,7 +204,7 @@ serve(async (req) => {
     }
 
     const audioSizeKB = (audioBase64.length * 0.75 / 1024).toFixed(1);
-    console.log(`Transcribing audio for user: ${auth.user?.id}, base64 length: ${audioBase64.length}, ~${audioSizeKB}KB audio`);
+    console.log(`Transcribing audio for user: ${auth.user?.id}, base64 length: ${audioBase64.length}, ~${audioSizeKB}KB audio, format: ${audioFormat}`);
 
     // Use Gemini for transcription with multi-language support
     const messages = [
@@ -180,7 +241,7 @@ LANGUAGE DETECTION CUES:
             type: "input_audio",
             input_audio: {
               data: audioBase64,
-              format: "wav",
+              format: audioFormat,
             },
           },
         ],
@@ -204,7 +265,8 @@ LANGUAGE DETECTION CUES:
   } catch (error) {
     console.error("Transcribe call error:", error);
     const message = error instanceof Error ? error.message : "Unknown error";
-    const statusCode = message.includes('rate limit') || message.includes('429') ? 429
+    const statusCode = message.includes('Unsupported audio format') ? 400
+      : message.includes('rate limit') || message.includes('429') ? 429
       : message.includes('402') || message.includes('payment') ? 402
       : 500;
     return new Response(
