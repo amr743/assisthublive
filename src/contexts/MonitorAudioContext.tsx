@@ -3,6 +3,10 @@ import React, { createContext, useContext, useState, useRef, useCallback, useEff
 interface MonitorAudioState {
   audioUrl: string;
   fileName: string;
+  status: 'idle' | 'processing' | 'ready' | 'error';
+  sessionId: string;
+  durationSeconds: number | null;
+  errorMessage: string;
   isPlaying: boolean;
   currentTime: number;
   duration: number;
@@ -11,7 +15,9 @@ interface MonitorAudioState {
 }
 
 interface MonitorAudioContextType extends MonitorAudioState {
-  setAudioSource: (url: string, name: string) => void;
+  setProcessing: (name: string, sessionId: string) => void;
+  setReady: (url: string, name: string, sessionId: string, durationSeconds: number | null) => void;
+  setError: (message: string) => void;
   play: () => void;
   pause: () => void;
   togglePlay: () => void;
@@ -29,6 +35,10 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [state, setState] = useState<MonitorAudioState>({
     audioUrl: '',
     fileName: '',
+    status: 'idle',
+    sessionId: '',
+    durationSeconds: null,
+    errorMessage: '',
     isPlaying: false,
     currentTime: 0,
     duration: 0,
@@ -36,21 +46,55 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     playbackRate: 1,
   });
 
-  const setAudioSource = useCallback((url: string, name: string) => {
+  const setProcessing = useCallback((name: string, sessionId: string) => {
     const el = audioRef.current;
     if (el) {
       el.pause();
       el.currentTime = 0;
-      el.src = url;
+      el.load();
+    }
+    setState(prev => ({
+      ...prev,
+      audioUrl: '',
+      fileName: name,
+      status: 'processing',
+      sessionId,
+      durationSeconds: null,
+      errorMessage: '',
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+    }));
+  }, []);
+
+  const setReady = useCallback((url: string, name: string, sessionId: string, durationSeconds: number | null) => {
+    const el = audioRef.current;
+    if (el) {
+      el.pause();
+      el.currentTime = 0;
       el.load();
     }
     setState(prev => ({
       ...prev,
       audioUrl: url,
       fileName: name,
+      status: 'ready',
+      sessionId,
+      durationSeconds,
+      errorMessage: '',
       isPlaying: false,
       currentTime: 0,
       duration: 0,
+    }));
+  }, []);
+
+  const setError = useCallback((message: string) => {
+    setState(prev => ({
+      ...prev,
+      audioUrl: '',
+      status: 'error',
+      errorMessage: message,
+      isPlaying: false,
     }));
   }, []);
 
@@ -100,6 +144,10 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setState({
       audioUrl: '',
       fileName: '',
+      status: 'idle',
+      sessionId: '',
+      durationSeconds: null,
+      errorMessage: '',
       isPlaying: false,
       currentTime: 0,
       duration: 0,
@@ -135,13 +183,15 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
       el.removeEventListener('durationchange', onDurationChange);
       el.removeEventListener('loadedmetadata', onLoadedMetadata);
     };
-  }, []);
+  }, [state.audioUrl, state.status]);
 
   return (
     <MonitorAudioContext.Provider
       value={{
         ...state,
-        setAudioSource,
+        setProcessing,
+        setReady,
+        setError,
         play,
         pause,
         togglePlay,
@@ -152,8 +202,6 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
         audioRef,
       }}
     >
-      {/* Persistent audio element - never unmounts */}
-      <audio ref={audioRef} preload="auto" style={{ display: 'none' }} />
       {children}
     </MonitorAudioContext.Provider>
   );

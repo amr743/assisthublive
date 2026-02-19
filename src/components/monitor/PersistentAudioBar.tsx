@@ -1,4 +1,4 @@
-import { Play, Pause, Volume2, VolumeX, RotateCcw } from 'lucide-react';
+import { Play, Pause, Volume2, VolumeX, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -15,22 +15,54 @@ export function PersistentAudioBar() {
   const {
     audioUrl,
     fileName,
+    status,
+    durationSeconds,
     isPlaying,
     currentTime,
     duration,
     volume,
     playbackRate,
+    errorMessage,
     togglePlay,
     seek,
     setVolume,
     setPlaybackRate,
+    audioRef,
   } = useMonitorAudio();
 
-  if (!audioUrl) return null;
+  if (status === 'idle') return null;
+
+  const isDisabled = status !== 'ready';
+  const displayDuration = durationSeconds ?? duration;
 
   return (
-    <div className="sticky top-0 z-30 bg-card border border-border rounded-lg p-3 mb-4 shadow-sm">
-      <div className="flex items-center gap-3">
+    <div className="sticky top-0 z-30 bg-card border border-border rounded-lg p-3 mb-4 shadow-sm space-y-2">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {status === 'processing' && (
+            <>
+              <Loader2 className="h-3 w-3 animate-spin" />
+              <span>Processing audio...</span>
+            </>
+          )}
+          {status === 'error' && (
+            <span className="text-destructive">{errorMessage || 'Audio processing failed'}</span>
+          )}
+          {status === 'ready' && <span>Ready for playback</span>}
+        </div>
+        <span className="text-xs text-muted-foreground truncate max-w-[200px]">{fileName || 'Audio'}</span>
+      </div>
+
+      <audio
+        key={audioUrl || 'no-audio'}
+        ref={audioRef}
+        controls
+        preload="metadata"
+        src={audioUrl || undefined}
+        className={`w-full ${isDisabled ? 'opacity-40 pointer-events-none' : ''}`}
+      />
+
+      <div className={`flex items-center gap-3 ${isDisabled ? 'opacity-40 pointer-events-none' : ''}`}>
         {/* Play/Pause */}
         <Button
           variant="ghost"
@@ -46,19 +78,13 @@ export function PersistentAudioBar() {
         </Button>
 
         {/* File name */}
-        <span className="text-xs font-medium text-muted-foreground truncate max-w-[120px] shrink-0">
-          {fileName || 'Audio'}
-        </span>
-
         {/* Time / Progress */}
-        <span className="text-xs text-muted-foreground tabular-nums shrink-0">
-          {formatTime(currentTime)}
-        </span>
+        <span className="text-xs text-muted-foreground tabular-nums shrink-0">{formatTime(currentTime)}</span>
 
         <div className="flex-1 min-w-0">
           <Slider
             value={[currentTime]}
-            max={duration || 1}
+            max={displayDuration || 1}
             step={0.5}
             onValueChange={([v]) => seek(v)}
             className="cursor-pointer"
@@ -66,7 +92,7 @@ export function PersistentAudioBar() {
         </div>
 
         <span className="text-xs text-muted-foreground tabular-nums shrink-0">
-          {formatTime(duration)}
+          {formatTime(displayDuration || 0)}
         </span>
 
         {/* Speed */}

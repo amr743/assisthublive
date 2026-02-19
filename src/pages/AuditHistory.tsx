@@ -32,6 +32,8 @@ interface AuditRecord {
   created_at: string;
   agent_name?: string;
   auditor_name?: string;
+  source?: 'supabase' | 'monitor';
+  duration_seconds?: number | null;
 }
 
 interface ClosedCoachingTicket {
@@ -70,7 +72,39 @@ export default function AuditHistory() {
         .order('created_at', { ascending: false });
 
       if (auditError) throw auditError;
-      setAudits(auditData || []);
+      const supabaseAudits = (auditData || []).map((audit) => ({ ...audit, source: 'supabase' as const }));
+
+      let monitorAudits: AuditRecord[] = [];
+      try {
+        const response = await fetch('/api/audit/history/list');
+        if (response.ok) {
+          const payload = await response.json();
+          monitorAudits = (payload.history || []).map((entry: any) => {
+            const status = entry.status === 'ready' ? 'completed' : entry.status || 'completed';
+            const createdAt = entry.closedAt || entry.readyAt || entry.createdAt || new Date().toISOString();
+            return {
+              id: entry.sessionId || entry.id || crypto.randomUUID(),
+              agent_id: entry.agentId || 'monitor',
+              auditor_id: entry.auditorId || 'monitor',
+              status,
+              overall_score: entry.overallScore ?? null,
+              created_at: createdAt,
+              agent_name: entry.agentName,
+              auditor_name: entry.auditorName,
+              duration_seconds: entry.durationSeconds ?? null,
+              source: 'monitor' as const,
+            };
+          });
+        }
+      } catch (error) {
+        console.error('Error fetching monitor history:', error);
+      }
+
+      const combinedAudits = [...monitorAudits, ...supabaseAudits].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+
+      setAudits(combinedAudits);
 
       // Fetch closed coaching tickets
       const { data: coachingData, error: coachingError } = await supabase
@@ -143,8 +177,9 @@ export default function AuditHistory() {
   };
 
   const totalAudits = audits.length;
-  const avgScore = audits.length > 0
-    ? Math.round(audits.reduce((sum, a) => sum + (a.overall_score || 0), 0) / audits.filter(a => a.overall_score).length)
+  const scoredAudits = audits.filter((a) => typeof a.overall_score === 'number');
+  const avgScore = scoredAudits.length > 0
+    ? Math.round(scoredAudits.reduce((sum, a) => sum + (a.overall_score || 0), 0) / scoredAudits.length)
     : 0;
   const completedAudits = audits.filter((a) => a.status === 'completed').length;
 
@@ -292,7 +327,7 @@ export default function AuditHistory() {
                             {audit.status}
                           </Badge>
                           <Button variant="outline" size="sm">View Details</Button>
-                          {role === 'admin' && (
+                          {role === 'admin' && audit.source === 'supabase' && (
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button variant="ghost" size="sm">

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Monitor as MonitorIcon } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CallUploadTab } from '@/components/monitor/CallUploadTab';
@@ -21,6 +22,7 @@ interface ScorecardItemData {
 
 export default function Monitor() {
   const [activeTab, setActiveTab] = useState('upload');
+  const navigate = useNavigate();
   const { logAction } = useAuditLog();
   const { apiCalls, clearLogs, addLog } = useApiDiagnostics();
   
@@ -28,6 +30,9 @@ export default function Monitor() {
   const [auditData, setAuditData] = useState({
     audioUrl: '',
     audioStoragePath: '',
+    monitorSessionId: '',
+    audioStatus: 'idle' as 'idle' | 'processing' | 'ready' | 'error',
+    audioDurationSeconds: null as number | null,
     agentId: '',
     agentName: '',
     studentId: '',
@@ -63,17 +68,33 @@ export default function Monitor() {
     return evaluated.length > 0 ? Math.round((passed.length / evaluated.length) * 100) : 0;
   };
 
-  const handleCoachingSubmit = () => {
+  const handleCoachingSubmit = async () => {
     logAction('submit_coaching_ticket', `Coaching ticket submitted for ${auditData.agentName}`, 'coaching_ticket', undefined, {
       agentId: auditData.agentId,
       agentName: auditData.agentName,
       overallScore: calculateOverallScore(),
     });
 
+    if (auditData.monitorSessionId) {
+      try {
+        await fetch('/api/monitor/close', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: auditData.monitorSessionId }),
+        });
+        navigate('/audit-history');
+      } catch (error) {
+        console.error('Failed to close monitor session:', error);
+      }
+    }
+
     // Reset form after successful submission
     setAuditData({
       audioUrl: '',
       audioStoragePath: '',
+      monitorSessionId: '',
+      audioStatus: 'idle',
+      audioDurationSeconds: null,
       agentId: '',
       agentName: '',
       studentId: '',

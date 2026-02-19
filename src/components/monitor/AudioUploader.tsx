@@ -1,23 +1,46 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Upload, FileAudio, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { useMonitorAudio } from '@/contexts/MonitorAudioContext';
 
 interface AudioUploaderProps {
-  onAudioUploaded: (url: string, fileName: string, storagePath: string) => void;
+  onAudioUploaded: (data: {
+    sessionId: string;
+    audioUrl: string;
+    fileName: string;
+    durationSeconds: number | null;
+    status: 'idle' | 'processing' | 'ready' | 'error';
+  }) => void;
   existingUrl?: string;
 }
 
 export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [uploadedFile, setUploadedFile] = useState<{ name: string; url: string } | null>(
-    existingUrl ? { name: 'Existing recording', url: existingUrl } : null
+  const [uploadedFile, setUploadedFile] = useState<{ name: string; url: string; status: string; durationSeconds: number | null } | null>(
+    existingUrl ? { name: 'Existing recording', url: existingUrl, status: 'ready', durationSeconds: null } : null
   );
-  const { setAudioSource, clearAudio } = useMonitorAudio();
+  const { setProcessing, setReady, setError, clearAudio } = useMonitorAudio();
+  const pollRef = useRef<number | null>(null);
+
+  const stopPolling = () => {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => stopPolling();
+  }, []);
+
+  useEffect(() => {
+    if (!existingUrl && !uploadedFile) {
+      clearAudio();
+    }
+  }, [existingUrl, uploadedFile, clearAudio]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -29,17 +52,72 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
     setIsDragging(false);
   }, []);
 
-  const getSignedUrl = async (fileName: string): Promise<string | null> => {
-    const { data, error } = await supabase.storage
-      .from('audit-uploads')
-      .createSignedUrl(fileName, 14400); // 4-hour expiry for long audit sessions
-
-    if (error) {
-      console.error('Error creating signed URL:', error);
-      return null;
-    }
-
-    return data.signedUrl;
+  const pollStatus = (sessionId: string, fileName: string) => {
+    stopPolling();
+    pollRef.current = window.setInterval(async () => {
+      try {
+        const response = await fetch(`/api/monitor/status?sessionId=${sessionId}`);
+        if (!response.ok) {
+          if (response.status === 404) {
+            return;
+          }
+          throw new Error('Failed to check status');
+        }
+        const data = await response.json();
+        if (data.status === 'processing') {
+          setUploadedFile((prev) => prev ? { ...prev, status: 'processing' } : prev);
+          onAudioUploaded({
+            sessionId,
+            audioUrl: '',
+            fileName,
+            durationSeconds: null,
+            status: 'processing',
+          });
+          return;
+        }
+        if (data.status === 'ready') {
+          stopPolling();
+          const durationSeconds = typeof data.durationSeconds === 'number' ? data.durationSeconds : null;
+          const audioUrl = data.audioUrl as string;
+          setUploadedFile({ name: fileName, url: audioUrl, status: 'ready', durationSeconds });
+          setReady(audioUrl, fileName, sessionId, durationSeconds);
+          onAudioUploaded({
+            sessionId,
+            audioUrl,
+            fileName,
+            durationSeconds,
+            status: 'ready',
+          });
+        }
+        if (data.status === 'error') {
+          stopPolling();
+          const message = data.error || 'Audio processing failed.';
+          setUploadedFile({ name: fileName, url: '', status: 'error', durationSeconds: null });
+          setError(message);
+          onAudioUploaded({
+            sessionId,
+            audioUrl: '',
+            fileName,
+            durationSeconds: null,
+            status: 'error',
+          });
+          toast({
+            title: 'Processing failed',
+            description: message,
+            variant: 'destructive',
+          });
+        }
+      } catch (error) {
+        stopPolling();
+        console.error('Status poll error:', error);
+        setError('Unable to verify audio status.');
+        toast({
+          title: 'Status check failed',
+          description: 'Unable to verify audio status.',
+          variant: 'destructive',
+        });
+      }
+    }, 1500);
   };
 
   const uploadFile = async (file: File) => {
@@ -64,34 +142,41 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
     setIsUploading(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      const userId = user?.id || 'anonymous';
-      const fileName = `${userId}/${Date.now()}-${file.name}`;
+      const arrayBuffer = await file.arrayBuffer();
+      const response = await fetch('/api/monitor/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+        },
+        body: arrayBuffer,
+      });
 
-      const { error: uploadError } = await supabase.storage
-        .from('audit-uploads')
-        .upload(fileName, file);
-
-      if (uploadError) throw uploadError;
-
-      const signedUrl = await getSignedUrl(fileName);
-      
-      if (!signedUrl) {
-        throw new Error('Failed to generate secure URL');
+      if (!response.ok) {
+        throw new Error('Upload failed');
       }
 
-      setUploadedFile({ name: file.name, url: signedUrl });
-      onAudioUploaded(signedUrl, file.name, fileName);
-      
-      // Set audio in persistent context so it plays across tab switches
-      setAudioSource(signedUrl, file.name);
-      
+      const data = await response.json();
+      const sessionId = data.sessionId as string;
+
+      setUploadedFile({ name: file.name, url: '', status: 'processing', durationSeconds: null });
+      setProcessing(file.name, sessionId);
+      onAudioUploaded({
+        sessionId,
+        audioUrl: '',
+        fileName: file.name,
+        durationSeconds: null,
+        status: 'processing',
+      });
+
       toast({
         title: 'Audio uploaded',
-        description: 'File uploaded successfully. Use the player bar to control playback.',
+        description: 'File uploaded successfully. Processing audio now...',
       });
+
+      pollStatus(sessionId, file.name);
     } catch (error) {
       console.error('Upload error:', error);
+      setError('Failed to upload audio file.');
       toast({
         title: 'Upload failed',
         description: 'Failed to upload audio file.',
@@ -115,8 +200,15 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   };
 
   const clearFile = () => {
+    stopPolling();
     setUploadedFile(null);
-    onAudioUploaded('', '', '');
+    onAudioUploaded({
+      sessionId: '',
+      audioUrl: '',
+      fileName: '',
+      durationSeconds: null,
+      status: 'idle',
+    });
     clearAudio();
   };
 
@@ -129,7 +221,17 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
               <FileAudio className="h-8 w-8 text-primary" />
               <div>
                 <p className="font-medium text-sm">{uploadedFile.name}</p>
-                <p className="text-xs text-muted-foreground">Use the player bar above to control playback</p>
+                <p className="text-xs text-muted-foreground">
+                  {uploadedFile.status === 'processing' && 'Processing audio…'}
+                  {uploadedFile.status === 'ready' && 'Use the player bar above to control playback'}
+                  {uploadedFile.status === 'error' && 'Processing failed. Try again.'}
+                </p>
+                {uploadedFile.status === 'ready' && uploadedFile.durationSeconds !== null && (
+                  <p className="text-xs text-muted-foreground">
+                    Duration: {Math.floor(uploadedFile.durationSeconds / 60)}:
+                    {Math.round(uploadedFile.durationSeconds % 60).toString().padStart(2, '0')}
+                  </p>
+                )}
               </div>
             </div>
             <Button variant="ghost" size="icon" onClick={clearFile}>

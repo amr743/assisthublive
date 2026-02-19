@@ -18,6 +18,9 @@ interface CallUploadTabProps {
   auditData: {
     audioUrl: string;
     audioStoragePath: string;
+    monitorSessionId: string;
+    audioStatus: 'idle' | 'processing' | 'ready' | 'error';
+    audioDurationSeconds: number | null;
     agentId: string;
     agentName: string;
     studentId: string;
@@ -51,10 +54,10 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
   };
 
   const handleTranscribe = async () => {
-    if (!auditData.audioStoragePath) {
+    if (!auditData.audioStoragePath || auditData.audioStatus !== 'ready') {
       toast({
         title: 'No audio',
-        description: 'Please upload an audio file first.',
+        description: 'Please upload an audio file and wait for processing to finish.',
         variant: 'destructive',
       });
       return;
@@ -139,8 +142,8 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
   };
 
   const handleFullAudit = async () => {
-    if (!auditData.audioStoragePath) {
-      toast({ title: 'No audio', description: 'Please upload an audio file first.', variant: 'destructive' });
+    if (!auditData.audioStoragePath || auditData.audioStatus !== 'ready') {
+      toast({ title: 'No audio', description: 'Please upload an audio file and wait for processing.', variant: 'destructive' });
       return;
     }
     if (!auditData.agentId) {
@@ -219,7 +222,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
               className="w-full"
               size="lg"
               onClick={handleFullAudit}
-              disabled={!auditData.audioStoragePath || !auditData.agentId || isRunningPipeline}
+              disabled={auditData.audioStatus !== 'ready' || !auditData.agentId || isRunningPipeline}
             >
               {isRunningPipeline ? (
                 <>
@@ -279,13 +282,23 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
                 Audio Upload
               </CardTitle>
             </CardHeader>
-            <CardContent>
-              <AudioUploader
-                existingUrl={auditData.audioUrl}
-                onAudioUploaded={(url, _name, storagePath) => onUpdate({ audioUrl: url, audioStoragePath: storagePath })}
-              />
-            </CardContent>
-          </Card>
+          <CardContent>
+            <AudioUploader
+              existingUrl={auditData.audioUrl}
+              onAudioUploaded={({ sessionId, audioUrl, durationSeconds, status }) =>
+                onUpdate({
+                  monitorSessionId: sessionId,
+                  audioUrl,
+                  audioStoragePath: sessionId,
+                  audioStatus: status,
+                  audioDurationSeconds: durationSeconds,
+                  transcript: status === 'ready' ? auditData.transcript : '',
+                  analysis: status === 'ready' ? auditData.analysis : null,
+                })
+              }
+            />
+          </CardContent>
+        </Card>
 
           <Card>
             <CardHeader>
@@ -313,7 +326,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
               <Button
                 className="flex-1"
                 onClick={handleTranscribe}
-                disabled={!auditData.audioStoragePath || isTranscribing}
+                disabled={auditData.audioStatus !== 'ready' || isTranscribing}
               >
                 {isTranscribing ? (
                   <>
