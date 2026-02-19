@@ -2,11 +2,14 @@
 # Frontend deploys to Netlify, backend remains on Lovable Cloud
 
 [build]
+  # Build frontend with Vite
   command = "npm run build"
   publish = "dist"
 
 [build.environment]
   NODE_VERSION = "18"
+  # Defensive: skip Next.js runtime plugin if enabled in Netlify UI
+  NETLIFY_NEXT_PLUGIN_SKIP = "true"
 
 # SPA Routing - All routes redirect to index.html
 [[redirects]]
