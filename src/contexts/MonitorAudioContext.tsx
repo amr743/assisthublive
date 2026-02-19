@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect } from 'react';
 
 interface MonitorAudioState {
-  audioUrl: string;
+  audioSrc: string;
   fileName: string;
   isPlaying: boolean;
   currentTime: number;
@@ -27,7 +27,7 @@ const MonitorAudioContext = createContext<MonitorAudioContextType | undefined>(u
 export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [state, setState] = useState<MonitorAudioState>({
-    audioUrl: '',
+    audioSrc: '',
     fileName: '',
     isPlaying: false,
     currentTime: 0,
@@ -41,12 +41,10 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (el) {
       el.pause();
       el.currentTime = 0;
-      el.src = url;
-      el.load();
     }
     setState(prev => ({
       ...prev,
-      audioUrl: url,
+      audioSrc: url,
       fileName: name,
       isPlaying: false,
       currentTime: 0,
@@ -98,7 +96,7 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
       el.src = '';
     }
     setState({
-      audioUrl: '',
+      audioSrc: '',
       fileName: '',
       isPlaying: false,
       currentTime: 0,
@@ -107,6 +105,12 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
       playbackRate: 1,
     });
   }, []);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.load();
+    }
+  }, [state.audioSrc]);
 
   // Attach event listeners to audio element
   useEffect(() => {
@@ -135,7 +139,7 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
       el.removeEventListener('durationchange', onDurationChange);
       el.removeEventListener('loadedmetadata', onLoadedMetadata);
     };
-  }, []);
+  }, [state.audioSrc]);
 
   return (
     <MonitorAudioContext.Provider
@@ -152,8 +156,14 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
         audioRef,
       }}
     >
-      {/* Persistent audio element - never unmounts */}
-      <audio ref={audioRef} preload="auto" style={{ display: 'none' }} />
+      {/* Audio element for playback */}
+      <audio
+        key={state.audioSrc || 'none'}
+        ref={audioRef}
+        src={state.audioSrc || undefined}
+        controls
+        preload="metadata"
+      />
       {children}
     </MonitorAudioContext.Provider>
   );

@@ -125,7 +125,18 @@ serve(async (req) => {
       });
     }
 
-    const { audioBase64: directBase64, storagePath, bucket, agentId, customerId, studentId, studentName, agentName } = await req.json();
+    const {
+      audioBase64: directBase64,
+      storagePath,
+      bucket,
+      agentId,
+      customerId,
+      studentId,
+      studentName,
+      agentName,
+      contentType,
+      originalName,
+    } = await req.json();
 
     if (!agentId) {
       return new Response(JSON.stringify({ error: 'agentId is required' }), {
@@ -262,6 +273,9 @@ serve(async (req) => {
         scorecard_data: scorecardData,
         coaching_data: coaching,
         pipeline_status: 'completed',
+        storage_path: storagePath || null,
+        content_type: contentType || null,
+        original_name: originalName || null,
         student_id: studentId || null,
         status: 'draft'
       })
