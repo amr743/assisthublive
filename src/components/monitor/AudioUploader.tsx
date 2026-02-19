@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Upload, FileAudio, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -14,10 +14,36 @@ interface AudioUploaderProps {
 export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [localAudioUrl, setLocalAudioUrl] = useState<string | null>(null);
+  const [serverAudioUrl, setServerAudioUrl] = useState<string>(existingUrl || '');
+  const localAudioUrlRef = useRef<string | null>(null);
   const [uploadedFile, setUploadedFile] = useState<{ name: string; url: string } | null>(
     existingUrl ? { name: 'Existing recording', url: existingUrl } : null
   );
   const { setAudioSource, clearAudio } = useMonitorAudio();
+
+  useEffect(() => {
+    if (localAudioUrl) {
+      setAudioSource(localAudioUrl, uploadedFile?.name || 'Audio');
+      return;
+    }
+
+    if (serverAudioUrl && uploadedFile?.name) {
+      setAudioSource(serverAudioUrl, uploadedFile.name);
+    }
+  }, [localAudioUrl, serverAudioUrl, uploadedFile?.name, setAudioSource]);
+
+  useEffect(() => {
+    localAudioUrlRef.current = localAudioUrl;
+  }, [localAudioUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (localAudioUrlRef.current) {
+        URL.revokeObjectURL(localAudioUrlRef.current);
+      }
+    };
+  }, []);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -62,6 +88,14 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
       return;
     }
 
+    const nextLocalUrl = URL.createObjectURL(file);
+    if (localAudioUrlRef.current) {
+      URL.revokeObjectURL(localAudioUrlRef.current);
+    }
+    setLocalAudioUrl(nextLocalUrl);
+    localAudioUrlRef.current = nextLocalUrl;
+    setUploadedFile({ name: file.name, url: nextLocalUrl });
+
     setIsUploading(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -80,11 +114,9 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
         throw new Error('Failed to generate secure URL');
       }
 
-      setUploadedFile({ name: file.name, url: signedUrl });
+      setServerAudioUrl(signedUrl);
+      // Keep local URL for immediate playback. We can switch to server URL if needed.
       onAudioUploaded(signedUrl, file.name, fileName);
-      
-      // Set audio in persistent context so it plays across tab switches
-      setAudioSource(signedUrl, file.name);
       
       toast({
         title: 'Audio uploaded',
@@ -115,6 +147,12 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   };
 
   const clearFile = () => {
+    if (localAudioUrlRef.current) {
+      URL.revokeObjectURL(localAudioUrlRef.current);
+      localAudioUrlRef.current = null;
+    }
+    setLocalAudioUrl(null);
+    setServerAudioUrl('');
     setUploadedFile(null);
     onAudioUploaded('', '', '');
     clearAudio();
