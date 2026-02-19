@@ -5,6 +5,11 @@
   command = "npm run build"
   publish = "dist"
 
+# NOTE:
+# This project intentionally does not use any Netlify build plugins.
+# In particular, `netlify-plugin-ghost-markdown` is not configured because
+# this repository is not backed by a Ghost CMS.
+
 [build.environment]
   NODE_VERSION = "18"
 
