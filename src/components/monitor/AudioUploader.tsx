@@ -84,7 +84,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
       onAudioUploaded(signedUrl, file.name, fileName);
       
       // Set audio in persistent context so it plays across tab switches
-      setAudioSource(signedUrl, file.name);
+      setAudioSource(signedUrl, file.name, fileName);
       
       toast({
         title: 'Audio uploaded',
