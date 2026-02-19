@@ -8,6 +8,16 @@
 [build.environment]
   NODE_VERSION = "18"
 
+[functions]
+  directory = "netlify/functions"
+
+# Build plugins
+[[plugins]]
+  package = "netlify-plugin-fetch-feeds"
+  [plugins.inputs]
+    dataDir = "netlify/feeds"
+    feeds = ["https://feeds.bbci.co.uk/news/rss.xml"]
+
 # SPA Routing - All routes redirect to index.html
 [[redirects]]
   from = "/*"

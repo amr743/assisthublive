@@ -26,7 +26,7 @@ interface CoachingTicketTabProps {
     coachingMinutes: number;
   };
   onCoachingChange: (data: Partial<CoachingTicketTabProps['coachingData']>) => void;
-  onSubmit: () => void;
+  onSubmit: () => Promise<void> | void;
 }
 
 export function CoachingTicketTab({
@@ -250,7 +250,7 @@ export function CoachingTicketTab({
         description: `Ticket sent to ${auditData.agentName}'s Coaching Hub.${auditData.overallScore < 70 && agentProfile?.email ? ' Email notification sent.' : ''}`,
       });
 
-      onSubmit();
+      await onSubmit();
     } catch (error: any) {
       console.error('Submit ticket error:', error);
       toast({
