@@ -13,7 +13,7 @@ function formatTime(seconds: number): string {
 
 export function PersistentAudioBar() {
   const {
-    audioUrl,
+    audioSrc,
     fileName,
     isPlaying,
     currentTime,
@@ -26,7 +26,7 @@ export function PersistentAudioBar() {
     setPlaybackRate,
   } = useMonitorAudio();
 
-  if (!audioUrl) return null;
+  if (!audioSrc) return null;
 
   return (
     <div className="sticky top-0 z-30 bg-card border border-border rounded-lg p-3 mb-4 shadow-sm">

@@ -18,6 +18,8 @@ interface CallUploadTabProps {
   auditData: {
     audioUrl: string;
     audioStoragePath: string;
+    audioContentType: string;
+    audioOriginalName: string;
     agentId: string;
     agentName: string;
     studentId: string;
@@ -164,6 +166,8 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
           body: {
             storagePath: auditData.audioStoragePath,
             bucket: 'audit-uploads',
+            contentType: auditData.audioContentType,
+            originalName: auditData.audioOriginalName,
             agentId: auditData.agentId,
             customerId: auditData.customerId,
             studentId: auditData.studentId,
@@ -281,8 +285,16 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
             </CardHeader>
             <CardContent>
               <AudioUploader
-                existingUrl={auditData.audioUrl}
-                onAudioUploaded={(url, _name, storagePath) => onUpdate({ audioUrl: url, audioStoragePath: storagePath })}
+                existingStoragePath={auditData.audioStoragePath}
+                existingOriginalName={auditData.audioOriginalName}
+                onAudioUploaded={({ signedUrl, storagePath, contentType, originalName }) =>
+                  onUpdate({
+                    audioUrl: signedUrl,
+                    audioStoragePath: storagePath,
+                    audioContentType: contentType,
+                    audioOriginalName: originalName,
+                  })
+                }
               />
             </CardContent>
           </Card>
