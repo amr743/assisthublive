@@ -190,6 +190,7 @@ export function LeadsImporter() {
     };
 
     const batchSize = 50;
+    const importBatchId = crypto.randomUUID();
 
     // Phase 1: Import leads into leads_database
     setProgressLabel('Importing leads...');
@@ -198,9 +199,9 @@ export function LeadsImporter() {
 
       for (const lead of batch) {
         try {
-            const { error } = await supabase
-              .from('leads_database')
-              .upsert({
+            // Build upsert payload; omit fixed_status when absent so
+            // the existing (possibly user-set) value is preserved.
+            const upsertPayload: Record<string, any> = {
                 student_id: lead.student_id,
                 student_name: lead.student_name,
                 cm_name: lead.cm_name,
@@ -211,11 +212,17 @@ export function LeadsImporter() {
                 follow_up_status: lead.follow_up_status,
                 last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
                 student_level: lead.student_level,
-                fixed_status: lead.fixed_status || null,
-                import_batch_id: crypto.randomUUID(),
+                import_batch_id: importBatchId,
                 import_date: new Date().toISOString().split('T')[0],
                 updated_at: new Date().toISOString(),
-              } as any, { onConflict: 'student_id' });
+            };
+            // Only overwrite fixed_status when the Excel explicitly provides a value
+            if (lead.fixed_status) {
+                upsertPayload.fixed_status = lead.fixed_status;
+            }
+            const { error } = await supabase
+              .from('leads_database')
+              .upsert(upsertPayload as any, { onConflict: 'student_id' });
 
           if (error) {
             importResult.failed++;
@@ -257,32 +264,38 @@ export function LeadsImporter() {
       const batch = allParsedData.slice(i, i + batchSize);
 
       for (const lead of batch) {
-        if (!lead.cm_name) continue;
-
-        const userId = crmToUserId.get(lead.cm_name.toLowerCase());
-        if (!userId) continue;
+        const userId = lead.cm_name ? crmToUserId.get(lead.cm_name.toLowerCase()) : undefined;
 
         try {
-          const { data: existing } = await supabase
+          // Find ANY existing customer profile with this student_id (regardless of creator)
+          const { data: existingProfiles } = await supabase
             .from('customers')
-            .select('id')
-            .eq('student_id', lead.student_id)
-            .eq('created_by', userId)
-            .maybeSingle();
+            .select('id, name, created_by')
+            .eq('student_id', lead.student_id);
 
-          if (existing) {
-            const { error } = await supabase
-              .from('customers')
-              .update({
+          if (existingProfiles && existingProfiles.length > 0) {
+            // Update all matching customer profiles with latest leads data
+            for (const existing of existingProfiles) {
+              const updatePayload: Record<string, any> = {
                 student_level: lead.student_level || null,
                 class_consumption_pct: lead.class_consumption_this_month ?? null,
                 pool_category: lead.pool_category || null,
                 updated_at: new Date().toISOString(),
-              })
-              .eq('id', existing.id);
+              };
+              // Update placeholder names with the real student name from the lead
+              if (lead.student_name && (existing.name.startsWith('Student ') || existing.name === lead.student_id)) {
+                updatePayload.name = lead.student_name;
+              }
 
-            if (!error) importResult.profilesUpdated++;
-          } else {
+              const { error } = await supabase
+                .from('customers')
+                .update(updatePayload)
+                .eq('id', existing.id);
+
+              if (!error) importResult.profilesUpdated++;
+            }
+          } else if (userId) {
+            // No customer profile exists yet — create one for the matched agent
             const { error } = await supabase
               .from('customers')
               .insert({
@@ -294,7 +307,7 @@ export function LeadsImporter() {
                 class_consumption_pct: lead.class_consumption_this_month ?? null,
                 pool_category: lead.pool_category || null,
                 created_by: userId,
-              });
+              } as any);
 
             if (!error) importResult.profilesCreated++;
           }
