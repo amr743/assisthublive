@@ -8,7 +8,11 @@
 [build.environment]
   NODE_VERSION = "18"
 
-# SPA Routing - All routes redirect to index.html
+# Slack Integration Functions - these are handled by Netlify Functions (not SPA)
+# The function routing is defined via in-code config (path exports)
+# so no explicit redirects needed for /api/slack/* paths
+
+# SPA Routing - All routes redirect to index.html (functions take precedence)
 [[redirects]]
   from = "/*"
   to = "/index.html"
@@ -31,7 +35,7 @@
     Referrer-Policy = "strict-origin-when-cross-origin"
     
     # Content Security Policy
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co https://*.lovable.app wss://*.supabase.co; frame-ancestors 'none';"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co https://*.lovable.app wss://*.supabase.co https://slack.com; frame-ancestors 'none';"
     
     # Permissions Policy
     Permissions-Policy = "camera=(), microphone=(self), geolocation=(), payment=()"
