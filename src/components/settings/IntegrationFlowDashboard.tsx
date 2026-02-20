@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, CheckCircle2, XCircle, AlertCircle, Loader2, ExternalLink, Zap, Database, Bot, Webhook, LayoutGrid } from 'lucide-react';
+import { RefreshCw, CheckCircle2, XCircle, AlertCircle, Loader2, ExternalLink, Zap, Database, Bot, Webhook, LayoutGrid, MessageSquare } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -45,6 +45,27 @@ const FLOW_DIAGRAMS = [
     description: 'n8n-data-sync → metrics_snapshots → reports',
     widgetId: '3458764621306662961',
     category: 'n8n'
+  },
+  {
+    id: 'slack-ops-flow',
+    name: 'Slack Smart Operations',
+    description: 'slack-webhook → slack-ai-ops / slack-smart-ops → Slack channels',
+    widgetId: '',
+    category: 'slack'
+  },
+  {
+    id: 'slack-ai-flow',
+    name: 'Slack AI Pipeline',
+    description: 'Slack commands → slack-ai-ops → Supabase AI functions → Slack response',
+    widgetId: '',
+    category: 'slack'
+  },
+  {
+    id: 'slack-notify-flow',
+    name: 'Slack Notifications',
+    description: 'Frontend events → slack-notify → Slack channels (quality, coaching, tickets)',
+    widgetId: '',
+    category: 'slack'
   }
 ];
 
@@ -79,6 +100,7 @@ export function IntegrationFlowDashboard() {
 
   const getIntegrationIcon = (name: string) => {
     if (name.includes('Supabase')) return <Database className="h-4 w-4" />;
+    if (name.includes('Slack')) return <MessageSquare className="h-4 w-4" />;
     if (name.includes('n8n')) return <Webhook className="h-4 w-4" />;
     if (name.includes('Miro')) return <LayoutGrid className="h-4 w-4" />;
     if (name.includes('AI')) return <Bot className="h-4 w-4" />;
@@ -171,7 +193,14 @@ export function IntegrationFlowDashboard() {
             <div className="text-xs text-muted-foreground">n8n Webhook Flows</div>
           </div>
           <div className="text-center p-3 bg-muted/50 rounded-lg">
-            <div className="text-2xl font-bold text-primary">5</div>
+            <div className="text-2xl font-bold text-primary">4</div>
+            <div className="text-xs text-muted-foreground">Slack Functions</div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="text-center p-3 bg-muted/50 rounded-lg">
+            <div className="text-2xl font-bold text-primary">{FLOW_DIAGRAMS.length}</div>
             <div className="text-xs text-muted-foreground">Integration Flows</div>
           </div>
         </div>
@@ -227,11 +256,13 @@ export function IntegrationFlowDashboard() {
               >
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                   <div className={`p-2 rounded shrink-0 ${
-                    flow.category === 'n8n' 
-                      ? 'bg-warning/10 text-warning' 
+                    flow.category === 'n8n'
+                      ? 'bg-warning/10 text-warning'
+                      : flow.category === 'slack'
+                      ? 'bg-blue-500/10 text-blue-500'
                       : 'bg-primary/10 text-primary'
                   }`}>
-                    {flow.category === 'n8n' ? <Webhook className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
+                    {flow.category === 'n8n' ? <Webhook className="h-4 w-4" /> : flow.category === 'slack' ? <MessageSquare className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
                   </div>
                   <div className="min-w-0">
                     <p className="font-medium text-sm truncate">{flow.name}</p>

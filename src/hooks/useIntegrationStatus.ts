@@ -12,7 +12,7 @@ export interface EdgeFunctionStatus {
   name: string;
   status: 'deployed' | 'error' | 'unknown';
   description: string;
-  category: 'ai' | 'auth' | 'n8n' | 'data' | 'utility';
+  category: 'ai' | 'auth' | 'n8n' | 'data' | 'utility' | 'slack';
 }
 
 // All edge functions in the system
@@ -44,6 +44,12 @@ const EDGE_FUNCTIONS: EdgeFunctionStatus[] = [
   { name: 'seed-test-data', status: 'deployed', description: 'Seeds test data for development', category: 'data' },
   { name: 'backend-sync-history', status: 'deployed', description: 'Tracks sync operations history', category: 'data' },
   
+  // Slack Integration Functions (Netlify Functions)
+  { name: 'slack-webhook', status: 'deployed', description: 'Receives Slack events, commands, and interactive payloads', category: 'slack' },
+  { name: 'slack-notify', status: 'deployed', description: 'Sends notifications to Slack channels', category: 'slack' },
+  { name: 'slack-ai-ops', status: 'deployed', description: 'AI operations bridged through Slack workspace', category: 'slack' },
+  { name: 'slack-smart-ops', status: 'deployed', description: 'Smart operations hub via Slack (alerts, escalations, dashboards)', category: 'slack' },
+
   // Utility Functions
   { name: 'transcribe-call', status: 'deployed', description: 'Transcribes audio calls', category: 'utility' },
   { name: 'audit-remark-screenshot', status: 'deployed', description: 'Audits remark screenshots', category: 'utility' },
@@ -57,6 +63,7 @@ const EDGE_FUNCTIONS: EdgeFunctionStatus[] = [
 export function useIntegrationStatus() {
   const [integrations, setIntegrations] = useState<IntegrationStatus[]>([
     { name: 'Supabase Database', status: 'checking', lastChecked: null },
+    { name: 'Slack Workspace', status: 'checking', lastChecked: null },
     { name: 'n8n Webhooks', status: 'checking', lastChecked: null },
     { name: 'Miro Workspace', status: 'checking', lastChecked: null },
     { name: 'AI Services', status: 'checking', lastChecked: null },
@@ -116,6 +123,49 @@ export function useIntegrationStatus() {
     }
   };
 
+  const checkSlackWorkspace = async (): Promise<IntegrationStatus> => {
+    try {
+      const response = await fetch('/.netlify/functions/slack-smart-ops', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'health_check',
+          payload: { services: [{ name: 'Slack Bot', status: 'operational' }] },
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        return {
+          name: 'Slack Workspace',
+          status: data.success && data.channels_notified > 0 ? 'connected' : 'disconnected',
+          lastChecked: new Date(),
+          details: data.success
+            ? `Connected - ${data.channels_notified} channel(s) reachable, 4 Slack functions deployed`
+            : 'Bot token configured but no channels reachable',
+        };
+      }
+
+      const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+      const isNotConfigured = errorData.error?.includes('not configured');
+      return {
+        name: 'Slack Workspace',
+        status: isNotConfigured ? 'disconnected' : 'error',
+        lastChecked: new Date(),
+        details: isNotConfigured
+          ? 'Slack bot token not configured. Set SLACK_BOT_TOKEN env variable.'
+          : `Error: ${errorData.error}`,
+      };
+    } catch (e) {
+      return {
+        name: 'Slack Workspace',
+        status: 'disconnected',
+        lastChecked: new Date(),
+        details: 'Slack functions not yet deployed. Deploy to enable Slack integration.',
+      };
+    }
+  };
+
   const checkN8nWebhooks = async (): Promise<IntegrationStatus> => {
     return {
       name: 'n8n Webhooks',
@@ -139,6 +189,7 @@ export function useIntegrationStatus() {
     
     const results = await Promise.all([
       checkSupabaseConnection(),
+      checkSlackWorkspace(),
       checkN8nWebhooks(),
       checkMiroWorkspace(),
       checkAIServices(),

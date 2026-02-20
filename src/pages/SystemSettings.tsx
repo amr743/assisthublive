@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Bell, Shield, Database, Volume2 } from 'lucide-react';
+import { Bell, Shield, Database, Volume2, MessageSquare } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -12,6 +12,7 @@ import { AIAccessControlPanel } from '@/components/settings/AIAccessControlPanel
 import { SystemArchitecturePanel } from '@/components/settings/SystemArchitecturePanel';
 import { IntegrationFlowDashboard } from '@/components/settings/IntegrationFlowDashboard';
 import { DeploymentStatusPanel } from '@/components/settings/DeploymentStatusPanel';
+import { SlackOperationsPanel } from '@/components/settings/SlackOperationsPanel';
 import { ThemeSelector } from '@/components/settings/ThemeSelector';
 import { LanguageSettings } from '@/components/settings/LanguageSettings';
 import { DateTimeSettings } from '@/components/settings/DateTimeSettings';
@@ -217,13 +218,35 @@ export default function SystemSettings() {
                   <Label htmlFor="sound-notif">Sound alerts</Label>
                   <p className="text-sm text-muted-foreground">Play sounds for notifications</p>
                 </div>
-                <Switch 
-                  id="sound-notif" 
+                <Switch
+                  id="sound-notif"
                   checked={settings.sound_alerts}
                   onCheckedChange={(checked) => handleSettingChange('sound_alerts', checked)}
                   disabled={isLoading}
                 />
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Slack Notifications Info */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <MessageSquare className="h-5 w-5" />
+                Slack Notifications
+              </CardTitle>
+              <CardDescription>Notifications are also routed to Slack workspace channels for team visibility</CardDescription>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground space-y-2">
+              <p>When Slack integration is active, the following events automatically post to Slack:</p>
+              <ul className="list-disc list-inside space-y-1 ml-2">
+                <li>Quality alerts and audit results</li>
+                <li>Coaching updates and recommendations</li>
+                <li>New ticket creation and routing</li>
+                <li>Metrics reports and AI insights</li>
+                <li>System alerts and escalations</li>
+              </ul>
+              <p className="text-xs mt-2">Configure Slack channels and operations in the Slack Operations Hub panel below (Admin only).</p>
             </CardContent>
           </Card>
         </TabsContent>
@@ -279,11 +302,12 @@ export default function SystemSettings() {
         )}
       </Tabs>
 
-      {/* Admin-only bottom panels: Troubleshooting, KB Management, Integration, Deployment, Architecture */}
+      {/* Admin-only bottom panels: Troubleshooting, KB Management, Slack Ops, Integration, Deployment, Architecture */}
       {canAccessArchitecture && (
         <>
           <TroubleshootingPanel />
           <KBManagementPanel />
+          <SlackOperationsPanel />
           <IntegrationFlowDashboard />
           <DeploymentStatusPanel />
           <SystemArchitecturePanel />
