@@ -49,6 +49,7 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
   const [behaviorRemark, setBehaviorRemark] = useState(customer.behavior_remark || '');
   const [isSaving, setIsSaving] = useState(false);
   const [fixedStatus, setFixedStatus] = useState<string | null>(null);
+  const [isTogglingFixed, setIsTogglingFixed] = useState(false);
 
   // Fetch fixed_status from leads_database
   useEffect(() => {
@@ -65,6 +66,33 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
     };
     fetchFixedStatus();
   }, [customer.student_id]);
+
+  const handleToggleFixedStatus = async () => {
+    setIsTogglingFixed(true);
+    const newStatus = fixedStatus === 'fixed' ? 'unfixed' : 'fixed';
+    try {
+      const { error } = await supabase
+        .rpc('update_lead_fixed_status', {
+          _student_id: customer.student_id,
+          _fixed_status: newStatus,
+        });
+      if (error) throw error;
+      setFixedStatus(newStatus);
+      toast({
+        title: "Updated",
+        description: `Schedule status set to ${newStatus}`,
+      });
+    } catch (err: any) {
+      console.error('Error updating fixed status:', err);
+      toast({
+        title: "Error",
+        description: "Failed to update schedule status",
+        variant: "destructive",
+      });
+    } finally {
+      setIsTogglingFixed(false);
+    }
+  };
 
   const handleSaveBehavior = async () => {
     setIsSaving(true);
@@ -158,9 +186,17 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
             <p className="text-xs text-muted-foreground mb-1">Pool</p>
             {getPoolBadge(customer.class_consumption_pct)}
           </div>
-          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
+          <div
+            className="flex flex-col items-center p-3 bg-muted/50 rounded-lg cursor-pointer hover:bg-muted/80 transition-colors"
+            onClick={handleToggleFixedStatus}
+            title="Click to toggle fixed/unfixed status"
+          >
             <p className="text-xs text-muted-foreground mb-1">Status</p>
-            {getFixedBadge()}
+            {isTogglingFixed ? (
+              <Badge variant="outline" className="animate-pulse">...</Badge>
+            ) : (
+              getFixedBadge()
+            )}
           </div>
         </div>
 

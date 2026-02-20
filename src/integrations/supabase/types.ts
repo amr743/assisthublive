@@ -1868,6 +1868,7 @@ export type Database = {
           class_consumption_total: number | null
           cm_name: string | null
           created_at: string
+          fixed_status: string | null
           follow_up_status: string | null
           id: string
           import_batch_id: string | null
@@ -1885,6 +1886,7 @@ export type Database = {
           class_consumption_total?: number | null
           cm_name?: string | null
           created_at?: string
+          fixed_status?: string | null
           follow_up_status?: string | null
           id?: string
           import_batch_id?: string | null
@@ -1902,6 +1904,7 @@ export type Database = {
           class_consumption_total?: number | null
           cm_name?: string | null
           created_at?: string
+          fixed_status?: string | null
           follow_up_status?: string | null
           id?: string
           import_batch_id?: string | null
@@ -3131,7 +3134,7 @@ export type Database = {
           class_consumption_this_month: number
           class_consumption_total: number
           cm_name: string
-          fixed_status: string
+          fixed_status: string | null
           follow_up_status: string
           id: string
           last_contact_date: string
@@ -3141,6 +3144,10 @@ export type Database = {
           student_name: string
           team_name: string
         }[]
+      }
+      update_lead_fixed_status: {
+        Args: { _student_id: string; _fixed_status: string }
+        Returns: undefined
       }
     }
     Enums: {
