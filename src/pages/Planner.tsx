@@ -165,8 +165,57 @@ export default function Planner() {
   const canPublish = ['team_leader', 'senior_agent', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
   const canViewTeamPlans = !isBasicAgent;
 
-  useEffect(() => {
-    fetchTodaysPlan();
+  const fetchPlanByDate = useCallback(async (date: Date) => {
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (!authUser) return;
+
+      const planDate = format(date, 'yyyy-MM-dd');
+
+      const { data: planData } = await supabase
+        .from('daily_game_plans')
+        .select('*')
+        .eq('user_id', authUser.id)
+        .eq('plan_date', planDate)
+        .single();
+
+      if (planData) {
+        setPlanExists(true);
+
+        const { data: tasksData } = await supabase
+          .from('game_plan_tasks')
+          .select('*')
+          .eq('plan_id', planData.id)
+          .order('scheduled_time', { ascending: true, nullsFirst: false })
+          .order('priority', { ascending: true });
+
+        if (tasksData) {
+          const now = new Date();
+          const currentTime = format(now, 'HH:mm');
+
+          setTasks(tasksData.map(t => ({
+            ...t,
+            is_overdue: t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime,
+            action_items: Array.isArray(t.action_items) ? t.action_items : []
+          })));
+        } else {
+          setTasks([]);
+        }
+
+        const rules = planData.plan_rules as { poolDistributions?: PoolDistribution[] } | null;
+        if (rules?.poolDistributions) {
+          setPools(prev => prev.map(p => {
+            const saved = rules.poolDistributions?.find((s) => s.pool === p.pool);
+            return saved ? { ...p, percentage: saved.percentage } : p;
+          }));
+        }
+      } else {
+        setPlanExists(false);
+        setTasks([]);
+      }
+    } catch (error) {
+      console.error('Error fetching plan:', error);
+    }
   }, []);
 
   // Realtime subscription for own plan updates
@@ -181,7 +230,7 @@ export default function Planner() {
         table: 'game_plan_tasks',
         filter: `user_id=eq.${user.id}`
       }, () => {
-        fetchTodaysPlan();
+        fetchPlanByDate(calendarDate);
       })
       .on('postgres_changes', {
         event: '*',
@@ -189,12 +238,12 @@ export default function Planner() {
         table: 'daily_game_plans',
         filter: `user_id=eq.${user.id}`
       }, () => {
-        fetchTodaysPlan();
+        fetchPlanByDate(calendarDate);
       })
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [user?.id]);
+  }, [user?.id, calendarDate, fetchPlanByDate]);
 
   // Realtime subscription for team plans tab
   useEffect(() => {
@@ -214,54 +263,6 @@ export default function Planner() {
 
     return () => { supabase.removeChannel(teamChannel); };
   }, [canViewTeamPlans, activeTab]);
-
-  const fetchTodaysPlan = async () => {
-    try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
-      if (!authUser) return;
-
-      const today = new Date().toISOString().split('T')[0];
-
-      const { data: planData } = await supabase
-        .from('daily_game_plans')
-        .select('*')
-        .eq('user_id', authUser.id)
-        .eq('plan_date', today)
-        .single();
-
-      if (planData) {
-        setPlanExists(true);
-        
-        const { data: tasksData } = await supabase
-          .from('game_plan_tasks')
-          .select('*')
-          .eq('plan_id', planData.id)
-          .order('scheduled_time', { ascending: true, nullsFirst: false })
-          .order('priority', { ascending: true });
-
-        if (tasksData) {
-          const now = new Date();
-          const currentTime = format(now, 'HH:mm');
-          
-          setTasks(tasksData.map(t => ({
-            ...t,
-            is_overdue: t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime,
-            action_items: Array.isArray(t.action_items) ? t.action_items : []
-          })));
-        }
-
-        const rules = planData.plan_rules as { poolDistributions?: PoolDistribution[] } | null;
-        if (rules?.poolDistributions) {
-          setPools(prev => prev.map(p => {
-            const saved = rules.poolDistributions?.find((s) => s.pool === p.pool);
-            return saved ? { ...p, percentage: saved.percentage } : p;
-          }));
-        }
-      }
-    } catch (error) {
-      console.error('Error fetching plan:', error);
-    }
-  };
 
   const fetchTeamPlans = useCallback(async () => {
     try {
@@ -349,6 +350,10 @@ export default function Planner() {
       fetchTeamPlans();
     }
   }, [activeTab, canViewTeamPlans, fetchTeamPlans]);
+
+  useEffect(() => {
+    fetchPlanByDate(calendarDate);
+  }, [calendarDate, fetchPlanByDate]);
 
   // Fetch follow-ups for calendar
   const fetchCalendarFollowUps = useCallback(async (date: Date) => {
@@ -439,12 +444,13 @@ export default function Planner() {
 
   // Merge plan tasks with calendar follow-ups for Calendar view
   const mergedCalendarTasks = (() => {
-    const today = new Date().toISOString().split('T')[0];
-    const calDateStr = format(calendarDate, 'yyyy-MM-dd');
-    // Only merge main plan tasks when viewing today
-    const planTasks = calDateStr === today ? tasks : [];
+    const planTasks = tasks;
     // Deduplicate: remove follow-up tasks from calendarTasks that already exist in planTasks
-    const planFollowUpIds = new Set(planTasks.filter(t => t.source_type === 'follow_up').map(t => t.title));
+    const planFollowUpIds = new Set(
+      planTasks
+        .filter(t => t.source_type === 'follow_up' || t.task_type === 'follow_up')
+        .map(t => t.title)
+    );
     const uniqueFollowUps = calendarTasks.filter(t => !planFollowUpIds.has(t.title));
     return [...planTasks, ...uniqueFollowUps];
   })();
@@ -483,7 +489,7 @@ export default function Planner() {
         setManualTaskTime('09:00');
         setManualTaskDuration(30);
         setShowManualDialog(false);
-        fetchTodaysPlan();
+        fetchPlanByDate(calendarDate);
         logAction('form_submit', 'Generated manual game plan', 'plan', undefined, { taskCount: data.tasks?.length });
       } else {
         toast.error(data?.message || 'Failed to generate plan');
@@ -554,7 +560,7 @@ export default function Planner() {
       if (tasksError) throw tasksError;
 
       setPlanExists(true);
-      fetchTodaysPlan();
+      fetchPlanByDate(calendarDate);
       if (activeTab === 'team-plans') fetchTeamPlans();
       toast.success('AI plan saved successfully!');
     } catch (error: any) {
@@ -701,7 +707,7 @@ export default function Planner() {
       setAddTaskTime('09:00');
       setAddTaskDuration(30);
       setPlanExists(true);
-      fetchTodaysPlan();
+      fetchPlanByDate(calendarDate);
       logAction('form_submit', `Added task: ${addTaskTitle}`, 'task');
     } catch (error: any) {
       console.error('Error adding task:', error);
@@ -1177,7 +1183,7 @@ export default function Planner() {
         onOpenChange={setShowEditDialog}
         task={editingTask}
         onSaved={() => {
-          fetchTodaysPlan();
+          fetchPlanByDate(calendarDate);
           if (activeTab === 'team-plans') fetchTeamPlans();
         }}
       />
@@ -1189,7 +1195,7 @@ export default function Planner() {
         taskId={deletingTask?.id || null}
         taskTitle={deletingTask?.title || ''}
         onDeleted={() => {
-          fetchTodaysPlan();
+          fetchPlanByDate(calendarDate);
           if (activeTab === 'team-plans') fetchTeamPlans();
         }}
       />
