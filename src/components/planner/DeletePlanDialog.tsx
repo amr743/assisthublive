@@ -22,6 +22,26 @@ export function DeletePlanDialog({ open, onOpenChange, planId, memberName, onDel
 
     setDeleting(true);
     try {
+      const { data: { user } } = await supabase.auth.getUser();
+
+      const { data: existingPlan } = await supabase
+        .from('daily_game_plans')
+        .select('*')
+        .eq('id', planId)
+        .single();
+
+      if (existingPlan) {
+        await supabase.from('daily_game_plan_history').insert({
+          plan_id: planId,
+          task_id: null,
+          user_id: existingPlan.user_id,
+          event_type: 'delete',
+          before_state: existingPlan,
+          after_state: null,
+          changed_by: user?.id || null,
+        });
+      }
+
       // Delete all tasks for this plan first
       const { error: tasksError } = await supabase
         .from('game_plan_tasks')
