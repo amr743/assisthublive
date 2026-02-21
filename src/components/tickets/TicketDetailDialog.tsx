@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Eye, MessageSquare, Clock, User, Send, CheckCircle, UserPlus } from 'lucide-react';
+import { Eye, MessageSquare, Clock, Send, CheckCircle, UserPlus, Image } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -44,8 +44,12 @@ interface TicketDetailDialogProps {
     priority: string;
     created_at: string;
     customer_id: string | null;
+    customer_student_id?: string;
     submitted_by: string;
+    submitter_crm_name?: string;
     assigned_to: string | null;
+    assigned_user_display_name?: string;
+    attachment_urls?: string[];
   };
   onUpdate: () => void;
 }
@@ -201,6 +205,8 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
     department_consultation: 'Dept. Consultation',
   };
 
+  const attachmentUrls = ticket.attachment_urls || [];
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -220,6 +226,18 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
           <DialogDescription>
             {typeLabels[ticket.ticket_type]} • Created {format(new Date(ticket.created_at), 'MMM d, yyyy h:mm a')}
           </DialogDescription>
+          <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+            {ticket.submitter_crm_name && (
+              <Badge variant="outline" className="text-xs">
+                Submitted by: {ticket.submitter_crm_name}
+              </Badge>
+            )}
+            {ticket.assigned_user_display_name && (
+              <Badge variant="outline" className="text-xs">
+                Assigned to: {ticket.assigned_user_display_name}
+              </Badge>
+            )}
+          </div>
         </DialogHeader>
 
         <ScrollArea className="max-h-[60vh] pr-4">
@@ -232,13 +250,49 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
               </Badge>
             </div>
 
-            {/* Description */}
+            {(ticket.customer_id || ticket.customer_student_id) && (
+              <div className="space-y-2">
+                <h4 className="text-sm font-medium">Customer Details</h4>
+                <div className="grid gap-2 rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
+                  {ticket.customer_id && <p><span className="font-medium text-foreground">Customer ID:</span> {ticket.customer_id}</p>}
+                  {ticket.customer_student_id && <p><span className="font-medium text-foreground">Student ID:</span> {ticket.customer_student_id}</p>}
+                </div>
+              </div>
+            )}
+
             {ticket.description && (
               <div className="space-y-2">
-                <h4 className="text-sm font-medium">Description</h4>
-                <p className="text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
+                <h4 className="text-sm font-medium">Concern Description</h4>
+                <p className="text-sm text-muted-foreground bg-muted/50 rounded-lg p-3 whitespace-pre-wrap">
                   {ticket.description}
                 </p>
+              </div>
+            )}
+
+            {attachmentUrls.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-sm font-medium flex items-center gap-2">
+                  <Image className="h-4 w-4" />
+                  Screenshot Attachments ({attachmentUrls.length})
+                </h4>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {attachmentUrls.map((url, index) => (
+                    <a
+                      key={`${url}-${index}`}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="overflow-hidden rounded-lg border bg-muted/20 transition hover:opacity-90"
+                    >
+                      <img
+                        src={url}
+                        alt={`Ticket attachment ${index + 1}`}
+                        className="h-40 w-full object-cover"
+                        loading="lazy"
+                      />
+                    </a>
+                  ))}
+                </div>
               </div>
             )}
 
