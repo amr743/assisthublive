@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, UserPlus, Send, Trash2 } from 'lucide-react';
+import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, Send, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +28,8 @@ import { toast } from 'sonner';
 import { AssignTicketDialog } from '@/components/tickets/AssignTicketDialog';
 import { TicketDetailDialog } from '@/components/tickets/TicketDetailDialog';
 import { useAuditLog } from '@/hooks/useAuditLog';
+import { TicketScreenshotUploader } from '@/components/tickets/TicketScreenshotUploader';
+import { createTicketFormSchema, ticketTypeLabels, type TicketFormValues } from '@/lib/ticketForm';
 
 interface TicketData {
   id: string;
@@ -43,6 +45,13 @@ interface TicketData {
   assigned_by: string | null;
   submitter_crm_name?: string;
   customer_student_id?: string;
+  screenshot_url?: string | null;
+}
+
+interface CustomerOption {
+  id: string;
+  student_id: string;
+  name: string;
 }
 
 export default function Tickets() {
@@ -54,11 +63,15 @@ export default function Tickets() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [newTicket, setNewTicket] = useState({
+  const [customerOptions, setCustomerOptions] = useState<CustomerOption[]>([]);
+  const [newTicket, setNewTicket] = useState<TicketFormValues>({
     subject: '',
     description: '',
     ticket_type: 'escalation',
     priority: 'medium',
+    customer_id: null,
+    customer_reference: '',
+    screenshot_url: undefined,
   });
 
   // Role-based access
@@ -75,7 +88,23 @@ export default function Tickets() {
 
   useEffect(() => {
     fetchTickets();
+    fetchCustomers();
   }, [role]);
+
+  const fetchCustomers = async () => {
+    const { data, error } = await supabase
+      .from('customers')
+      .select('id, student_id, name')
+      .order('student_id', { ascending: true })
+      .limit(200);
+
+    if (error) {
+      console.error('Error fetching customers:', error);
+      return;
+    }
+
+    setCustomerOptions(data || []);
+  };
 
   const fetchTickets = async () => {
     try {
@@ -140,20 +169,53 @@ export default function Tickets() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
+      const parsed = createTicketFormSchema(true).safeParse(newTicket);
+      if (!parsed.success) {
+        toast.error(parsed.error.issues[0]?.message || 'Please fill required fields');
+        return;
+      }
+
+      let resolvedCustomerId = parsed.data.customer_id || null;
+      if (!resolvedCustomerId && parsed.data.customer_reference) {
+        const { data: matchedCustomer, error: customerError } = await supabase
+          .from('customers')
+          .select('id')
+          .eq('student_id', parsed.data.customer_reference)
+          .maybeSingle();
+
+        if (customerError) throw customerError;
+        if (!matchedCustomer) {
+          toast.error('Customer reference was not found');
+          return;
+        }
+
+        resolvedCustomerId = matchedCustomer.id;
+      }
+
       const { error } = await supabase.from('tickets').insert({
-        subject: newTicket.subject,
-        description: newTicket.description,
-        ticket_type: newTicket.ticket_type,
-        priority: newTicket.priority as 'low' | 'medium' | 'high' | 'urgent',
+        subject: parsed.data.subject,
+        description: parsed.data.description,
+        ticket_type: parsed.data.ticket_type,
+        priority: parsed.data.priority,
+        customer_id: resolvedCustomerId,
+        screenshot_url: parsed.data.screenshot_url || null,
         submitted_by: user.id,
       });
 
       if (error) throw error;
 
-      logAction('create_ticket', `Created ticket: ${newTicket.subject}`, 'ticket', undefined, { type: newTicket.ticket_type, priority: newTicket.priority });
+      logAction('create_ticket', `Created ticket: ${parsed.data.subject}`, 'ticket', undefined, { type: parsed.data.ticket_type, priority: parsed.data.priority });
       toast.success('Ticket created successfully');
       setIsCreateOpen(false);
-      setNewTicket({ subject: '', description: '', ticket_type: 'escalation', priority: 'medium' });
+      setNewTicket({
+        subject: '',
+        description: '',
+        ticket_type: 'escalation',
+        priority: 'medium',
+        customer_id: null,
+        customer_reference: '',
+        screenshot_url: undefined,
+      });
       fetchTickets();
     } catch (error) {
       console.error('Error creating ticket:', error);
@@ -234,12 +296,7 @@ export default function Tickets() {
     urgent: 'bg-destructive/10 text-destructive border-destructive/20',
   };
 
-  const typeLabels: Record<string, string> = {
-    escalation: 'Escalation',
-    agent_request: 'Agent Request',
-    customer_request: 'Customer Request',
-    department_consultation: 'Dept. Consultation',
-  };
+  const typeLabels: Record<string, string> = ticketTypeLabels;
 
   const renderTicketList = (ticketList: TicketData[], showAssign: boolean = false) => (
     <ScrollArea className="h-[400px]">
@@ -336,17 +393,45 @@ export default function Tickets() {
             <div className="space-y-4 py-4">
               <div className="space-y-2">
                 <Label htmlFor="type">Type</Label>
-                <Select value={newTicket.ticket_type} onValueChange={(v) => setNewTicket({ ...newTicket, ticket_type: v })}>
+                <Select value={newTicket.ticket_type} onValueChange={(v) => setNewTicket({ ...newTicket, ticket_type: v as TicketFormValues['ticket_type'] })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                <SelectItem value="escalation">Escalation</SelectItem>
+                    <SelectItem value="escalation">Escalation</SelectItem>
                     <SelectItem value="agent_request">Agent Request</SelectItem>
                     <SelectItem value="customer_request">Customer Request</SelectItem>
                     <SelectItem value="department_consultation">Department Consultation</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="customer">Select Customer</Label>
+                <Select
+                  value={newTicket.customer_id || 'none'}
+                  onValueChange={(v) => setNewTicket({ ...newTicket, customer_id: v === 'none' ? null : v })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select existing customer" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {customerOptions.map((customer) => (
+                      <SelectItem key={customer.id} value={customer.id}>
+                        {customer.student_id} {customer.name ? `- ${customer.name}` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="customerReference">Customer Reference (Student ID)</Label>
+                <Input
+                  id="customerReference"
+                  value={newTicket.customer_reference || ''}
+                  onChange={(e) => setNewTicket({ ...newTicket, customer_reference: e.target.value })}
+                  placeholder="Enter student ID if not selected above"
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="subject">Subject</Label>
@@ -368,8 +453,16 @@ export default function Tickets() {
                 />
               </div>
               <div className="space-y-2">
+                <Label>Screenshot (Optional)</Label>
+                <TicketScreenshotUploader
+                  onUpload={(url) => setNewTicket({ ...newTicket, screenshot_url: url })}
+                  existingUrl={newTicket.screenshot_url}
+                  onRemove={() => setNewTicket({ ...newTicket, screenshot_url: undefined })}
+                />
+              </div>
+              <div className="space-y-2">
                 <Label htmlFor="priority">Priority</Label>
-                <Select value={newTicket.priority} onValueChange={(v) => setNewTicket({ ...newTicket, priority: v })}>
+                <Select value={newTicket.priority} onValueChange={(v) => setNewTicket({ ...newTicket, priority: v as TicketFormValues['priority'] })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -381,7 +474,7 @@ export default function Tickets() {
                   </SelectContent>
                 </Select>
               </div>
-              <Button onClick={handleCreateTicket} className="w-full" disabled={!newTicket.subject}>
+              <Button onClick={handleCreateTicket} className="w-full">
                 <Send className="mr-2 h-4 w-4" />
                 Submit {isAgentOrTrainee ? 'Request' : 'Ticket'}
               </Button>
