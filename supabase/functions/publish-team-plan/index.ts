@@ -363,14 +363,14 @@ serve(async (req) => {
         // Upsert plan
         const { data: existingPlan } = await supabaseAdmin
           .from('daily_game_plans')
-          .select('id')
+          .select('*')
           .eq('user_id', targetUserId)
           .eq('plan_date', planDate)
           .single();
 
         let planId: string;
         if (existingPlan) {
-          await supabaseAdmin
+          const { data: updatedPlan } = await supabaseAdmin
             .from('daily_game_plans')
             .update({
               plan_rules: { poolDistributions, manualTasks },
@@ -378,8 +378,20 @@ serve(async (req) => {
               target_user_crm_name: crmName,
               updated_at: new Date().toISOString()
             })
-            .eq('id', existingPlan.id);
+            .eq('id', existingPlan.id)
+            .select('*')
+            .single();
           planId = existingPlan.id;
+
+          await supabaseAdmin.from('daily_game_plan_history').insert({
+            plan_id: planId,
+            task_id: null,
+            user_id: targetUserId,
+            event_type: 'update',
+            before_state: existingPlan,
+            after_state: updatedPlan || null,
+            changed_by: authenticatedUserId,
+          });
 
           await supabaseAdmin
             .from('game_plan_tasks')
@@ -402,6 +414,16 @@ serve(async (req) => {
 
           if (planError) throw planError;
           planId = newPlan.id;
+
+          await supabaseAdmin.from('daily_game_plan_history').insert({
+            plan_id: planId,
+            task_id: null,
+            user_id: targetUserId,
+            event_type: 'create',
+            before_state: null,
+            after_state: newPlan,
+            changed_by: authenticatedUserId,
+          });
         }
 
         // Insert tasks

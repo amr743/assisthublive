@@ -71,6 +71,18 @@ interface TeamMemberPlan {
   expanded: boolean;
 }
 
+interface PlanHistoryEntry {
+  id: string;
+  plan_id: string | null;
+  task_id: string | null;
+  user_id: string;
+  event_type: 'create' | 'update' | 'delete' | 'status_change';
+  before_state: Record<string, any> | null;
+  after_state: Record<string, any> | null;
+  changed_by: string | null;
+  changed_at: string;
+}
+
 const DEFAULT_POOLS: PoolDistribution[] = [
   { pool: '0', percentage: 0, label: 'Zero Pool (New Leads)' },
   { pool: '1-7', percentage: 0, label: 'Pool 1-7 (Active)' },
@@ -120,6 +132,8 @@ export default function Planner() {
   const [expandedActionItems, setExpandedActionItems] = useState<Set<string>>(new Set());
   const [calendarDate, setCalendarDate] = useState(new Date());
   const [calendarTasks, setCalendarTasks] = useState<Task[]>([]);
+  const [currentPlanId, setCurrentPlanId] = useState<string | null>(null);
+  const [planHistory, setPlanHistory] = useState<PlanHistoryEntry[]>([]);
   const [teamSearch, setTeamSearch] = useState('');
 
   // Add Task dialog state
@@ -231,6 +245,8 @@ export default function Planner() {
 
       if (planData) {
         setPlanExists(true);
+        setCurrentPlanId(planData.id);
+        fetchPlanHistory(planData.id);
         
         const { data: tasksData } = await supabase
           .from('game_plan_tasks')
@@ -257,10 +273,29 @@ export default function Planner() {
             return saved ? { ...p, percentage: saved.percentage } : p;
           }));
         }
+      } else {
+        setPlanExists(false);
+        setCurrentPlanId(null);
+        setPlanHistory([]);
       }
     } catch (error) {
       console.error('Error fetching plan:', error);
     }
+  };
+
+  const fetchPlanHistory = async (planId: string) => {
+    const { data, error } = await supabase
+      .from('daily_game_plan_history')
+      .select('*')
+      .eq('plan_id', planId)
+      .order('changed_at', { ascending: true });
+
+    if (error) {
+      console.error('Error fetching plan history:', error);
+      return;
+    }
+
+    setPlanHistory((data || []) as PlanHistoryEntry[]);
   };
 
   const fetchTeamPlans = useCallback(async () => {
@@ -532,6 +567,16 @@ export default function Planner() {
 
         if (planError) throw planError;
         planId = newPlan.id;
+
+        await supabase.from('daily_game_plan_history').insert({
+          plan_id: planId,
+          task_id: null,
+          user_id: effectiveUserId,
+          event_type: 'create',
+          before_state: null,
+          after_state: newPlan,
+          changed_by: authUser.id,
+        });
       }
 
       const tasksToInsert = generatedTasks.map((task, idx) => ({
@@ -673,6 +718,16 @@ export default function Planner() {
 
         if (planError) throw planError;
         planId = newPlan.id;
+
+        await supabase.from('daily_game_plan_history').insert({
+          plan_id: planId,
+          task_id: null,
+          user_id: authUser.id,
+          event_type: 'create',
+          before_state: null,
+          after_state: newPlan,
+          changed_by: authUser.id,
+        });
       }
 
       const { error: taskError } = await supabase
@@ -795,6 +850,35 @@ export default function Planner() {
         m.crmName.toLowerCase().includes(teamSearch.toLowerCase())
       )
     : teamPlans;
+
+  const getHistoryChanges = (entry: PlanHistoryEntry) => {
+    const before = entry.before_state || {};
+    const after = entry.after_state || {};
+    const changes: Array<{ field: string; from: any; to: any }> = [];
+
+    if (!entry.task_id) {
+      if (before.status !== after.status) {
+        changes.push({ field: 'status', from: before.status, to: after.status });
+      }
+      return changes;
+    }
+
+    ['title', 'scheduled_time', 'status', 'priority'].forEach((field) => {
+      if (before[field] !== after[field]) {
+        changes.push({ field, from: before[field], to: after[field] });
+      }
+    });
+
+    return changes;
+  };
+
+  const formatHistoryValue = (field: string, value: any) => {
+    if (value === null || value === undefined || value === '') return '—';
+    if (field === 'scheduled_time' && typeof value === 'string') {
+      return formatTime(value) || value;
+    }
+    return String(value);
+  };
 
   const renderTaskCard = (task: Task, readonly: boolean = false) => {
     // Permission logic for edit/delete buttons
@@ -1290,6 +1374,43 @@ export default function Planner() {
             <div className="space-y-3">
               {tasks.map((task) => renderTaskCard(task))}
             </div>
+          )}
+
+          {currentPlanId && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Plan History</CardTitle>
+                <CardDescription>Chronological audit trail for this plan.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {planHistory.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No history recorded yet.</p>
+                ) : (
+                  planHistory.map((entry) => {
+                    const changes = getHistoryChanges(entry);
+                    const eventTime = format(new Date(entry.changed_at), 'HH:mm');
+                    const actionLabel = entry.event_type.replace('_', ' ');
+
+                    return (
+                      <div key={entry.id} className="rounded-md border p-3 text-sm">
+                        <div className="font-medium">{eventTime} · {actionLabel} · actor {entry.changed_by?.slice(0, 8) || 'system'}</div>
+                        {changes.length > 0 ? (
+                          <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
+                            {changes.map((change, idx) => (
+                              <li key={`${entry.id}-${change.field}-${idx}`}>
+                                {eventTime} edited {change.field} {formatHistoryValue(change.field, change.from)} → {formatHistoryValue(change.field, change.to)}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-1 text-muted-foreground">No tracked field changes.</p>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </CardContent>
+            </Card>
           )}
         </TabsContent>
 

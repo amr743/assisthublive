@@ -1072,6 +1072,42 @@ export type Database = {
         }
         Relationships: []
       }
+      daily_game_plan_history: {
+        Row: {
+          after_state: Json | null
+          before_state: Json | null
+          changed_at: string
+          changed_by: string | null
+          event_type: string
+          id: string
+          plan_id: string | null
+          task_id: string | null
+          user_id: string
+        }
+        Insert: {
+          after_state?: Json | null
+          before_state?: Json | null
+          changed_at?: string
+          changed_by?: string | null
+          event_type: string
+          id?: string
+          plan_id?: string | null
+          task_id?: string | null
+          user_id: string
+        }
+        Update: {
+          after_state?: Json | null
+          before_state?: Json | null
+          changed_at?: string
+          changed_by?: string | null
+          event_type?: string
+          id?: string
+          plan_id?: string | null
+          task_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       data_flow_logs: {
         Row: {
           created_at: string | null
