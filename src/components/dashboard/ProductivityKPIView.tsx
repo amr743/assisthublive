@@ -165,6 +165,8 @@ export function ProductivityKPIView() {
     ? Math.round(agentSummaries.reduce((s, a) => s + a.productivityScore, 0) / agentSummaries.length)
     : 0;
   const onTimeRate = totalCompleted > 0 ? Math.round((totalOnTime / totalCompleted) * 100) : 0;
+  const topPerformers = agentSummaries.filter(a => a.productivityScore >= 80).slice(0, 5);
+  const needsSupport = agentSummaries.filter(a => a.tasksOverdue > 0 || a.productivityScore < 60).slice(0, 5);
 
   if (loading) {
     return (
@@ -332,6 +334,48 @@ export function ProductivityKPIView() {
           </CardContent>
         </Card>
       )}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm">Productivity Drill-Down: Top Performers</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {topPerformers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No top performers in this period yet.</p>
+            ) : (
+              topPerformers.map((agent) => (
+                <div key={agent.userId} className="flex items-center justify-between rounded border p-2">
+                  <span className="text-sm font-medium">{agent.name}</span>
+                  <Badge>{agent.productivityScore}%</Badge>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm">Productivity Drill-Down: Needs Attention</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {needsSupport.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No flagged agents in this period.</p>
+            ) : (
+              needsSupport.map((agent) => (
+                <div key={agent.userId} className="flex items-center justify-between rounded border p-2">
+                  <span className="text-sm font-medium">{agent.name}</span>
+                  <div className="flex items-center gap-2 text-xs">
+                    <Badge variant="destructive">{agent.tasksOverdue} overdue</Badge>
+                    <Badge variant="secondary">{agent.productivityScore}% score</Badge>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
     </div>
   );
 }
