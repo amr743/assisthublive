@@ -25,8 +25,8 @@ export default function MetricsDashboard() {
   const isManager = ['operation_manager', 'business_line_manager', 'admin', 'quality', 'lnd_management'].includes(role);
   const isTrainer = ['trainer', 'trainee'].includes(role);
   
-  // Export features available for TL+ and Trainer, Quality
-  const canExport = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality', 'trainer'].includes(role);
+  // Export features available for approved TL+ roles only
+  const canExport = ['team_leader', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
   
   // Import features available for Admin, RTA, and Reporting Team only
   const canImport = ['admin', 'realtime_analyst', 'reporting_team'].includes(role);
