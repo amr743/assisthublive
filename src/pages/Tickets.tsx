@@ -284,7 +284,7 @@ export default function Tickets() {
                 />
               )}
               <TicketDetailDialog ticket={ticket} onUpdate={fetchTickets} />
-              {role === 'admin' && (
+              {(role === 'admin' || role === 'team_leader') && (
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button variant="ghost" size="sm">
