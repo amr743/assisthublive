@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Eye, MessageSquare, Clock, User, Send, CheckCircle, UserPlus } from 'lucide-react';
+import { Eye, MessageSquare, Clock, Send, CheckCircle, UserPlus } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -46,6 +46,12 @@ interface TicketDetailDialogProps {
     customer_id: string | null;
     submitted_by: string;
     assigned_to: string | null;
+    assigned_by: string | null;
+    assigned_at?: string | null;
+    assignee_name?: string;
+    assignee_crm_name?: string;
+    assigned_by_name?: string;
+    assigned_by_crm_name?: string;
   };
   onUpdate: () => void;
 }
@@ -241,6 +247,35 @@ export function TicketDetailDialog({ ticket, onUpdate }: TicketDetailDialogProps
                 </p>
               </div>
             )}
+
+            {/* Assignment Timeline */}
+            <div className="space-y-2">
+              <h4 className="text-sm font-medium">Assignment Timeline</h4>
+              {ticket.assigned_to ? (
+                <div className="text-sm text-muted-foreground bg-muted/50 rounded-lg p-3 space-y-1">
+                  <p>
+                    <span className="font-medium text-foreground">Current assignee:</span>{' '}
+                    {ticket.assignee_name || ticket.assignee_crm_name || 'Assigned user'}
+                    {ticket.assignee_name && ticket.assignee_crm_name ? ` (${ticket.assignee_crm_name})` : ''}
+                  </p>
+                  <p>
+                    <span className="font-medium text-foreground">Assigned by:</span>{' '}
+                    {ticket.assigned_by_name || ticket.assigned_by_crm_name || 'Unknown'}
+                    {ticket.assigned_by_name && ticket.assigned_by_crm_name ? ` (${ticket.assigned_by_crm_name})` : ''}
+                  </p>
+                  {ticket.assigned_at && (
+                    <p>
+                      <span className="font-medium text-foreground">Assigned at:</span>{' '}
+                      {format(new Date(ticket.assigned_at), 'MMM d, yyyy h:mm a')}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground bg-muted/30 rounded-lg p-3">
+                  This ticket has not been assigned yet.
+                </p>
+              )}
+            </div>
 
             <Separator />
 

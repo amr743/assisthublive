@@ -41,8 +41,13 @@ interface TicketData {
   submitted_by: string;
   assigned_to: string | null;
   assigned_by: string | null;
+  assigned_at?: string | null;
   submitter_crm_name?: string;
   customer_student_id?: string;
+  assignee_name?: string;
+  assignee_crm_name?: string;
+  assigned_by_name?: string;
+  assigned_by_crm_name?: string;
 }
 
 export default function Tickets() {
@@ -92,15 +97,17 @@ export default function Tickets() {
 
       const ticketRows: TicketData[] = data || [];
 
-      // Resolve submitter CRM names
-      const submitterIds = [...new Set(ticketRows.map(t => t.submitted_by).filter(Boolean))];
-      const profileMap: Record<string, string> = {};
-      if (submitterIds.length > 0) {
+      // Resolve submitter/assignee profile details
+      const profileIds = [...new Set(ticketRows.flatMap(t => [t.submitted_by, t.assigned_to, t.assigned_by]).filter(Boolean))] as string[];
+      const profileMap: Record<string, { name?: string; crm_name?: string }> = {};
+      if (profileIds.length > 0) {
         const { data: profiles } = await supabase
           .from('profiles')
-          .select('id, crm_name')
-          .in('id', submitterIds);
-        (profiles || []).forEach(p => { profileMap[p.id] = p.crm_name || 'Unknown'; });
+          .select('id, name, crm_name')
+          .in('id', profileIds);
+        (profiles || []).forEach((p) => {
+          profileMap[p.id] = { name: p.name || undefined, crm_name: p.crm_name || undefined };
+        });
       }
 
       // Resolve customer student IDs
@@ -117,8 +124,12 @@ export default function Tickets() {
       // Enrich tickets
       const enriched = ticketRows.map(t => ({
         ...t,
-        submitter_crm_name: profileMap[t.submitted_by] || undefined,
+        submitter_crm_name: profileMap[t.submitted_by]?.crm_name || undefined,
         customer_student_id: t.customer_id ? customerMap[t.customer_id] || undefined : undefined,
+        assignee_name: t.assigned_to ? profileMap[t.assigned_to]?.name || undefined : undefined,
+        assignee_crm_name: t.assigned_to ? profileMap[t.assigned_to]?.crm_name || undefined : undefined,
+        assigned_by_name: t.assigned_by ? profileMap[t.assigned_by]?.name || undefined : undefined,
+        assigned_by_crm_name: t.assigned_by ? profileMap[t.assigned_by]?.crm_name || undefined : undefined,
       }));
 
       // Separate own tickets and assigned tickets for seniors/coaches
@@ -267,6 +278,12 @@ export default function Tickets() {
                   {ticket.customer_student_id && (
                     <Badge variant="outline" className="text-xs bg-primary/10 border-primary/30 text-primary">
                       Customer: {ticket.customer_student_id}
+                    </Badge>
+                  )}
+                  {ticket.assigned_to && (
+                    <Badge variant="outline" className="text-xs bg-secondary/10 border-secondary/30 text-secondary">
+                      Working on: {ticket.assignee_name || ticket.assignee_crm_name || 'Assigned user'}
+                      {ticket.assignee_name && ticket.assignee_crm_name ? ` (${ticket.assignee_crm_name})` : ''}
                     </Badge>
                   )}
                 </div>
