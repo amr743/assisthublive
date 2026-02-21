@@ -577,6 +577,7 @@ export type Database = {
           auditor_id: string
           call_id: string | null
           coaching_data: Json | null
+          content_type: string | null
           created_at: string
           customer_id: string | null
           id: string
@@ -585,7 +586,9 @@ export type Database = {
           remark_audit_result: Json | null
           remark_screenshot_url: string | null
           scorecard_data: Json | null
+          original_name: string | null
           status: Database["public"]["Enums"]["audit_status"]
+          storage_path: string | null
           student_id: string | null
           transcript: string | null
           updated_at: string
@@ -597,6 +600,7 @@ export type Database = {
           auditor_id: string
           call_id?: string | null
           coaching_data?: Json | null
+          content_type?: string | null
           created_at?: string
           customer_id?: string | null
           id?: string
@@ -605,7 +609,9 @@ export type Database = {
           remark_audit_result?: Json | null
           remark_screenshot_url?: string | null
           scorecard_data?: Json | null
+          original_name?: string | null
           status?: Database["public"]["Enums"]["audit_status"]
+          storage_path?: string | null
           student_id?: string | null
           transcript?: string | null
           updated_at?: string
@@ -617,6 +623,7 @@ export type Database = {
           auditor_id?: string
           call_id?: string | null
           coaching_data?: Json | null
+          content_type?: string | null
           created_at?: string
           customer_id?: string | null
           id?: string
@@ -625,7 +632,9 @@ export type Database = {
           remark_audit_result?: Json | null
           remark_screenshot_url?: string | null
           scorecard_data?: Json | null
+          original_name?: string | null
           status?: Database["public"]["Enums"]["audit_status"]
+          storage_path?: string | null
           student_id?: string | null
           transcript?: string | null
           updated_at?: string

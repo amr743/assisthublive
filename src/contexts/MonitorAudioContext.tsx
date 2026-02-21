@@ -41,8 +41,6 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (el) {
       el.pause();
       el.currentTime = 0;
-      el.src = url;
-      el.load();
     }
     setState(prev => ({
       ...prev,
@@ -108,6 +106,11 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
   }, []);
 
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.load();
+  }, [state.audioUrl]);
+
   // Attach event listeners to audio element
   useEffect(() => {
     const el = audioRef.current;
@@ -153,7 +156,13 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }}
     >
       {/* Persistent audio element - never unmounts */}
-      <audio ref={audioRef} preload="auto" style={{ display: 'none' }} />
+      <audio
+        key={state.audioUrl || "none"}
+        ref={audioRef}
+        src={state.audioUrl || undefined}
+        controls
+        preload="metadata"
+      />
       {children}
     </MonitorAudioContext.Provider>
   );
