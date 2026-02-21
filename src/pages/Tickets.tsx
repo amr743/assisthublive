@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, UserPlus, Send, Trash2 } from 'lucide-react';
+import { Ticket, AlertCircle, CheckCircle, Plus, Filter, Search, UserPlus, Send, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -49,7 +49,6 @@ export default function Tickets() {
   const { role } = useAuth();
   const { logAction } = useAuditLog();
   const [tickets, setTickets] = useState<TicketData[]>([]);
-  const [assignedTickets, setAssignedTickets] = useState<TicketData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('all');
@@ -121,13 +120,7 @@ export default function Tickets() {
         customer_student_id: t.customer_id ? customerMap[t.customer_id] || undefined : undefined,
       }));
 
-      // Separate own tickets and assigned tickets for seniors/coaches
-      if (isSeniorOrCoach) {
-        setTickets(enriched.filter(t => t.submitted_by === user.id));
-        setAssignedTickets(enriched.filter(t => t.assigned_to === user.id));
-      } else {
-        setTickets(enriched);
-      }
+      setTickets(enriched);
     } catch (error) {
       console.error('Error fetching tickets:', error);
     } finally {
@@ -209,16 +202,22 @@ export default function Tickets() {
     return false;
   };
 
-  const filteredTickets = tickets.filter((ticket) => {
+  const filterTickets = (ticketList: TicketData[]) => ticketList.filter((ticket) => {
     const matchesSearch = ticket.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
       ticket.description?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesType = filterType === 'all' || ticket.ticket_type === filterType;
     return matchesSearch && matchesType;
   });
 
+  const queueTickets = tickets.filter((ticket) => ['open', 'in_progress'].includes(ticket.status));
+  const closedTickets = tickets.filter((ticket) => ['resolved', 'closed'].includes(ticket.status));
+
+  const filteredQueueTickets = filterTickets(queueTickets);
+  const filteredClosedTickets = filterTickets(closedTickets);
+
   const openCount = tickets.filter((t) => t.status === 'open').length;
-  const inProgressCount = tickets.filter((t) => t.status === 'in_progress').length;
-  const resolvedCount = tickets.filter((t) => t.status === 'resolved' || t.status === 'closed').length;
+  const queueCount = queueTickets.length;
+  const closedCount = closedTickets.length;
 
   const statusColors: Record<string, string> = {
     open: 'bg-warning/10 text-warning border-warning/20',
@@ -394,32 +393,32 @@ export default function Tickets() {
       <div className="grid gap-4 md:grid-cols-4">
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Open</CardTitle>
+            <CardTitle className="text-sm font-medium">Queue</CardTitle>
             <AlertCircle className="h-4 w-4 text-warning" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{openCount}</div>
-            <p className="text-xs text-muted-foreground">Needs attention</p>
+            <div className="text-2xl font-bold">{queueCount}</div>
+            <p className="text-xs text-muted-foreground">Open and in progress</p>
           </CardContent>
         </Card>
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">In Progress</CardTitle>
-            <Clock className="h-4 w-4 text-secondary" />
+            <CardTitle className="text-sm font-medium">Open</CardTitle>
+            <UserPlus className="h-4 w-4 text-secondary" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{inProgressCount}</div>
-            <p className="text-xs text-muted-foreground">Being worked on</p>
+            <div className="text-2xl font-bold">{openCount}</div>
+            <p className="text-xs text-muted-foreground">Awaiting assignment or action</p>
           </CardContent>
         </Card>
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Resolved</CardTitle>
+            <CardTitle className="text-sm font-medium">Closed</CardTitle>
             <CheckCircle className="h-4 w-4 text-success" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{resolvedCount}</div>
-            <p className="text-xs text-muted-foreground">Completed</p>
+            <div className="text-2xl font-bold">{closedCount}</div>
+            <p className="text-xs text-muted-foreground">Resolved and closed</p>
           </CardContent>
         </Card>
         <Card className="shadow-sm">
@@ -464,65 +463,47 @@ export default function Tickets() {
         </CardContent>
       </Card>
 
-      {/* Ticket List - with tabs for seniors/coaches */}
-      {isSeniorOrCoach ? (
-        <Tabs defaultValue="my-tickets" className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="my-tickets">My {isAgentOrTrainee ? 'Requests' : 'Tickets'}</TabsTrigger>
-            <TabsTrigger value="assigned">Assigned to Me</TabsTrigger>
-          </TabsList>
-          <TabsContent value="my-tickets">
-            <Card className="shadow-sm">
-              <CardHeader>
-                <CardTitle>My Submitted {isAgentOrTrainee ? 'Requests' : 'Tickets'}</CardTitle>
-                <CardDescription>{filteredTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {isLoading ? (
-                  <p className="text-muted-foreground text-center py-8">Loading...</p>
-                ) : filteredTickets.length === 0 ? (
-                  <p className="text-muted-foreground text-center py-8">No {isAgentOrTrainee ? 'requests' : 'tickets'} found</p>
-                ) : (
-                  renderTicketList(filteredTickets, false)
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-          <TabsContent value="assigned">
-            <Card className="shadow-sm">
-              <CardHeader>
-                <CardTitle>Tickets Assigned to Me</CardTitle>
-                <CardDescription>{assignedTickets.length} tickets assigned</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {isLoading ? (
-                  <p className="text-muted-foreground text-center py-8">Loading...</p>
-                ) : assignedTickets.length === 0 ? (
-                  <p className="text-muted-foreground text-center py-8">No assigned tickets</p>
-                ) : (
-                  renderTicketList(assignedTickets, false)
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>{isAgentOrTrainee ? 'Request' : 'Ticket'} Queue</CardTitle>
-            <CardDescription>{filteredTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <p className="text-muted-foreground text-center py-8">Loading {isAgentOrTrainee ? 'requests' : 'tickets'}...</p>
-            ) : filteredTickets.length === 0 ? (
-              <p className="text-muted-foreground text-center py-8">No {isAgentOrTrainee ? 'requests' : 'tickets'} found</p>
-            ) : (
-              renderTicketList(filteredTickets, canAssignTickets)
-            )}
-          </CardContent>
-        </Card>
-      )}
+      {/* Ticket List by Status */}
+      <Tabs defaultValue="queue" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="queue">Queue</TabsTrigger>
+          <TabsTrigger value="closed">Closed</TabsTrigger>
+        </TabsList>
+        <TabsContent value="queue">
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle>{isAgentOrTrainee ? 'Request' : 'Ticket'} Queue</CardTitle>
+              <CardDescription>{filteredQueueTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <p className="text-muted-foreground text-center py-8">Loading {isAgentOrTrainee ? 'requests' : 'tickets'}...</p>
+              ) : filteredQueueTickets.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">No {isAgentOrTrainee ? 'requests' : 'tickets'} found in queue</p>
+              ) : (
+                renderTicketList(filteredQueueTickets, canAssignTickets)
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="closed">
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle>Closed {isAgentOrTrainee ? 'Requests' : 'Tickets'}</CardTitle>
+              <CardDescription>{filteredClosedTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <p className="text-muted-foreground text-center py-8">Loading {isAgentOrTrainee ? 'requests' : 'tickets'}...</p>
+              ) : filteredClosedTickets.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">No closed {isAgentOrTrainee ? 'requests' : 'tickets'} found</p>
+              ) : (
+                renderTicketList(filteredClosedTickets, false)
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
