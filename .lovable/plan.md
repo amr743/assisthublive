@@ -1,71 +1,55 @@
 
 
-## Plan History Table + Daily Archival + Agent Self-View Scores
+## Admin Shift Schedule Management + Small Team Access Fix
 
-### 1. Create `daily_game_plan_history` Table
+### Part 1: Admin Schedule Tab in Admin Dashboard
 
-The code already references this table via `(supabase as any)` casts, but it does not exist in the database. We need to create it.
+**What it does:** Adds a new "Schedule" tab to the Admin Dashboard where admins can create and publish shift schedules (with AUX types and times) for team members.
 
-**Schema:**
-```text
-daily_game_plan_history
-  id              UUID PRIMARY KEY DEFAULT gen_random_uuid()
-  plan_id         UUID (nullable, references daily_game_plans)
-  task_id         UUID (nullable)
-  user_id         UUID NOT NULL
-  event_type      TEXT NOT NULL (create, update, delete, status_change, archive)
-  before_state    JSONB
-  after_state     JSONB
-  changed_by      UUID
-  changed_at      TIMESTAMPTZ DEFAULT now()
-```
+**New file: `src/components/admin/ShiftScheduleManager.tsx`**
+- A component rendered under the new "Schedule" tab in Admin Dashboard
+- Features:
+  - Select a team to schedule
+  - Select a date (or date range for bulk scheduling)
+  - For each team member, set shift start time, shift end time
+  - Define required AUX slots within the shift (e.g., Break at 10:00, Lunch at 12:00) -- stored as a JSONB column on `shift_schedules`
+  - "Publish to Team" button that bulk-upserts `shift_schedules` rows for each selected user
+  - View existing published schedules by date/team
+- Uses the existing `shift_schedules` table (already has RLS for TL+ insert/update)
 
-**RLS Policies:**
-- Users can view history for their own plans (`user_id = auth.uid()`)
-- Management (TL+) can view history for hierarchy members
-- Authenticated users can insert history entries
-- Admin can manage all
+**Database migration:**
+- Add `aux_schedule JSONB DEFAULT '[]'` column to `shift_schedules` table to store the planned AUX slots (e.g., `[{type: "break_15", start: "10:00", end: "10:15"}, {type: "lunch_60", start: "12:00", end: "13:00"}]`)
+- This allows admins to define when each AUX should happen during the shift
 
-### 2. Add a "Plan History" Tab to the Planner
+**Modified file: `src/pages/AdminDashboard.tsx`**
+- Add a new "Schedule" tab trigger and content section
+- Import and render `ShiftScheduleManager` under the tab
 
-Currently, the plan history is shown inline under "My Plan" only for today's plan. We will add a new tab called **"Plan History"** that:
-- Lists all past daily plans (not just today), grouped by date
-- For each date, shows the plan's tasks as a read-only summary (task title, type, scheduled time, status, actual start/end)
-- Allows browsing previous days to review what was planned and completed
+### Part 2: Open Small Team Access to Admin and Team Leader
 
-**Data source:** Query `daily_game_plans` for the current user ordered by `plan_date DESC`, then for each plan load its `game_plan_tasks`.
+**Current issue:** The Small Teams tab in Role Overview is shown to admins and TLs, but the tab rendering condition at line 661 only shows it for `admin` and `team_leader`, while the broader condition at line 479 includes more roles. The `SmallTeamManager` component itself gates actions via `useActionAccess` (TEAM_CREATE, TEAM_ADD_MEMBER, TEAM_REMOVE_MEMBER), which should already be configured for admin and TL.
 
-### 3. End-of-Day Plan Archival
+**What needs to change:**
+- The SmallTeamManager component currently relies on `useActionAccess` which checks the `action_permissions` table. If Admin and TL already have these permissions configured, the buttons will show. If not, the action permissions need to be inserted.
+- Ensure the `SmallTeamManager` is always accessible (not gated by the collapsible condition at line 661 which already allows admin + TL)
 
-When a user views the Planner and there are plans from previous days that haven't been archived, insert an "archive" event into `daily_game_plan_history` capturing the final state of all tasks for that day. This is a client-side check:
-- On Planner load, check if yesterday's plan exists and has no "archive" event in history
-- If so, insert an archive record with the full task snapshot as `after_state`
-
-This ensures every completed day's plan is preserved in history with its time details.
-
-### 4. Wire Up Agent Self-View Scores in AgentMetricsView.tsx
-
-The `selfScores` state already exists with `{ productivity: 0, conformance: 0 }`. We need to:
-
-**Fetch logic (added to `useEffect` alongside existing fetches):**
-- Query `task_productivity_metrics` for the user's most recent date to get `productivity_score`, `tasks_on_time`, `tasks_planned` (conformance = tasks_on_time / tasks_planned * 100)
-- Query `shift_schedules` + `user_status` for today to compute utilization (productive time / shift duration)
-- Fall back to computing from today's `game_plan_tasks` if no `task_productivity_metrics` row exists
-
-**Render: Add 3 score cards** in the KPI grid:
-- Productivity Score (tasks completed / total tasks)
-- Conformance Score (tasks started on time / total tasks)
-- Utilization Score (productive AUX time / shift time) -- shows "N/A" if no shift schedule exists
+**Modified file: `src/components/role-overview/SmallTeamManager.tsx`**
+- Add a role-based fallback: if the user is `admin` or `team_leader`, always show the create/add/remove buttons regardless of `useActionAccess` results (in case action_permissions rows are missing)
+- For TLs, auto-select their own team as the big team instead of requiring manual selection
 
 ### Technical Details
 
 **Database Migration:**
-- Create `daily_game_plan_history` table with RLS
-- Add to Supabase realtime publication (optional, for live history updates)
+```text
+ALTER TABLE shift_schedules ADD COLUMN aux_schedule JSONB DEFAULT '[]';
+```
 
 **Files Modified:**
-- `src/pages/Planner.tsx` -- Add "Plan History" tab, end-of-day archival logic, remove `(supabase as any)` casts for history table
-- `src/components/dashboard/AgentMetricsView.tsx` -- Add `fetchSelfScores` function, render 3 new MetricCard components
-- `src/integrations/supabase/types.ts` -- Will auto-update after migration
+- `src/pages/AdminDashboard.tsx` -- Add "Schedule" tab
+- `src/components/role-overview/SmallTeamManager.tsx` -- Ensure admin/TL always have management access
 
-**No edge function changes needed.** All logic is client-side queries against existing tables.
+**New Files:**
+- `src/components/admin/ShiftScheduleManager.tsx` -- Schedule creation/publishing UI
+
+**No edge function changes needed.**
+
