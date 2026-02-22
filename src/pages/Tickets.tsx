@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, UserPlus, Send, Trash2 } from 'lucide-react';
+import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, Trash2, Send, UserCheck } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +27,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { AssignTicketDialog } from '@/components/tickets/AssignTicketDialog';
 import { TicketDetailDialog } from '@/components/tickets/TicketDetailDialog';
+import { TicketScreenshotUploader } from '@/components/tickets/TicketScreenshotUploader';
 import { useAuditLog } from '@/hooks/useAuditLog';
 
 interface TicketData {
@@ -41,7 +42,9 @@ interface TicketData {
   submitted_by: string;
   assigned_to: string | null;
   assigned_by: string | null;
+  screenshot_url?: string | null;
   submitter_crm_name?: string;
+  assigned_to_crm_name?: string;
   customer_student_id?: string;
 }
 
@@ -49,11 +52,12 @@ export default function Tickets() {
   const { role } = useAuth();
   const { logAction } = useAuditLog();
   const [tickets, setTickets] = useState<TicketData[]>([]);
-  const [assignedTickets, setAssignedTickets] = useState<TicketData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState('queue');
   const [newTicket, setNewTicket] = useState({
     subject: '',
     description: '',
@@ -61,13 +65,11 @@ export default function Tickets() {
     priority: 'medium',
   });
 
-  // Role-based access
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
   const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
   const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
   const canAssignTickets = isManagement || isSeniorOrCoach;
 
-  // Page title based on role
   const pageTitle = isAgentOrTrainee ? 'My Requests' : 'Tickets';
   const pageDescription = isAgentOrTrainee 
     ? 'Track your escalations and requests' 
@@ -75,6 +77,16 @@ export default function Tickets() {
 
   useEffect(() => {
     fetchTickets();
+
+    // Realtime subscription for ticket updates
+    const channel = supabase
+      .channel('tickets_realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tickets' }, () => {
+        fetchTickets();
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
   }, [role]);
 
   const fetchTickets = async () => {
@@ -82,25 +94,31 @@ export default function Tickets() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      // Fetch all accessible tickets based on RLS
       const { data, error } = await supabase
         .from('tickets')
         .select('*')
+        .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
 
       const ticketRows: TicketData[] = data || [];
 
-      // Resolve submitter CRM names
-      const submitterIds = [...new Set(ticketRows.map(t => t.submitted_by).filter(Boolean))];
+      // Resolve submitter + assignee CRM names
+      const allUserIds = [
+        ...new Set([
+          ...ticketRows.map(t => t.submitted_by),
+          ...ticketRows.map(t => t.assigned_to).filter(Boolean),
+        ])
+      ] as string[];
+
       const profileMap: Record<string, string> = {};
-      if (submitterIds.length > 0) {
+      if (allUserIds.length > 0) {
         const { data: profiles } = await supabase
           .from('profiles')
-          .select('id, crm_name')
-          .in('id', submitterIds);
-        (profiles || []).forEach(p => { profileMap[p.id] = p.crm_name || 'Unknown'; });
+          .select('user_id, crm_name')
+          .in('user_id', allUserIds);
+        (profiles || []).forEach(p => { profileMap[p.user_id] = p.crm_name || 'Unknown'; });
       }
 
       // Resolve customer student IDs
@@ -114,20 +132,14 @@ export default function Tickets() {
         (customers || []).forEach(c => { customerMap[c.id] = c.student_id; });
       }
 
-      // Enrich tickets
       const enriched = ticketRows.map(t => ({
         ...t,
         submitter_crm_name: profileMap[t.submitted_by] || undefined,
+        assigned_to_crm_name: t.assigned_to ? profileMap[t.assigned_to] || undefined : undefined,
         customer_student_id: t.customer_id ? customerMap[t.customer_id] || undefined : undefined,
       }));
 
-      // Separate own tickets and assigned tickets for seniors/coaches
-      if (isSeniorOrCoach) {
-        setTickets(enriched.filter(t => t.submitted_by === user.id));
-        setAssignedTickets(enriched.filter(t => t.assigned_to === user.id));
-      } else {
-        setTickets(enriched);
-      }
+      setTickets(enriched);
     } catch (error) {
       console.error('Error fetching tickets:', error);
     } finally {
@@ -146,6 +158,7 @@ export default function Tickets() {
         ticket_type: newTicket.ticket_type,
         priority: newTicket.priority as 'low' | 'medium' | 'high' | 'urgent',
         submitted_by: user.id,
+        screenshot_url: screenshotUrl,
       });
 
       if (error) throw error;
@@ -154,6 +167,7 @@ export default function Tickets() {
       toast.success('Ticket created successfully');
       setIsCreateOpen(false);
       setNewTicket({ subject: '', description: '', ticket_type: 'escalation', priority: 'medium' });
+      setScreenshotUrl(null);
       fetchTickets();
     } catch (error) {
       console.error('Error creating ticket:', error);
@@ -161,26 +175,8 @@ export default function Tickets() {
     }
   };
 
-  const handleStatusChange = async (ticketId: string, newStatus: string) => {
-    try {
-      const { error } = await supabase
-        .from('tickets')
-        .update({ status: newStatus as 'open' | 'in_progress' | 'resolved' | 'closed' })
-        .eq('id', ticketId);
-
-      if (error) throw error;
-
-      toast.success('Status updated');
-      fetchTickets();
-    } catch (error) {
-      console.error('Error updating status:', error);
-      toast.error('Failed to update status');
-    }
-  };
-
   const handleDeleteTicket = async (ticketId: string) => {
     try {
-      // Soft delete by setting deleted_at
       const { error } = await supabase
         .from('tickets')
         .update({ deleted_at: new Date().toISOString() })
@@ -196,19 +192,7 @@ export default function Tickets() {
     }
   };
 
-  const canChangeStatus = (ticket: TicketData, userId: string) => {
-    if (isManagement) return true;
-    // Agents can only change customer_request tickets they submitted
-    if (isAgentOrTrainee) {
-      return ticket.ticket_type === 'customer_request' && ticket.submitted_by === userId;
-    }
-    // Seniors/Coaches can change tickets assigned to them
-    if (isSeniorOrCoach) {
-      return ticket.assigned_to === userId;
-    }
-    return false;
-  };
-
+  // Filter logic
   const filteredTickets = tickets.filter((ticket) => {
     const matchesSearch = ticket.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
       ticket.description?.toLowerCase().includes(searchQuery.toLowerCase());
@@ -216,9 +200,13 @@ export default function Tickets() {
     return matchesSearch && matchesType;
   });
 
-  const openCount = tickets.filter((t) => t.status === 'open').length;
-  const inProgressCount = tickets.filter((t) => t.status === 'in_progress').length;
-  const resolvedCount = tickets.filter((t) => t.status === 'resolved' || t.status === 'closed').length;
+  // Split into queue (open/in_progress) and closed (resolved/closed)
+  const queueTickets = filteredTickets.filter(t => ['open', 'in_progress'].includes(t.status));
+  const closedTickets = filteredTickets.filter(t => ['resolved', 'closed'].includes(t.status));
+
+  const openCount = tickets.filter(t => t.status === 'open').length;
+  const inProgressCount = tickets.filter(t => t.status === 'in_progress').length;
+  const resolvedCount = tickets.filter(t => ['resolved', 'closed'].includes(t.status)).length;
 
   const statusColors: Record<string, string> = {
     open: 'bg-warning/10 text-warning border-warning/20',
@@ -244,17 +232,19 @@ export default function Tickets() {
   const renderTicketList = (ticketList: TicketData[], showAssign: boolean = false) => (
     <ScrollArea className="h-[400px]">
       <div className="space-y-3 pr-4">
-        {ticketList.map((ticket) => (
+        {ticketList.length === 0 ? (
+          <p className="text-muted-foreground text-center py-8">No tickets found</p>
+        ) : ticketList.map((ticket) => (
           <div
             key={ticket.id}
             className="flex items-center justify-between p-4 border rounded-xl hover:bg-muted/50 transition-colors shadow-sm"
           >
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 flex-1 min-w-0">
               <Badge variant="outline" className={priorityColors[ticket.priority]}>
                 {ticket.priority}
               </Badge>
-              <div>
-                <p className="font-medium">{ticket.subject}</p>
+              <div className="min-w-0">
+                <p className="font-medium truncate">{ticket.subject}</p>
                 <p className="text-sm text-muted-foreground">
                   {typeLabels[ticket.ticket_type] || ticket.ticket_type} • {format(new Date(ticket.created_at), 'MMM d, h:mm a')}
                 </p>
@@ -264,15 +254,21 @@ export default function Tickets() {
                       Submitted by: {ticket.submitter_crm_name}
                     </Badge>
                   )}
-                  {ticket.customer_student_id && (
+                  {ticket.assigned_to_crm_name && (
                     <Badge variant="outline" className="text-xs bg-primary/10 border-primary/30 text-primary">
+                      <UserCheck className="h-3 w-3 mr-1" />
+                      Assigned to: {ticket.assigned_to_crm_name}
+                    </Badge>
+                  )}
+                  {ticket.customer_student_id && (
+                    <Badge variant="outline" className="text-xs bg-secondary/10 border-secondary/30 text-secondary">
                       Customer: {ticket.customer_student_id}
                     </Badge>
                   )}
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-shrink-0">
               <Badge variant="outline" className={statusColors[ticket.status]}>
                 {ticket.status.replace('_', ' ')}
               </Badge>
@@ -294,15 +290,11 @@ export default function Tickets() {
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>Delete Ticket</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        This action will soft-delete the ticket. Are you sure?
-                      </AlertDialogDescription>
+                      <AlertDialogDescription>This action will soft-delete the ticket. Are you sure?</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => handleDeleteTicket(ticket.id)}>
-                        Delete
-                      </AlertDialogAction>
+                      <AlertDialogAction onClick={() => handleDeleteTicket(ticket.id)}>Delete</AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
@@ -337,11 +329,9 @@ export default function Tickets() {
               <div className="space-y-2">
                 <Label htmlFor="type">Type</Label>
                 <Select value={newTicket.ticket_type} onValueChange={(v) => setNewTicket({ ...newTicket, ticket_type: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                <SelectItem value="escalation">Escalation</SelectItem>
+                    <SelectItem value="escalation">Escalation</SelectItem>
                     <SelectItem value="agent_request">Agent Request</SelectItem>
                     <SelectItem value="customer_request">Customer Request</SelectItem>
                     <SelectItem value="department_consultation">Department Consultation</SelectItem>
@@ -350,29 +340,16 @@ export default function Tickets() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="subject">Subject</Label>
-                <Input
-                  id="subject"
-                  value={newTicket.subject}
-                  onChange={(e) => setNewTicket({ ...newTicket, subject: e.target.value })}
-                  placeholder="Brief description of the issue"
-                />
+                <Input id="subject" value={newTicket.subject} onChange={(e) => setNewTicket({ ...newTicket, subject: e.target.value })} placeholder="Brief description of the issue" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="description">Description</Label>
-                <Textarea
-                  id="description"
-                  value={newTicket.description}
-                  onChange={(e) => setNewTicket({ ...newTicket, description: e.target.value })}
-                  placeholder="Detailed explanation..."
-                  rows={4}
-                />
+                <Textarea id="description" value={newTicket.description} onChange={(e) => setNewTicket({ ...newTicket, description: e.target.value })} placeholder="Detailed explanation..." rows={3} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="priority">Priority</Label>
                 <Select value={newTicket.priority} onValueChange={(v) => setNewTicket({ ...newTicket, priority: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="low">Low</SelectItem>
                     <SelectItem value="medium">Medium</SelectItem>
@@ -380,6 +357,14 @@ export default function Tickets() {
                     <SelectItem value="urgent">Urgent</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Screenshot (optional)</Label>
+                <TicketScreenshotUploader
+                  onUpload={(url) => setScreenshotUrl(url)}
+                  existingUrl={screenshotUrl || undefined}
+                  onRemove={() => setScreenshotUrl(null)}
+                />
               </div>
               <Button onClick={handleCreateTicket} className="w-full" disabled={!newTicket.subject}>
                 <Send className="mr-2 h-4 w-4" />
@@ -434,18 +419,13 @@ export default function Tickets() {
         </Card>
       </div>
 
-      {/* Filters and Search */}
+      {/* Filters */}
       <Card className="shadow-sm">
         <CardContent className="pt-6">
           <div className="flex gap-4">
             <div className="flex-1 relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder={`Search ${isAgentOrTrainee ? 'requests' : 'tickets'}...`}
-                className="pl-10"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+              <Input placeholder={`Search ${isAgentOrTrainee ? 'requests' : 'tickets'}...`} className="pl-10" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
             </div>
             <Select value={filterType} onValueChange={setFilterType}>
               <SelectTrigger className="w-[180px]">
@@ -464,65 +444,49 @@ export default function Tickets() {
         </CardContent>
       </Card>
 
-      {/* Ticket List - with tabs for seniors/coaches */}
-      {isSeniorOrCoach ? (
-        <Tabs defaultValue="my-tickets" className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="my-tickets">My {isAgentOrTrainee ? 'Requests' : 'Tickets'}</TabsTrigger>
-            <TabsTrigger value="assigned">Assigned to Me</TabsTrigger>
-          </TabsList>
-          <TabsContent value="my-tickets">
-            <Card className="shadow-sm">
-              <CardHeader>
-                <CardTitle>My Submitted {isAgentOrTrainee ? 'Requests' : 'Tickets'}</CardTitle>
-                <CardDescription>{filteredTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {isLoading ? (
-                  <p className="text-muted-foreground text-center py-8">Loading...</p>
-                ) : filteredTickets.length === 0 ? (
-                  <p className="text-muted-foreground text-center py-8">No {isAgentOrTrainee ? 'requests' : 'tickets'} found</p>
-                ) : (
-                  renderTicketList(filteredTickets, false)
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-          <TabsContent value="assigned">
-            <Card className="shadow-sm">
-              <CardHeader>
-                <CardTitle>Tickets Assigned to Me</CardTitle>
-                <CardDescription>{assignedTickets.length} tickets assigned</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {isLoading ? (
-                  <p className="text-muted-foreground text-center py-8">Loading...</p>
-                ) : assignedTickets.length === 0 ? (
-                  <p className="text-muted-foreground text-center py-8">No assigned tickets</p>
-                ) : (
-                  renderTicketList(assignedTickets, false)
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>{isAgentOrTrainee ? 'Request' : 'Ticket'} Queue</CardTitle>
-            <CardDescription>{filteredTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <p className="text-muted-foreground text-center py-8">Loading {isAgentOrTrainee ? 'requests' : 'tickets'}...</p>
-            ) : filteredTickets.length === 0 ? (
-              <p className="text-muted-foreground text-center py-8">No {isAgentOrTrainee ? 'requests' : 'tickets'} found</p>
-            ) : (
-              renderTicketList(filteredTickets, canAssignTickets)
-            )}
-          </CardContent>
-        </Card>
-      )}
+      {/* Two-Tab Layout: Queue vs Closed */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="queue">
+            Tickets on Queue ({queueTickets.length})
+          </TabsTrigger>
+          <TabsTrigger value="closed">
+            Closed Tickets ({closedTickets.length})
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="queue">
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle>Tickets on Queue</CardTitle>
+              <CardDescription>Open and in-progress tickets awaiting resolution</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <p className="text-muted-foreground text-center py-8">Loading...</p>
+              ) : (
+                renderTicketList(queueTickets, canAssignTickets)
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="closed">
+          <Card className="shadow-sm">
+            <CardHeader>
+              <CardTitle>Closed Tickets</CardTitle>
+              <CardDescription>Resolved and closed tickets</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <p className="text-muted-foreground text-center py-8">Loading...</p>
+              ) : (
+                renderTicketList(closedTickets, false)
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
