@@ -43,7 +43,24 @@ interface TicketData {
   assigned_by: string | null;
   submitter_crm_name?: string;
   customer_student_id?: string;
+  assigned_user_display_name?: string;
+  attachment_urls?: string[];
 }
+
+const extractAttachmentUrls = (description: string | null): string[] => {
+  if (!description) return [];
+
+  const urlsFromText = description.match(/https?:\/\/[^\s)"']+/g) || [];
+  const imageLikeUrls = urlsFromText.filter((url) => {
+    const normalized = url.toLowerCase();
+    return (
+      normalized.includes('/storage/v1/object/public/ticket-screenshots/') ||
+      /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/.test(normalized)
+    );
+  });
+
+  return [...new Set(imageLikeUrls)];
+};
 
 export default function Tickets() {
   const { role } = useAuth();
@@ -92,15 +109,26 @@ export default function Tickets() {
 
       const ticketRows: TicketData[] = data || [];
 
-      // Resolve submitter CRM names
-      const submitterIds = [...new Set(ticketRows.map(t => t.submitted_by).filter(Boolean))];
-      const profileMap: Record<string, string> = {};
-      if (submitterIds.length > 0) {
+      // Resolve submitter CRM names and assignee display names
+      const profileIds = [
+        ...new Set(
+          ticketRows
+            .flatMap((t) => [t.submitted_by, t.assigned_to])
+            .filter(Boolean)
+        ),
+      ] as string[];
+      const profileMap: Record<string, { crm_name: string | null; name: string | null }> = {};
+      if (profileIds.length > 0) {
         const { data: profiles } = await supabase
           .from('profiles')
-          .select('id, crm_name')
-          .in('id', submitterIds);
-        (profiles || []).forEach(p => { profileMap[p.id] = p.crm_name || 'Unknown'; });
+          .select('id, crm_name, name')
+          .in('id', profileIds);
+        (profiles || []).forEach((p) => {
+          profileMap[p.id] = {
+            crm_name: p.crm_name,
+            name: p.name,
+          };
+        });
       }
 
       // Resolve customer student IDs
@@ -117,8 +145,12 @@ export default function Tickets() {
       // Enrich tickets
       const enriched = ticketRows.map(t => ({
         ...t,
-        submitter_crm_name: profileMap[t.submitted_by] || undefined,
+        submitter_crm_name: profileMap[t.submitted_by]?.crm_name || undefined,
+        assigned_user_display_name: t.assigned_to
+          ? profileMap[t.assigned_to]?.name || profileMap[t.assigned_to]?.crm_name || undefined
+          : undefined,
         customer_student_id: t.customer_id ? customerMap[t.customer_id] || undefined : undefined,
+        attachment_urls: extractAttachmentUrls(t.description),
       }));
 
       // Separate own tickets and assigned tickets for seniors/coaches
