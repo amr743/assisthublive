@@ -34,6 +34,33 @@ interface ConformanceSummary {
   productivityScore: number;
 }
 
+const getTaskDueBoundary = (scheduledTime: string | null, estimatedDurationMinutes: number | null) => {
+  if (!scheduledTime) return null;
+
+  const scheduledDateTime = scheduledTime.includes('T')
+    ? new Date(scheduledTime)
+    : new Date(`${new Date().toISOString().split('T')[0]}T${scheduledTime}`);
+
+  const duration = estimatedDurationMinutes || 0;
+  return new Date(scheduledDateTime.getTime() + (duration * 60000));
+};
+
+const isCompletionOverdue = (task: {
+  scheduled_time: string | null;
+  estimated_duration_minutes: number | null;
+  actual_end_time: string | null;
+  completed_at: string | null;
+  status: string;
+}) => {
+  const dueBoundary = getTaskDueBoundary(task.scheduled_time, task.estimated_duration_minutes);
+  if (!dueBoundary) return false;
+
+  const completedAt = task.actual_end_time || task.completed_at;
+  if (completedAt) return new Date(completedAt) > dueBoundary;
+
+  return task.status !== 'completed' && new Date() > dueBoundary;
+};
+
 interface StatusSummary {
   available: number;
   unavailable: number;
@@ -127,7 +154,7 @@ export function ConformanceDashboard() {
     // Fetch tasks from daily game plan for today with additional fields
     const { data: tasks } = await supabase
       .from('game_plan_tasks')
-      .select('id, status, completed_at, is_overdue, rolled_from_date')
+      .select('id, status, completed_at, actual_end_time, scheduled_time, estimated_duration_minutes, rolled_from_date')
       .gte('created_at', `${today}T00:00:00`)
       .lte('created_at', `${today}T23:59:59`);
 
@@ -135,7 +162,7 @@ export function ConformanceDashboard() {
       const completed = tasks.filter(t => t.status === 'completed').length;
       const total = tasks.length;
       const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
-      const onTime = tasks.filter(t => t.status === 'completed' && !t.is_overdue).length;
+      const onTime = tasks.filter(t => t.status === 'completed' && !isCompletionOverdue(t)).length;
       const rescheduled = tasks.filter(t => t.rolled_from_date !== null).length;
       const productivityScore = completed > 0 ? Math.round((onTime / completed) * 100) : 0;
       

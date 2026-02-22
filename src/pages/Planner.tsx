@@ -49,10 +49,12 @@ interface Task {
   estimated_duration_minutes: number;
   actual_start_time: string | null;
   actual_end_time: string | null;
+  completed_at?: string | null;
   priority: number;
   alarm_enabled: boolean;
   pool_category?: string;
   is_overdue?: boolean;
+  started_late?: boolean;
   is_locked?: boolean;
   source_type?: string;
   action_items?: any[];
@@ -111,6 +113,41 @@ const taskTypeColors: Record<string, string> = {
   'meeting': 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30',
   'break': 'bg-rose-500/10 text-rose-500 border-rose-500/30',
   'manual': 'bg-gray-500/10 text-gray-500 border-gray-500/30',
+};
+
+const getTaskScheduledDateTime = (task: Pick<Task, 'scheduled_time'>) => {
+  if (!task.scheduled_time) return null;
+  if (task.scheduled_time.includes('T')) return new Date(task.scheduled_time);
+
+  const today = new Date().toISOString().split('T')[0];
+  return new Date(`${today}T${task.scheduled_time}`);
+};
+
+const getTaskDueBoundary = (task: Pick<Task, 'scheduled_time' | 'estimated_duration_minutes'>) => {
+  const scheduledDateTime = getTaskScheduledDateTime(task);
+  if (!scheduledDateTime) return null;
+
+  const duration = task.estimated_duration_minutes || 0;
+  return new Date(scheduledDateTime.getTime() + (duration * 60000));
+};
+
+const deriveStartedLate = (task: Pick<Task, 'scheduled_time' | 'actual_start_time'>) => {
+  const scheduledDateTime = getTaskScheduledDateTime(task);
+  if (!scheduledDateTime || !task.actual_start_time) return false;
+  return new Date(task.actual_start_time) > scheduledDateTime;
+};
+
+const deriveCompletionOverdue = (
+  task: Pick<Task, 'scheduled_time' | 'estimated_duration_minutes' | 'actual_end_time' | 'completed_at' | 'status'>,
+  now = new Date()
+) => {
+  const dueBoundary = getTaskDueBoundary(task);
+  if (!dueBoundary) return false;
+
+  const completionTime = task.actual_end_time || task.completed_at;
+  if (completionTime) return new Date(completionTime) > dueBoundary;
+
+  return task.status !== 'completed' && now > dueBoundary;
 };
 
 export default function Planner() {
@@ -256,12 +293,10 @@ export default function Planner() {
           .order('priority', { ascending: true });
 
         if (tasksData) {
-          const now = new Date();
-          const currentTime = format(now, 'HH:mm');
-          
           setTasks(tasksData.map(t => ({
             ...t,
-            is_overdue: t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime,
+            started_late: deriveStartedLate(t),
+            is_overdue: deriveCompletionOverdue(t),
             action_items: Array.isArray(t.action_items) ? t.action_items : []
           })));
         }
@@ -304,8 +339,6 @@ export default function Planner() {
       if (!authUser) return;
 
       const today = new Date().toISOString().split('T')[0];
-      const currentTime = format(new Date(), 'HH:mm');
-
       // Get hierarchy member IDs
       let memberIds: string[] = [];
       if (role === 'senior_agent') {
@@ -351,7 +384,7 @@ export default function Planner() {
         const plan = (plans || []).find(pl => pl.user_id === p.user_id);
         const memberTasks = plan ? allTasks.filter(t => t.plan_id === plan.id) : [];
         const completedTasks = memberTasks.filter(t => t.status === 'completed').length;
-        const overdueTasks = memberTasks.filter(t => t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime).length;
+        const overdueTasks = memberTasks.filter(t => deriveCompletionOverdue(t)).length;
 
         return {
           userId: p.user_id,
@@ -363,7 +396,8 @@ export default function Planner() {
           overdueTasks,
           tasks: memberTasks.map(t => ({
             ...t,
-            is_overdue: t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime,
+            started_late: deriveStartedLate(t),
+            is_overdue: deriveCompletionOverdue(t),
             action_items: Array.isArray(t.action_items) ? t.action_items : []
           })),
           expanded: false
@@ -424,6 +458,7 @@ export default function Planner() {
             alarm_enabled: true,
             is_locked: true,
             is_overdue: false,
+            started_late: false,
             source_type: 'follow_up',
           });
         }
@@ -454,6 +489,7 @@ export default function Planner() {
               alarm_enabled: true,
               is_locked: true,
               is_overdue: false,
+              started_late: false,
               source_type: 'follow_up',
             });
           }
@@ -769,20 +805,22 @@ export default function Planner() {
   const handleTaskComplete = async (taskId: string) => {
     try {
       const task = tasks.find(t => t.id === taskId);
+      const completionTime = new Date().toISOString();
+      const completionOverdue = task ? deriveCompletionOverdue({ ...task, actual_end_time: completionTime, completed_at: completionTime, status: 'completed' }) : false;
       const { error } = await supabase
         .from('game_plan_tasks')
         .update({ 
           status: 'completed',
-          completed_at: new Date().toISOString(),
-          actual_end_time: new Date().toISOString(),
-          is_overdue: task?.is_overdue || false
+          completed_at: completionTime,
+          actual_end_time: completionTime,
+          is_overdue: completionOverdue
         })
         .eq('id', taskId);
 
       if (error) throw error;
 
       setTasks(prev => prev.map(t => 
-        t.id === taskId ? { ...t, status: 'completed' } : t
+        t.id === taskId ? { ...t, status: 'completed', completed_at: completionTime, actual_end_time: completionTime, is_overdue: completionOverdue } : t
       ));
       toast.success('Task completed!');
       logAction('status_change', `Completed task: ${task?.title || taskId}`, 'task', taskId);
@@ -803,9 +841,11 @@ export default function Planner() {
 
       if (error) throw error;
 
-      setTasks(prev => prev.map(t => 
-        t.id === taskId ? { ...t, status: 'in_progress', actual_start_time: new Date().toISOString() } : t
-      ));
+      const startTime = new Date().toISOString();
+      setTasks(prev => prev.map(t => {
+        if (t.id !== taskId) return t;
+        return { ...t, status: 'in_progress', actual_start_time: startTime, started_late: deriveStartedLate({ ...t, actual_start_time: startTime }) };
+      }));
       toast.success('Task started!');
       const task = tasks.find(t => t.id === taskId);
       logAction('status_change', `Started task: ${task?.title || taskId}`, 'task', taskId);
@@ -831,7 +871,7 @@ export default function Planner() {
 
   const completedCount = tasks.filter(t => t.status === 'completed').length;
   const progressPercent = tasks.length > 0 ? (completedCount / tasks.length) * 100 : 0;
-  const overdueCount = tasks.filter(t => t.is_overdue && t.status !== 'completed').length;
+  const overdueCount = tasks.filter(t => t.is_overdue).length;
 
   const formatTime = (time: string | null) => {
     if (!time) return null;
@@ -892,7 +932,7 @@ export default function Planner() {
     return (
       <Card 
         key={task.id} 
-        className={`${task.status === 'completed' ? 'opacity-60' : ''} ${task.is_overdue && task.status !== 'completed' ? 'border-destructive/50' : ''}`}
+        className={`${task.status === 'completed' ? 'opacity-60' : ''} ${task.is_overdue ? 'border-destructive/50' : ''}`}
       >
         <CardContent className="flex items-center gap-4 py-4">
           {!readonly && (
@@ -922,7 +962,13 @@ export default function Planner() {
               {task.alarm_enabled && (
                 <Bell className="h-4 w-4 text-yellow-500" />
               )}
-              {task.is_overdue && task.status !== 'completed' && (
+              {task.started_late && (
+                <Badge variant="secondary" className="text-xs">
+                  <Clock className="mr-1 h-3 w-3" />
+                  Past Due
+                </Badge>
+              )}
+              {task.is_overdue && (
                 <Badge variant="destructive" className="text-xs">
                   <AlertCircle className="mr-1 h-3 w-3" />
                   Overdue
