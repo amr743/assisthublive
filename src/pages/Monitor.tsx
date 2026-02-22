@@ -28,6 +28,8 @@ export default function Monitor() {
   const [auditData, setAuditData] = useState({
     audioUrl: '',
     audioStoragePath: '',
+    audioMimeType: '',
+    audioExtension: '',
     agentId: '',
     agentName: '',
     studentId: '',
@@ -74,6 +76,8 @@ export default function Monitor() {
     setAuditData({
       audioUrl: '',
       audioStoragePath: '',
+      audioMimeType: '',
+      audioExtension: '',
       agentId: '',
       agentName: '',
       studentId: '',

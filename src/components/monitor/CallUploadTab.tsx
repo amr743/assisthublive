@@ -18,6 +18,8 @@ interface CallUploadTabProps {
   auditData: {
     audioUrl: string;
     audioStoragePath: string;
+    audioMimeType: string;
+    audioExtension: string;
     agentId: string;
     agentName: string;
     studentId: string;
@@ -64,7 +66,12 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
     const start = performance.now();
     try {
       const { data, error } = await supabase.functions.invoke('transcribe-call', {
-        body: { storagePath: auditData.audioStoragePath, bucket: 'audit-uploads' },
+        body: {
+          storagePath: auditData.audioStoragePath,
+          bucket: 'audit-uploads',
+          mimeType: auditData.audioMimeType || undefined,
+          extension: auditData.audioExtension || undefined,
+        },
       });
 
       const duration = Math.round(performance.now() - start);
@@ -164,6 +171,8 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
           body: {
             storagePath: auditData.audioStoragePath,
             bucket: 'audit-uploads',
+            mimeType: auditData.audioMimeType || undefined,
+            extension: auditData.audioExtension || undefined,
             agentId: auditData.agentId,
             customerId: auditData.customerId,
             studentId: auditData.studentId,
@@ -282,7 +291,13 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
             <CardContent>
               <AudioUploader
                 existingUrl={auditData.audioUrl}
-                onAudioUploaded={(url, _name, storagePath) => onUpdate({ audioUrl: url, audioStoragePath: storagePath })}
+                onAudioUploaded={(url, _name, storagePath, mimeType, extension) =>
+                  onUpdate({
+                    audioUrl: url,
+                    audioStoragePath: storagePath,
+                    audioMimeType: mimeType || '',
+                    audioExtension: extension || '',
+                  })}
               />
             </CardContent>
           </Card>
