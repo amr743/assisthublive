@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Ticket, AlertCircle, CheckCircle, Clock, Plus, Filter, Search, UserPlus, Send, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -73,11 +73,7 @@ export default function Tickets() {
     ? 'Track your escalations and requests' 
     : 'Manage escalations, requests, and customer issues';
 
-  useEffect(() => {
-    fetchTickets();
-  }, [role]);
-
-  const fetchTickets = async () => {
+  const fetchTickets = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
@@ -133,7 +129,40 @@ export default function Tickets() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [isSeniorOrCoach]);
+
+  useEffect(() => {
+    fetchTickets();
+  }, [fetchTickets, role]);
+
+  useEffect(() => {
+    const handleRealtimeRefresh = () => {
+      fetchTickets();
+    };
+
+    const ticketsChannel = supabase
+      .channel('tickets-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tickets' },
+        handleRealtimeRefresh
+      )
+      .subscribe();
+
+    const profilesChannel = supabase
+      .channel('ticket-profiles-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        handleRealtimeRefresh
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(ticketsChannel);
+      supabase.removeChannel(profilesChannel);
+    };
+  }, [fetchTickets]);
 
   const handleCreateTicket = async () => {
     try {
@@ -215,6 +244,12 @@ export default function Tickets() {
     const matchesType = filterType === 'all' || ticket.ticket_type === filterType;
     return matchesSearch && matchesType;
   });
+  const queueTickets = filteredTickets.filter((ticket) =>
+    ['open', 'in_progress'].includes(ticket.status)
+  );
+  const closedTickets = filteredTickets.filter((ticket) =>
+    ['resolved', 'closed'].includes(ticket.status)
+  );
 
   const openCount = tickets.filter((t) => t.status === 'open').length;
   const inProgressCount = tickets.filter((t) => t.status === 'in_progress').length;
@@ -507,21 +542,46 @@ export default function Tickets() {
           </TabsContent>
         </Tabs>
       ) : (
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>{isAgentOrTrainee ? 'Request' : 'Ticket'} Queue</CardTitle>
-            <CardDescription>{filteredTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <p className="text-muted-foreground text-center py-8">Loading {isAgentOrTrainee ? 'requests' : 'tickets'}...</p>
-            ) : filteredTickets.length === 0 ? (
-              <p className="text-muted-foreground text-center py-8">No {isAgentOrTrainee ? 'requests' : 'tickets'} found</p>
-            ) : (
-              renderTicketList(filteredTickets, canAssignTickets)
-            )}
-          </CardContent>
-        </Card>
+        <Tabs defaultValue="queue" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="queue">{isAgentOrTrainee ? 'Request' : 'Ticket'} Queue</TabsTrigger>
+            <TabsTrigger value="closed">Closed</TabsTrigger>
+          </TabsList>
+          <TabsContent value="queue">
+            <Card className="shadow-sm">
+              <CardHeader>
+                <CardTitle>{isAgentOrTrainee ? 'Request' : 'Ticket'} Queue</CardTitle>
+                <CardDescription>{queueTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {isLoading ? (
+                  <p className="text-muted-foreground text-center py-8">Loading {isAgentOrTrainee ? 'requests' : 'tickets'}...</p>
+                ) : queueTickets.length === 0 ? (
+                  <p className="text-muted-foreground text-center py-8">No {isAgentOrTrainee ? 'requests' : 'tickets'} found</p>
+                ) : (
+                  renderTicketList(queueTickets, canAssignTickets)
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+          <TabsContent value="closed">
+            <Card className="shadow-sm">
+              <CardHeader>
+                <CardTitle>Closed {isAgentOrTrainee ? 'Requests' : 'Tickets'}</CardTitle>
+                <CardDescription>{closedTickets.length} {isAgentOrTrainee ? 'requests' : 'tickets'} found</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {isLoading ? (
+                  <p className="text-muted-foreground text-center py-8">Loading {isAgentOrTrainee ? 'requests' : 'tickets'}...</p>
+                ) : closedTickets.length === 0 ? (
+                  <p className="text-muted-foreground text-center py-8">No closed {isAgentOrTrainee ? 'requests' : 'tickets'} found</p>
+                ) : (
+                  renderTicketList(closedTickets, false)
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
       )}
     </div>
   );
