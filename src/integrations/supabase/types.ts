@@ -2297,6 +2297,7 @@ export type Database = {
       }
       shift_schedules: {
         Row: {
+          aux_schedule: Json | null
           created_at: string | null
           created_by: string | null
           id: string
@@ -2306,6 +2307,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          aux_schedule?: Json | null
           created_at?: string | null
           created_by?: string | null
           id?: string
@@ -2315,6 +2317,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          aux_schedule?: Json | null
           created_at?: string | null
           created_by?: string | null
           id?: string

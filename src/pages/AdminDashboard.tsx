@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CredentialsOperatingSystem } from '@/components/credentials/CredentialsOperatingSystem';
+import { ShiftScheduleManager } from '@/components/admin/ShiftScheduleManager';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { CreateCredentialsDialog } from '@/components/role-overview/CreateCredentialsDialog';
@@ -234,6 +235,7 @@ export default function AdminDashboard() {
           <TabsTrigger value="users">User Profiles</TabsTrigger>
           <TabsTrigger value="permissions">Permissions</TabsTrigger>
           <TabsTrigger value="activity">Activity History</TabsTrigger>
+          <TabsTrigger value="schedule">Schedule</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
@@ -343,6 +345,10 @@ export default function AdminDashboard() {
 
         <TabsContent value="activity">
           <AdminActivityHistory />
+        </TabsContent>
+
+        <TabsContent value="schedule">
+          <ShiftScheduleManager />
         </TabsContent>
       </Tabs>
 

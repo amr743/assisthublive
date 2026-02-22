@@ -29,6 +29,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useActionAccess, ActionCodes } from '@/hooks/useActionAccess';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface Team {
   id: string;
@@ -49,6 +50,7 @@ interface SmallTeamGroup {
 }
 
 export function SmallTeamManager() {
+  const { role, profile } = useAuth();
   const [bigTeams, setBigTeams] = useState<Team[]>([]);
   const [selectedBigTeam, setSelectedBigTeam] = useState<string>('');
   const [smallTeams, setSmallTeams] = useState<SmallTeamGroup[]>([]);
@@ -67,6 +69,12 @@ export function SmallTeamManager() {
     ActionCodes.TEAM_REMOVE_MEMBER,
   ]);
 
+  // Admin and TL always have full small team management access
+  const isPrivileged = role === 'admin' || role === 'team_leader';
+  const canCreate = isPrivileged || canDo(ActionCodes.TEAM_CREATE);
+  const canAdd = isPrivileged || canDo(ActionCodes.TEAM_ADD_MEMBER);
+  const canRemove = isPrivileged || canDo(ActionCodes.TEAM_REMOVE_MEMBER);
+
   useEffect(() => {
     fetchBigTeams();
   }, []);
@@ -76,6 +84,14 @@ export function SmallTeamManager() {
       fetchSmallTeams();
     }
   }, [selectedBigTeam]);
+
+  // Auto-select TL's own team
+  useEffect(() => {
+    if (role === 'team_leader' && profile?.team_id && bigTeams.length > 0) {
+      const tlTeam = bigTeams.find(t => t.id === profile.team_id);
+      if (tlTeam) setSelectedBigTeam(tlTeam.id);
+    }
+  }, [role, profile, bigTeams]);
 
   const fetchBigTeams = async () => {
     const { data, error } = await supabase
@@ -266,7 +282,7 @@ export function SmallTeamManager() {
               Create and manage small teams (sub-groups) within big teams
             </CardDescription>
           </div>
-          {canDo(ActionCodes.TEAM_CREATE) && (
+          {canCreate && (
             <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
               <DialogTrigger asChild>
                 <Button>
@@ -349,7 +365,7 @@ export function SmallTeamManager() {
                       <span className="font-medium">{group.team.name}</span>
                       <Badge variant="secondary">{group.members.length} members</Badge>
                     </div>
-                    {canDo(ActionCodes.TEAM_ADD_MEMBER) && (
+                    {canAdd && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -379,7 +395,7 @@ export function SmallTeamManager() {
                             {(member.role || 'agent').replace('_', ' ')}
                           </Badge>
                         </div>
-                        {canDo(ActionCodes.TEAM_REMOVE_MEMBER) && (
+                        {canRemove && (
                           <Button
                             variant="ghost"
                             size="sm"
