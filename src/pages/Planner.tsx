@@ -23,6 +23,7 @@ import { EditTaskDialog } from '@/components/planner/EditTaskDialog';
 import { DeleteTaskDialog } from '@/components/planner/DeleteTaskDialog';
 import { DeletePlanDialog } from '@/components/planner/DeletePlanDialog';
 import { PlanHistoryTab } from '@/components/planner/PlanHistoryTab';
+import { TaskComments } from '@/components/planner/TaskComments';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import {
   Dialog,
@@ -972,6 +973,9 @@ export default function Planner() {
                 <span className="text-blue-500">Started {format(new Date(task.actual_start_time), 'h:mm a')}</span>
               )}
             </div>
+            {!task.id.startsWith('fu-') && !task.id.startsWith('rfu-') && (
+              <TaskComments taskId={task.id} />
+            )}
           </div>
           <div className="flex items-center gap-1">
             {!readonly && (
