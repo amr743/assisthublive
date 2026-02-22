@@ -66,7 +66,10 @@
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^0.9.9",
     "xlsx": "^0.18.5",
-    "zod": "^3.25.76"
+    "zod": "^3.25.76",
+    "@netlify/blobs": "^8.1.0",
+    "@netlify/functions": "^3.1.7",
+    "music-metadata": "^10.6.5"
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",

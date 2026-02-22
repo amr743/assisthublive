@@ -70,7 +70,23 @@ export default function AuditHistory() {
         .order('created_at', { ascending: false });
 
       if (auditError) throw auditError;
-      setAudits(auditData || []);
+
+      const netlifyHistory = await fetch('/.netlify/functions/monitor-audit-history')
+        .then((res) => (res.ok ? res.json() : { entries: [] }))
+        .catch(() => ({ entries: [] }));
+
+      const netlifyAudits: AuditRecord[] = (netlifyHistory.entries || []).map((entry: any) => ({
+        id: entry.id,
+        agent_id: entry.agent_id || '',
+        auditor_id: 'netlify-monitor',
+        status: entry.status || 'completed',
+        overall_score: entry.overall_score ?? null,
+        created_at: entry.created_at,
+        agent_name: entry.agent_name || 'Unknown',
+      }));
+
+      setAudits([...(netlifyAudits || []), ...(auditData || [])]
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()));
 
       // Fetch closed coaching tickets
       const { data: coachingData, error: coachingError } = await supabase
