@@ -1,5 +1,6 @@
 # Netlify Build Configuration for 51Talk AssistHub
 # Frontend deploys to Netlify, backend remains on Lovable Cloud
+# Note: netlify-plugin-fetch-feeds intentionally not configured; this project has no RSS feed sources.
 
 [build]
   command = "npm run build"
