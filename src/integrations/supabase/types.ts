@@ -2555,6 +2555,38 @@ export type Database = {
           },
         ]
       }
+      task_comments: {
+        Row: {
+          comment_text: string
+          created_at: string
+          id: string
+          task_id: string
+          user_id: string
+        }
+        Insert: {
+          comment_text: string
+          created_at?: string
+          id?: string
+          task_id: string
+          user_id: string
+        }
+        Update: {
+          comment_text?: string
+          created_at?: string
+          id?: string
+          task_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_comments_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "game_plan_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       task_productivity_metrics: {
         Row: {
           created_at: string | null
