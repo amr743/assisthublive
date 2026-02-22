@@ -1,0 +1,1 @@
+ALTER TABLE public.shift_schedules ADD COLUMN IF NOT EXISTS aux_schedule JSONB DEFAULT '[]';
