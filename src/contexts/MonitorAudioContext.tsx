@@ -41,10 +41,9 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (el) {
       el.pause();
       el.currentTime = 0;
-      el.src = url;
-      el.load();
     }
-    setState(prev => ({
+
+    setState((prev) => ({
       ...prev,
       audioUrl: url,
       fileName: name,
@@ -53,6 +52,11 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
       duration: 0,
     }));
   }, []);
+
+  useEffect(() => {
+    if (!audioRef.current || !state.audioUrl) return;
+    audioRef.current.load();
+  }, [state.audioUrl]);
 
   const play = useCallback(() => {
     audioRef.current?.play().catch(console.error);
@@ -73,7 +77,7 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const seek = useCallback((time: number) => {
     if (audioRef.current) {
       audioRef.current.currentTime = time;
-      setState(prev => ({ ...prev, currentTime: time }));
+      setState((prev) => ({ ...prev, currentTime: time }));
     }
   }, []);
 
@@ -81,14 +85,14 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (audioRef.current) {
       audioRef.current.volume = vol;
     }
-    setState(prev => ({ ...prev, volume: vol }));
+    setState((prev) => ({ ...prev, volume: vol }));
   }, []);
 
   const setPlaybackRate = useCallback((rate: number) => {
     if (audioRef.current) {
       audioRef.current.playbackRate = rate;
     }
-    setState(prev => ({ ...prev, playbackRate: rate }));
+    setState((prev) => ({ ...prev, playbackRate: rate }));
   }, []);
 
   const clearAudio = useCallback(() => {
@@ -108,35 +112,6 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
   }, []);
 
-  // Attach event listeners to audio element
-  useEffect(() => {
-    const el = audioRef.current;
-    if (!el) return;
-
-    const onPlay = () => setState(prev => ({ ...prev, isPlaying: true }));
-    const onPause = () => setState(prev => ({ ...prev, isPlaying: false }));
-    const onEnded = () => setState(prev => ({ ...prev, isPlaying: false, currentTime: 0 }));
-    const onTimeUpdate = () => setState(prev => ({ ...prev, currentTime: el.currentTime }));
-    const onDurationChange = () => setState(prev => ({ ...prev, duration: el.duration || 0 }));
-    const onLoadedMetadata = () => setState(prev => ({ ...prev, duration: el.duration || 0 }));
-
-    el.addEventListener('play', onPlay);
-    el.addEventListener('pause', onPause);
-    el.addEventListener('ended', onEnded);
-    el.addEventListener('timeupdate', onTimeUpdate);
-    el.addEventListener('durationchange', onDurationChange);
-    el.addEventListener('loadedmetadata', onLoadedMetadata);
-
-    return () => {
-      el.removeEventListener('play', onPlay);
-      el.removeEventListener('pause', onPause);
-      el.removeEventListener('ended', onEnded);
-      el.removeEventListener('timeupdate', onTimeUpdate);
-      el.removeEventListener('durationchange', onDurationChange);
-      el.removeEventListener('loadedmetadata', onLoadedMetadata);
-    };
-  }, []);
-
   return (
     <MonitorAudioContext.Provider
       value={{
@@ -152,8 +127,28 @@ export const MonitorAudioProvider: React.FC<{ children: React.ReactNode }> = ({ 
         audioRef,
       }}
     >
-      {/* Persistent audio element - never unmounts */}
-      <audio ref={audioRef} preload="auto" style={{ display: 'none' }} />
+      <audio
+        key={state.audioUrl}
+        ref={audioRef}
+        src={state.audioUrl}
+        preload="auto"
+        onPlay={() => setState((prev) => ({ ...prev, isPlaying: true }))}
+        onPause={() => setState((prev) => ({ ...prev, isPlaying: false }))}
+        onEnded={() => setState((prev) => ({ ...prev, isPlaying: false, currentTime: 0 }))}
+        onTimeUpdate={() => {
+          const currentTime = audioRef.current?.currentTime || 0;
+          setState((prev) => ({ ...prev, currentTime }));
+        }}
+        onDurationChange={() => {
+          const duration = audioRef.current?.duration || 0;
+          setState((prev) => ({ ...prev, duration }));
+        }}
+        onLoadedMetadata={() => {
+          const duration = audioRef.current?.duration || 0;
+          setState((prev) => ({ ...prev, duration }));
+        }}
+        style={{ display: 'none' }}
+      />
       {children}
     </MonitorAudioContext.Provider>
   );
