@@ -1,55 +1,53 @@
 
 
-## Admin Shift Schedule Management + Small Team Access Fix
+## Add Task Comments Feature
 
-### Part 1: Admin Schedule Tab in Admin Dashboard
+Allow all users to add comments on tasks in their daily plan. Comments will be stored in a new database table and displayed inline on each task card.
 
-**What it does:** Adds a new "Schedule" tab to the Admin Dashboard where admins can create and publish shift schedules (with AUX types and times) for team members.
+### 1. New Database Table: `task_comments`
 
-**New file: `src/components/admin/ShiftScheduleManager.tsx`**
-- A component rendered under the new "Schedule" tab in Admin Dashboard
-- Features:
-  - Select a team to schedule
-  - Select a date (or date range for bulk scheduling)
-  - For each team member, set shift start time, shift end time
-  - Define required AUX slots within the shift (e.g., Break at 10:00, Lunch at 12:00) -- stored as a JSONB column on `shift_schedules`
-  - "Publish to Team" button that bulk-upserts `shift_schedules` rows for each selected user
-  - View existing published schedules by date/team
-- Uses the existing `shift_schedules` table (already has RLS for TL+ insert/update)
+```text
+task_comments
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid()
+  task_id         UUID NOT NULL (references game_plan_tasks)
+  user_id         UUID NOT NULL
+  comment_text    TEXT NOT NULL
+  created_at      TIMESTAMPTZ DEFAULT now()
+```
 
-**Database migration:**
-- Add `aux_schedule JSONB DEFAULT '[]'` column to `shift_schedules` table to store the planned AUX slots (e.g., `[{type: "break_15", start: "10:00", end: "10:15"}, {type: "lunch_60", start: "12:00", end: "13:00"}]`)
-- This allows admins to define when each AUX should happen during the shift
+**RLS Policies:**
+- Users can view comments on tasks they own or that are in their hierarchy
+- All authenticated users can insert comments (with user_id = auth.uid())
+- Users can delete their own comments
+- Admin can manage all comments
 
-**Modified file: `src/pages/AdminDashboard.tsx`**
-- Add a new "Schedule" tab trigger and content section
-- Import and render `ShiftScheduleManager` under the tab
+### 2. Task Card Comment Section (Planner page)
 
-### Part 2: Open Small Team Access to Admin and Team Leader
+Each task card in `renderTaskCard` will get a collapsible comments section:
+- A "Comments (N)" toggle button below the task metadata
+- When expanded, shows existing comments with commenter name and timestamp
+- An inline text input + "Add" button for posting new comments
+- Comments are loaded on-demand when the section is expanded
+- Works for both the user's own plan and readonly team plan views (readonly users can still comment)
 
-**Current issue:** The Small Teams tab in Role Overview is shown to admins and TLs, but the tab rendering condition at line 661 only shows it for `admin` and `team_leader`, while the broader condition at line 479 includes more roles. The `SmallTeamManager` component itself gates actions via `useActionAccess` (TEAM_CREATE, TEAM_ADD_MEMBER, TEAM_REMOVE_MEMBER), which should already be configured for admin and TL.
+### 3. Comment Component
 
-**What needs to change:**
-- The SmallTeamManager component currently relies on `useActionAccess` which checks the `action_permissions` table. If Admin and TL already have these permissions configured, the buttons will show. If not, the action permissions need to be inserted.
-- Ensure the `SmallTeamManager` is always accessible (not gated by the collapsible condition at line 661 which already allows admin + TL)
-
-**Modified file: `src/components/role-overview/SmallTeamManager.tsx`**
-- Add a role-based fallback: if the user is `admin` or `team_leader`, always show the create/add/remove buttons regardless of `useActionAccess` results (in case action_permissions rows are missing)
-- For TLs, auto-select their own team as the big team instead of requiring manual selection
+**New file: `src/components/planner/TaskComments.tsx`**
+- Standalone component that takes a `taskId` prop
+- Fetches comments from `task_comments` joined with `profiles` for commenter names
+- Handles adding new comments
+- Shows comments in chronological order with relative timestamps
 
 ### Technical Details
 
 **Database Migration:**
-```text
-ALTER TABLE shift_schedules ADD COLUMN aux_schedule JSONB DEFAULT '[]';
-```
+- Create `task_comments` table with foreign key to `game_plan_tasks`
+- Add RLS policies
+- Add index on `task_id` for fast lookups
 
 **Files Modified:**
-- `src/pages/AdminDashboard.tsx` -- Add "Schedule" tab
-- `src/components/role-overview/SmallTeamManager.tsx` -- Ensure admin/TL always have management access
+- `src/pages/Planner.tsx` -- Import and render `TaskComments` in `renderTaskCard`
 
 **New Files:**
-- `src/components/admin/ShiftScheduleManager.tsx` -- Schedule creation/publishing UI
-
-**No edge function changes needed.**
+- `src/components/planner/TaskComments.tsx` -- Comment list + input component
 
