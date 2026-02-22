@@ -72,6 +72,7 @@ export function AgentMetricsView() {
   const [metrics, setMetrics] = useState<{
     avgClassConsumption: number;
     sopCompliance: number;
+    utilizationScore: number;
     totalLeads: number;
     targetClassConsumption: number;
   } | null>(null);
@@ -104,20 +105,55 @@ export function AgentMetricsView() {
       // Average SOP compliance
       const avgSOP = (firstCallPct + absencePct + ciPct) / 3;
 
+      const utilizationScore = await fetchUserUtilization(metricsData.period_start, metricsData.period_end);
+
       setMetrics({
         avgClassConsumption: Number(metricsData.class_12_plus_pct) || 0,
         sopCompliance: avgSOP,
+        utilizationScore,
         totalLeads: metricsData.total_leads || 0,
         targetClassConsumption: 5, // Target threshold
       });
     } else {
+      const utilizationScore = await fetchUserUtilization();
+
       setMetrics({
         avgClassConsumption: 0,
         sopCompliance: 0,
+        utilizationScore,
         totalLeads: 0,
         targetClassConsumption: 5,
       });
     }
+  };
+
+  const fetchUserUtilization = async (periodStart?: string, periodEnd?: string) => {
+    if (!user) return 0;
+
+    const nowIso = new Date().toISOString();
+    const shiftStart = periodStart || new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+    const shiftEnd = periodEnd && new Date(periodEnd) < new Date(nowIso) ? periodEnd : nowIso;
+    const totalShiftSeconds = Math.max(1, Math.round((new Date(shiftEnd).getTime() - new Date(shiftStart).getTime()) / 1000));
+
+    const { data: historyRows } = await supabase
+      .from('user_status_history')
+      .select('status, started_at, ended_at')
+      .eq('user_id', user.id)
+      .gte('started_at', shiftStart);
+
+    const productiveAuxSeconds = (historyRows || []).reduce((sum, row) => {
+      if (!['coaching', 'management_activity'].includes(row.status)) return sum;
+
+      const startedAt = new Date(row.started_at).getTime();
+      const endedAt = new Date(row.ended_at || nowIso).getTime();
+      const boundedStart = Math.max(startedAt, new Date(shiftStart).getTime());
+      const boundedEnd = Math.min(endedAt, new Date(shiftEnd).getTime());
+      if (boundedEnd <= boundedStart) return sum;
+
+      return sum + Math.round((boundedEnd - boundedStart) / 1000);
+    }, 0);
+
+    return Math.round((Math.min(productiveAuxSeconds, totalShiftSeconds) / totalShiftSeconds) * 100);
   };
 
   const fetchTicketCounts = async () => {
@@ -184,6 +220,12 @@ export function AgentMetricsView() {
           value={`${metrics.sopCompliance.toFixed(1)}%`}
           subtitle="Average across all SOPs"
           progress={metrics.sopCompliance}
+        />
+        <MetricCard
+          title="UTILIZATION SCORE"
+          value={`${metrics.utilizationScore}%`}
+          subtitle="Productive AUX time / shift time"
+          progress={metrics.utilizationScore}
         />
       </div>
 

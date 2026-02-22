@@ -12,6 +12,7 @@ import { ConformanceDashboard } from '@/components/dashboard/ConformanceDashboar
 import { ExportReportsPanel } from '@/components/dashboard/ExportReportsPanel';
 import { MetricsExcelImporter } from '@/components/dashboard/MetricsExcelImporter';
 import { ProductivityKPIView } from '@/components/dashboard/ProductivityKPIView';
+import { OccupancyDashboard } from '@/components/dashboard/OccupancyDashboard';
 
 export default function MetricsDashboard() {
   const { role } = useAuth();
@@ -21,8 +22,6 @@ export default function MetricsDashboard() {
   // Define which tabs are available based on role
   const isAgent = role === 'agent';
   const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
-  const isTeamLeader = role === 'team_leader';
-  const isManager = ['operation_manager', 'business_line_manager', 'admin', 'quality', 'lnd_management'].includes(role);
   const isTrainer = ['trainer', 'trainee'].includes(role);
   
   // Export features available for TL+ and Trainer, Quality
@@ -100,6 +99,7 @@ export default function MetricsDashboard() {
             <TabsTrigger value="leadership">Leadership Dashboard</TabsTrigger>
             <TabsTrigger value="conformance">Conformance</TabsTrigger>
             <TabsTrigger value="productivity">Productivity</TabsTrigger>
+            <TabsTrigger value="aux">AUX / Utilization</TabsTrigger>
           </TabsList>
 
           <TabsContent value="performance">
@@ -116,6 +116,10 @@ export default function MetricsDashboard() {
 
           <TabsContent value="productivity">
             <ProductivityKPIView />
+          </TabsContent>
+
+          <TabsContent value="aux">
+            <OccupancyDashboard />
           </TabsContent>
         </Tabs>
       </div>
@@ -153,6 +157,7 @@ export default function MetricsDashboard() {
           <TabsTrigger value="leadership">Leadership Dashboard</TabsTrigger>
           <TabsTrigger value="conformance">Conformance</TabsTrigger>
           <TabsTrigger value="productivity">Productivity</TabsTrigger>
+          <TabsTrigger value="aux">AUX / Utilization</TabsTrigger>
         </TabsList>
 
         <TabsContent value="performance">
@@ -169,6 +174,10 @@ export default function MetricsDashboard() {
 
         <TabsContent value="productivity">
           <ProductivityKPIView />
+        </TabsContent>
+
+        <TabsContent value="aux">
+          <OccupancyDashboard />
         </TabsContent>
       </Tabs>
 
