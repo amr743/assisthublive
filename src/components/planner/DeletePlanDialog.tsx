@@ -31,7 +31,7 @@ export function DeletePlanDialog({ open, onOpenChange, planId, memberName, onDel
         .single();
 
       if (existingPlan) {
-        await supabase.from('daily_game_plan_history').insert({
+        await (supabase as any).from('daily_game_plan_history').insert({
           plan_id: planId,
           task_id: null,
           user_id: existingPlan.user_id,

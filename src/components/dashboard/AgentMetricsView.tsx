@@ -76,6 +76,7 @@ export function AgentMetricsView() {
     targetClassConsumption: number;
   } | null>(null);
   const [ticketCounts, setTicketCounts] = useState<TicketCount>({ openCoaching: 0, myRequests: 0 });
+  const [selfScores, setSelfScores] = useState({ productivity: 0, conformance: 0 });
 
   useEffect(() => {
     if (user) {

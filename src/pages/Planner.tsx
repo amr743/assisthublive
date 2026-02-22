@@ -284,7 +284,7 @@ export default function Planner() {
   };
 
   const fetchPlanHistory = async (planId: string) => {
-    const { data, error } = await supabase
+    const { data, error } = await (supabase as any)
       .from('daily_game_plan_history')
       .select('*')
       .eq('plan_id', planId)
@@ -568,7 +568,7 @@ export default function Planner() {
         if (planError) throw planError;
         planId = newPlan.id;
 
-        await supabase.from('daily_game_plan_history').insert({
+        await (supabase as any).from('daily_game_plan_history').insert({
           plan_id: planId,
           task_id: null,
           user_id: effectiveUserId,
@@ -719,7 +719,7 @@ export default function Planner() {
         if (planError) throw planError;
         planId = newPlan.id;
 
-        await supabase.from('daily_game_plan_history').insert({
+        await (supabase as any).from('daily_game_plan_history').insert({
           plan_id: planId,
           task_id: null,
           user_id: authUser.id,

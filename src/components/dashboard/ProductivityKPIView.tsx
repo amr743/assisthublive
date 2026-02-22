@@ -6,8 +6,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { Target, TrendingUp, Clock, CheckCircle2 } from 'lucide-react';
+import { Target, TrendingUp, Clock, CheckCircle2, Download } from 'lucide-react';
 import { format, subDays } from 'date-fns';
+import { UtilizationCard } from './UtilizationCard';
 
 interface ProductivityMetric {
   id: string;
@@ -44,6 +45,8 @@ export function ProductivityKPIView() {
   const [trendData, setTrendData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const isTeamLeaderPlus = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality'].includes(role);
+
   useEffect(() => {
     fetchProductivityData();
   }, [range, user?.id]);
@@ -55,7 +58,6 @@ export function ProductivityKPIView() {
     try {
       const startDate = format(subDays(new Date(), parseInt(range)), 'yyyy-MM-dd');
 
-      // Get member IDs based on role
       let memberIds: string[] = [];
       if (role === 'senior_agent' || role === 'coach') {
         const { data } = await supabase.rpc('get_small_team_members', { _user_id: user.id });
@@ -68,12 +70,8 @@ export function ProductivityKPIView() {
         }
       }
 
-      if (memberIds.length === 0) {
-        setLoading(false);
-        return;
-      }
+      if (memberIds.length === 0) { setLoading(false); return; }
 
-      // Fetch metrics
       const { data: metricsData } = await supabase
         .from('task_productivity_metrics')
         .select('*')
@@ -84,28 +82,15 @@ export function ProductivityKPIView() {
       const rawMetrics = (metricsData || []) as unknown as ProductivityMetric[];
       setMetrics(rawMetrics);
 
-      // Fetch profiles
-      const { data: profiles } = await supabase
-        .from('profiles_public')
-        .select('user_id, name')
-        .in('user_id', memberIds);
-
+      const { data: profiles } = await supabase.from('profiles_public').select('user_id, name').in('user_id', memberIds);
       const nameMap = new Map((profiles || []).map(p => [p.user_id, p.name || 'Unknown']));
 
-      // Build per-agent summaries
       const agentMap = new Map<string, AgentSummary>();
       for (const m of rawMetrics) {
         const existing = agentMap.get(m.user_id) || {
-          userId: m.user_id,
-          name: nameMap.get(m.user_id) || 'Unknown',
-          tasksPlanned: 0,
-          tasksCompleted: 0,
-          tasksOnTime: 0,
-          tasksOverdue: 0,
-          tasksRolledOver: 0,
-          productivityScore: 0,
-          estimatedMinutes: 0,
-          actualMinutes: 0,
+          userId: m.user_id, name: nameMap.get(m.user_id) || 'Unknown',
+          tasksPlanned: 0, tasksCompleted: 0, tasksOnTime: 0, tasksOverdue: 0, tasksRolledOver: 0,
+          productivityScore: 0, estimatedMinutes: 0, actualMinutes: 0,
         };
         existing.tasksPlanned += m.tasks_planned || 0;
         existing.tasksCompleted += m.tasks_completed || 0;
@@ -117,19 +102,15 @@ export function ProductivityKPIView() {
         agentMap.set(m.user_id, existing);
       }
 
-      // Calculate average productivity score per agent
       for (const [uid, summary] of agentMap) {
         const agentMetrics = rawMetrics.filter(m => m.user_id === uid);
         if (agentMetrics.length > 0) {
-          summary.productivityScore = Math.round(
-            agentMetrics.reduce((sum, m) => sum + (m.productivity_score || 0), 0) / agentMetrics.length
-          );
+          summary.productivityScore = Math.round(agentMetrics.reduce((sum, m) => sum + (m.productivity_score || 0), 0) / agentMetrics.length);
         }
       }
 
       setAgentSummaries(Array.from(agentMap.values()).sort((a, b) => b.productivityScore - a.productivityScore));
 
-      // Build trend data (aggregate by date)
       const dateMap = new Map<string, { date: string; score: number; count: number; completed: number; planned: number }>();
       for (const m of rawMetrics) {
         const existing = dateMap.get(m.metric_date) || { date: m.metric_date, score: 0, count: 0, completed: 0, planned: 0 };
@@ -142,12 +123,7 @@ export function ProductivityKPIView() {
 
       setTrendData(
         Array.from(dateMap.values())
-          .map(d => ({
-            date: format(new Date(d.date), 'MMM dd'),
-            avgScore: Math.round(d.score / d.count),
-            completed: d.completed,
-            planned: d.planned,
-          }))
+          .map(d => ({ date: format(new Date(d.date), 'MMM dd'), avgScore: Math.round(d.score / d.count), completed: d.completed, planned: d.planned }))
           .sort((a, b) => a.date.localeCompare(b.date))
       );
     } catch (error) {
@@ -157,93 +133,59 @@ export function ProductivityKPIView() {
     }
   };
 
-  // Compute totals
   const totalPlanned = agentSummaries.reduce((s, a) => s + a.tasksPlanned, 0);
   const totalCompleted = agentSummaries.reduce((s, a) => s + a.tasksCompleted, 0);
   const totalOnTime = agentSummaries.reduce((s, a) => s + a.tasksOnTime, 0);
-  const avgScore = agentSummaries.length > 0
-    ? Math.round(agentSummaries.reduce((s, a) => s + a.productivityScore, 0) / agentSummaries.length)
-    : 0;
+  const avgScore = agentSummaries.length > 0 ? Math.round(agentSummaries.reduce((s, a) => s + a.productivityScore, 0) / agentSummaries.length) : 0;
   const onTimeRate = totalCompleted > 0 ? Math.round((totalOnTime / totalCompleted) * 100) : 0;
 
+  const handleExportProductivity = () => {
+    const headers = ['Agent', 'Tasks Planned', 'Tasks Completed', 'On-Time', 'Overdue', 'Rolled', 'Score %'];
+    const rows = agentSummaries.map(a => [a.name, a.tasksPlanned, a.tasksCompleted, a.tasksOnTime, a.tasksOverdue, a.tasksRolledOver, a.productivityScore]);
+    const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `productivity_report_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+    return <div className="flex items-center justify-center py-12"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" /></div>;
   }
 
   return (
     <div className="space-y-6">
-      {/* Range toggle */}
-      <div className="flex gap-2">
-        <Button
-          variant={range === '7' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setRange('7')}
-        >
-          Last 7 Days
-        </Button>
-        <Button
-          variant={range === '30' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setRange('30')}
-        >
-          Last 30 Days
-        </Button>
+      {/* Range toggle + Export */}
+      <div className="flex items-center justify-between">
+        <div className="flex gap-2">
+          <Button variant={range === '7' ? 'default' : 'outline'} size="sm" onClick={() => setRange('7')}>Last 7 Days</Button>
+          <Button variant={range === '30' ? 'default' : 'outline'} size="sm" onClick={() => setRange('30')}>Last 30 Days</Button>
+        </div>
+        {isTeamLeaderPlus && agentSummaries.length > 0 && (
+          <Button variant="outline" size="sm" onClick={handleExportProductivity}>
+            <Download className="mr-2 h-4 w-4" /> Export Productivity
+          </Button>
+        )}
       </div>
 
       {/* Summary cards */}
       <div className="grid gap-4 md:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg Tasks Planned</CardTitle>
-            <Target className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{totalPlanned}</div>
-            <p className="text-xs text-muted-foreground">across all agents</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Tasks Completed</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-green-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{totalCompleted}</div>
-            <p className="text-xs text-muted-foreground">{totalPlanned > 0 ? Math.round((totalCompleted / totalPlanned) * 100) : 0}% completion</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">On-Time Rate</CardTitle>
-            <Clock className="h-4 w-4 text-blue-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{onTimeRate}%</div>
-            <p className="text-xs text-muted-foreground">{totalOnTime} of {totalCompleted} on time</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg Productivity</CardTitle>
-            <TrendingUp className="h-4 w-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{avgScore}%</div>
-            <p className="text-xs text-muted-foreground">team average</p>
-          </CardContent>
-        </Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-sm font-medium">Tasks Planned</CardTitle><Target className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">{totalPlanned}</div><p className="text-xs text-muted-foreground">across all agents</p></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-sm font-medium">Tasks Completed</CardTitle><CheckCircle2 className="h-4 w-4 text-green-500" /></CardHeader><CardContent><div className="text-2xl font-bold">{totalCompleted}</div><p className="text-xs text-muted-foreground">{totalPlanned > 0 ? Math.round((totalCompleted / totalPlanned) * 100) : 0}% completion</p></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-sm font-medium">On-Time Rate</CardTitle><Clock className="h-4 w-4 text-blue-500" /></CardHeader><CardContent><div className="text-2xl font-bold">{onTimeRate}%</div><p className="text-xs text-muted-foreground">{totalOnTime} of {totalCompleted} on time</p></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-sm font-medium">Avg Productivity</CardTitle><TrendingUp className="h-4 w-4 text-primary" /></CardHeader><CardContent><div className="text-2xl font-bold">{avgScore}%</div><p className="text-xs text-muted-foreground">team average</p></CardContent></Card>
       </div>
+
+      {/* Utilization Card */}
+      <UtilizationCard />
 
       {/* Trend chart */}
       {trendData.length > 0 && (
         <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Productivity Trend</CardTitle>
-          </CardHeader>
+          <CardHeader><CardTitle className="text-sm">Productivity Trend</CardTitle></CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={250}>
               <LineChart data={trendData}>
@@ -263,9 +205,7 @@ export function ProductivityKPIView() {
 
       {/* Per-agent breakdown */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-sm">Agent Breakdown</CardTitle>
-        </CardHeader>
+        <CardHeader><CardTitle className="text-sm">Agent Breakdown</CardTitle></CardHeader>
         <CardContent>
           {agentSummaries.length === 0 ? (
             <p className="text-center py-8 text-muted-foreground">No productivity data available for this period</p>
@@ -289,20 +229,9 @@ export function ProductivityKPIView() {
                     <TableCell className="text-right">{agent.tasksPlanned}</TableCell>
                     <TableCell className="text-right">{agent.tasksCompleted}</TableCell>
                     <TableCell className="text-right">{agent.tasksOnTime}</TableCell>
-                    <TableCell className="text-right">
-                      {agent.tasksOverdue > 0 ? (
-                        <Badge variant="destructive" className="text-xs">{agent.tasksOverdue}</Badge>
-                      ) : '0'}
-                    </TableCell>
+                    <TableCell className="text-right">{agent.tasksOverdue > 0 ? <Badge variant="destructive" className="text-xs">{agent.tasksOverdue}</Badge> : '0'}</TableCell>
                     <TableCell className="text-right">{agent.tasksRolledOver}</TableCell>
-                    <TableCell className="text-right">
-                      <Badge
-                        variant={agent.productivityScore >= 80 ? 'default' : agent.productivityScore >= 60 ? 'secondary' : 'destructive'}
-                        className="text-xs"
-                      >
-                        {agent.productivityScore}%
-                      </Badge>
-                    </TableCell>
+                    <TableCell className="text-right"><Badge variant={agent.productivityScore >= 80 ? 'default' : agent.productivityScore >= 60 ? 'secondary' : 'destructive'} className="text-xs">{agent.productivityScore}%</Badge></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -314,9 +243,7 @@ export function ProductivityKPIView() {
       {/* Duration comparison */}
       {agentSummaries.some(a => a.estimatedMinutes > 0 || a.actualMinutes > 0) && (
         <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Estimated vs Actual Duration (minutes)</CardTitle>
-          </CardHeader>
+          <CardHeader><CardTitle className="text-sm">Estimated vs Actual Duration (minutes)</CardTitle></CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={250}>
               <BarChart data={agentSummaries.map(a => ({ name: a.name, estimated: a.estimatedMinutes, actual: a.actualMinutes }))}>

@@ -1072,42 +1072,6 @@ export type Database = {
         }
         Relationships: []
       }
-      daily_game_plan_history: {
-        Row: {
-          after_state: Json | null
-          before_state: Json | null
-          changed_at: string
-          changed_by: string | null
-          event_type: string
-          id: string
-          plan_id: string | null
-          task_id: string | null
-          user_id: string
-        }
-        Insert: {
-          after_state?: Json | null
-          before_state?: Json | null
-          changed_at?: string
-          changed_by?: string | null
-          event_type: string
-          id?: string
-          plan_id?: string | null
-          task_id?: string | null
-          user_id: string
-        }
-        Update: {
-          after_state?: Json | null
-          before_state?: Json | null
-          changed_at?: string
-          changed_by?: string | null
-          event_type?: string
-          id?: string
-          plan_id?: string | null
-          task_id?: string | null
-          user_id?: string
-        }
-        Relationships: []
-      }
       data_flow_logs: {
         Row: {
           created_at: string | null
@@ -2287,6 +2251,36 @@ export type Database = {
         }
         Relationships: []
       }
+      shift_schedules: {
+        Row: {
+          created_at: string | null
+          created_by: string | null
+          id: string
+          shift_date: string
+          shift_end: string
+          shift_start: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          created_by?: string | null
+          id?: string
+          shift_date: string
+          shift_end: string
+          shift_start: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          created_by?: string | null
+          id?: string
+          shift_date?: string
+          shift_end?: string
+          shift_start?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       sla_rules: {
         Row: {
           affected_attribute: string
@@ -2624,6 +2618,7 @@ export type Database = {
           description: string | null
           id: string
           priority: Database["public"]["Enums"]["ticket_priority"]
+          screenshot_url: string | null
           status: Database["public"]["Enums"]["ticket_status"]
           subject: string
           submitted_by: string
@@ -2641,6 +2636,7 @@ export type Database = {
           description?: string | null
           id?: string
           priority?: Database["public"]["Enums"]["ticket_priority"]
+          screenshot_url?: string | null
           status?: Database["public"]["Enums"]["ticket_status"]
           subject: string
           submitted_by: string
@@ -2658,6 +2654,7 @@ export type Database = {
           description?: string | null
           id?: string
           priority?: Database["public"]["Enums"]["ticket_priority"]
+          screenshot_url?: string | null
           status?: Database["public"]["Enums"]["ticket_status"]
           subject?: string
           submitted_by?: string
@@ -3167,7 +3164,7 @@ export type Database = {
           class_consumption_this_month: number
           class_consumption_total: number
           cm_name: string
-          fixed_status: string | null
+          fixed_status: string
           follow_up_status: string
           id: string
           last_contact_date: string
