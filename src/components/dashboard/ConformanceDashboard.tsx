@@ -2,9 +2,13 @@ import { useState, useEffect } from 'react';
 import { CheckCircle, Circle, Coffee, UtensilsCrossed, Users, Headphones, MonitorOff, Clock, Activity, ListChecks, Target } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
+import { format, subDays } from 'date-fns';
 
 type UserStatusType = 'unavailable' | 'available' | 'coaching' | 'break_15' | 'lunch_60' | 'management_activity';
 
@@ -26,12 +30,25 @@ interface TeamMemberStatus {
 }
 
 interface ConformanceSummary {
+  assignedTotal: number;
   tasksCompleted: number;
-  tasksTotal: number;
   conformanceRate: number;
-  tasksOnTime: number;
+  startedOnTime: number;
+  closedOnTime: number;
   tasksRescheduled: number;
   productivityScore: number;
+}
+
+interface UserConformanceSummary {
+  userId: string;
+  name: string;
+  assignedTotal: number;
+  startedOnTimeCount: number;
+  startedOnTimeRate: number;
+  closedOnTimeCount: number;
+  closedOnTimeRate: number;
+  completedCount: number;
+  completedRate: number;
 }
 
 interface StatusSummary {
@@ -44,13 +61,15 @@ interface StatusSummary {
 }
 
 export function ConformanceDashboard() {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  const [range, setRange] = useState<'7' | '30'>('7');
   const [teamStatus, setTeamStatus] = useState<TeamMemberStatus[]>([]);
+  const [userConformanceRows, setUserConformanceRows] = useState<UserConformanceSummary[]>([]);
   const [statusSummary, setStatusSummary] = useState<StatusSummary>({
     available: 0, unavailable: 0, coaching: 0, break: 0, lunch: 0, total: 0
   });
   const [conformance, setConformance] = useState<ConformanceSummary>({
-    tasksCompleted: 0, tasksTotal: 0, conformanceRate: 0, tasksOnTime: 0, tasksRescheduled: 0, productivityScore: 0
+    assignedTotal: 0, tasksCompleted: 0, conformanceRate: 0, startedOnTime: 0, closedOnTime: 0, tasksRescheduled: 0, productivityScore: 0
   });
 
   useEffect(() => {
@@ -72,6 +91,10 @@ export function ConformanceDashboard() {
       supabase.removeChannel(channel);
     };
   }, [user]);
+
+  useEffect(() => {
+    fetchTaskConformance();
+  }, [range, user?.id]);
 
   const fetchTeamStatus = async () => {
     // Fetch all user statuses with profile info
@@ -121,33 +144,107 @@ export function ConformanceDashboard() {
   };
 
   const fetchTaskConformance = async () => {
-    // Get today's date
-    const today = new Date().toISOString().split('T')[0];
-    
-    // Fetch tasks from daily game plan for today with additional fields
+    if (!user?.id) return;
+
+    const startDate = format(subDays(new Date(), parseInt(range)), 'yyyy-MM-dd');
+
+    let memberIds: string[] = [];
+    if (role === 'senior_agent' || role === 'coach') {
+      const { data } = await supabase.rpc('get_small_team_members', { _user_id: user.id });
+      memberIds = data || [];
+    } else {
+      const { data: teamId } = await supabase.rpc('get_user_team_id', { _user_id: user.id });
+      if (teamId) {
+        const { data } = await supabase.rpc('get_team_member_ids', { _team_id: teamId });
+        memberIds = data || [];
+      }
+    }
+
+    if (memberIds.length === 0) {
+      setUserConformanceRows([]);
+      setConformance({
+        assignedTotal: 0,
+        tasksCompleted: 0,
+        conformanceRate: 0,
+        startedOnTime: 0,
+        closedOnTime: 0,
+        tasksRescheduled: 0,
+        productivityScore: 0,
+      });
+      return;
+    }
+
     const { data: tasks } = await supabase
       .from('game_plan_tasks')
-      .select('id, status, completed_at, is_overdue, rolled_from_date')
-      .gte('created_at', `${today}T00:00:00`)
-      .lte('created_at', `${today}T23:59:59`);
+      .select('id, user_id, status, created_at, scheduled_time, actual_start_time, due_at, completed_at, rolled_from_date')
+      .in('user_id', memberIds)
+      .gte('created_at', `${startDate}T00:00:00`);
 
-    if (tasks) {
-      const completed = tasks.filter(t => t.status === 'completed').length;
-      const total = tasks.length;
-      const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
-      const onTime = tasks.filter(t => t.status === 'completed' && !t.is_overdue).length;
-      const rescheduled = tasks.filter(t => t.rolled_from_date !== null).length;
-      const productivityScore = completed > 0 ? Math.round((onTime / completed) * 100) : 0;
-      
-      setConformance({
-        tasksCompleted: completed,
-        tasksTotal: total,
-        conformanceRate: rate,
-        tasksOnTime: onTime,
-        tasksRescheduled: rescheduled,
-        productivityScore
+    const { data: profiles } = await supabase
+      .from('profiles_public')
+      .select('user_id, name')
+      .in('user_id', memberIds);
+
+    const nameMap = new Map((profiles || []).map(p => [p.user_id, p.name || 'Unknown']));
+    const userMap = new Map<string, UserConformanceSummary>();
+
+    for (const memberId of memberIds) {
+      userMap.set(memberId, {
+        userId: memberId,
+        name: nameMap.get(memberId) || 'Unknown',
+        assignedTotal: 0,
+        startedOnTimeCount: 0,
+        startedOnTimeRate: 0,
+        closedOnTimeCount: 0,
+        closedOnTimeRate: 0,
+        completedCount: 0,
+        completedRate: 0,
       });
     }
+
+    for (const task of tasks || []) {
+      const row = userMap.get(task.user_id);
+      if (!row) continue;
+
+      row.assignedTotal += 1;
+
+      if (task.actual_start_time && task.scheduled_time && new Date(task.actual_start_time) <= new Date(task.scheduled_time)) {
+        row.startedOnTimeCount += 1;
+      }
+
+      if (task.completed_at && task.due_at && new Date(task.completed_at) <= new Date(task.due_at)) {
+        row.closedOnTimeCount += 1;
+      }
+
+      if (task.status === 'completed') {
+        row.completedCount += 1;
+      }
+    }
+
+    const rows = Array.from(userMap.values()).map((row) => ({
+      ...row,
+      startedOnTimeRate: row.assignedTotal > 0 ? Math.round((row.startedOnTimeCount / row.assignedTotal) * 100) : 0,
+      closedOnTimeRate: row.assignedTotal > 0 ? Math.round((row.closedOnTimeCount / row.assignedTotal) * 100) : 0,
+      completedRate: row.assignedTotal > 0 ? Math.round((row.completedCount / row.assignedTotal) * 100) : 0,
+    }));
+
+    setUserConformanceRows(rows.sort((a, b) => b.completedRate - a.completedRate));
+
+    const assignedTotal = rows.reduce((sum, row) => sum + row.assignedTotal, 0);
+    const completed = rows.reduce((sum, row) => sum + row.completedCount, 0);
+    const startedOnTime = rows.reduce((sum, row) => sum + row.startedOnTimeCount, 0);
+    const closedOnTime = rows.reduce((sum, row) => sum + row.closedOnTimeCount, 0);
+    const rescheduled = (tasks || []).filter(t => t.rolled_from_date !== null).length;
+
+    setConformance({
+      assignedTotal,
+      tasksCompleted: completed,
+      conformanceRate: assignedTotal > 0 ? Math.round((completed / assignedTotal) * 100) : 0,
+      startedOnTime,
+      closedOnTime,
+      tasksRescheduled: rescheduled,
+      productivityScore: completed > 0 ? Math.round((closedOnTime / completed) * 100) : 0,
+    });
   };
 
   const formatDuration = (startTime: string) => {
@@ -171,8 +268,17 @@ export function ConformanceDashboard() {
       <div>
         <h2 className="text-xl font-semibold mb-4">Conformance Dashboard</h2>
         <p className="text-muted-foreground text-sm mb-6">
-          Task completion from Daily Game Plan and real-time team status
+          Task conformance + SLA adherence with real-time team status
         </p>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button variant={range === '7' ? 'default' : 'outline'} size="sm" onClick={() => setRange('7')}>
+          Last 7 Days
+        </Button>
+        <Button variant={range === '30' ? 'default' : 'outline'} size="sm" onClick={() => setRange('30')}>
+          Last 30 Days
+        </Button>
       </div>
 
       {/* Task Conformance */}
@@ -195,7 +301,7 @@ export function ConformanceDashboard() {
                 {conformance.conformanceRate}%
               </div>
               <span className="text-muted-foreground text-sm">
-                ({conformance.tasksCompleted} of {conformance.tasksTotal} tasks)
+                ({conformance.tasksCompleted} of {conformance.assignedTotal} tasks)
               </span>
             </div>
             <Progress value={conformance.conformanceRate} className="h-3 mt-4" />
@@ -254,15 +360,73 @@ export function ConformanceDashboard() {
             <div className="flex gap-4 text-sm text-muted-foreground">
               <span className="flex items-center gap-1">
                 <CheckCircle className="h-3 w-3 text-emerald-500" />
-                On-time: {conformance.tasksOnTime}
+                Started on-time: {conformance.startedOnTime}
               </span>
               <span className="flex items-center gap-1">
                 <Clock className="h-3 w-3 text-amber-500" />
-                Rescheduled: {conformance.tasksRescheduled}
+                Closed on-time: {conformance.closedOnTime}
               </span>
             </div>
           </div>
           <Progress value={conformance.productivityScore} className="h-2 mt-4" />
+          <p className="text-xs text-muted-foreground mt-2">
+            Rescheduled tasks: {conformance.tasksRescheduled}
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm">Per-User Conformance Breakdown</CardTitle>
+          <CardDescription>Assigned totals and SLA outcomes by task owner</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {userConformanceRows.length === 0 ? (
+            <p className="text-center py-8 text-muted-foreground">No conformance data available for this period</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Owner</TableHead>
+                  <TableHead className="text-right">Assigned</TableHead>
+                  <TableHead className="text-right">Started On-Time</TableHead>
+                  <TableHead className="text-right">Start SLA Rate</TableHead>
+                  <TableHead className="text-right">Closed On-Time</TableHead>
+                  <TableHead className="text-right">Close SLA Rate</TableHead>
+                  <TableHead className="text-right">Completed</TableHead>
+                  <TableHead className="text-right">Completion Rate</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {userConformanceRows.map((row) => (
+                  <TableRow key={row.userId}>
+                    <TableCell className="font-medium">{row.name}</TableCell>
+                    <TableCell className="text-right">{row.assignedTotal}</TableCell>
+                    <TableCell className="text-right">{row.startedOnTimeCount}</TableCell>
+                    <TableCell className="text-right">{row.startedOnTimeRate}%</TableCell>
+                    <TableCell className="text-right">{row.closedOnTimeCount}</TableCell>
+                    <TableCell className="text-right">{row.closedOnTimeRate}%</TableCell>
+                    <TableCell className="text-right">{row.completedCount}</TableCell>
+                    <TableCell className="text-right">
+                      <Badge variant={row.completedRate >= 80 ? 'default' : row.completedRate >= 60 ? 'secondary' : 'destructive'}>
+                        {row.completedRate}%
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                <TableRow>
+                  <TableCell className="font-semibold">Totals</TableCell>
+                  <TableCell className="text-right font-semibold">{conformance.assignedTotal}</TableCell>
+                  <TableCell className="text-right font-semibold">{conformance.startedOnTime}</TableCell>
+                  <TableCell className="text-right font-semibold">{conformance.assignedTotal > 0 ? Math.round((conformance.startedOnTime / conformance.assignedTotal) * 100) : 0}%</TableCell>
+                  <TableCell className="text-right font-semibold">{conformance.closedOnTime}</TableCell>
+                  <TableCell className="text-right font-semibold">{conformance.assignedTotal > 0 ? Math.round((conformance.closedOnTime / conformance.assignedTotal) * 100) : 0}%</TableCell>
+                  <TableCell className="text-right font-semibold">{conformance.tasksCompleted}</TableCell>
+                  <TableCell className="text-right font-semibold">{conformance.conformanceRate}%</TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
