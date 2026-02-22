@@ -22,6 +22,7 @@ import { QuickPlanDialog } from '@/components/planner/QuickPlanDialog';
 import { EditTaskDialog } from '@/components/planner/EditTaskDialog';
 import { DeleteTaskDialog } from '@/components/planner/DeleteTaskDialog';
 import { DeletePlanDialog } from '@/components/planner/DeletePlanDialog';
+import { PlanHistoryTab } from '@/components/planner/PlanHistoryTab';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import {
   Dialog,
@@ -284,7 +285,7 @@ export default function Planner() {
   };
 
   const fetchPlanHistory = async (planId: string) => {
-    const { data, error } = await (supabase as any)
+    const { data, error } = await supabase
       .from('daily_game_plan_history')
       .select('*')
       .eq('plan_id', planId)
@@ -568,7 +569,7 @@ export default function Planner() {
         if (planError) throw planError;
         planId = newPlan.id;
 
-        await (supabase as any).from('daily_game_plan_history').insert({
+        await supabase.from('daily_game_plan_history').insert({
           plan_id: planId,
           task_id: null,
           user_id: effectiveUserId,
@@ -719,7 +720,7 @@ export default function Planner() {
         if (planError) throw planError;
         planId = newPlan.id;
 
-        await (supabase as any).from('daily_game_plan_history').insert({
+        await supabase.from('daily_game_plan_history').insert({
           plan_id: planId,
           task_id: null,
           user_id: authUser.id,
@@ -1342,6 +1343,10 @@ export default function Planner() {
             <CalendarDays className="h-4 w-4 mr-1" />
             Calendar
           </TabsTrigger>
+          <TabsTrigger value="plan-history">
+            <Clock className="h-4 w-4 mr-1" />
+            Plan History
+          </TabsTrigger>
         </TabsList>
 
         {/* MY PLAN TAB */}
@@ -1626,6 +1631,11 @@ export default function Planner() {
             selectedDate={calendarDate}
             onDateChange={(date) => setCalendarDate(date)}
           />
+        </TabsContent>
+
+        {/* PLAN HISTORY TAB */}
+        <TabsContent value="plan-history">
+          <PlanHistoryTab />
         </TabsContent>
       </Tabs>
     </div>

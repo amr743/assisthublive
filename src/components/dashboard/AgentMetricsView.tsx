@@ -76,12 +76,13 @@ export function AgentMetricsView() {
     targetClassConsumption: number;
   } | null>(null);
   const [ticketCounts, setTicketCounts] = useState<TicketCount>({ openCoaching: 0, myRequests: 0 });
-  const [selfScores, setSelfScores] = useState({ productivity: 0, conformance: 0 });
+  const [selfScores, setSelfScores] = useState({ productivity: 0, conformance: 0, utilization: -1 });
 
   useEffect(() => {
     if (user) {
       fetchMetrics();
       fetchTicketCounts();
+      fetchSelfScores();
     }
   }, [user]);
 
@@ -142,6 +143,102 @@ export function AgentMetricsView() {
     });
   };
 
+  const fetchSelfScores = async () => {
+    if (!user) return;
+
+    try {
+      // 1. Try task_productivity_metrics first
+      const { data: metricsRow } = await (supabase as any)
+        .from('task_productivity_metrics')
+        .select('productivity_score, tasks_completed, tasks_planned, tasks_on_time')
+        .eq('user_id', user.id)
+        .order('metric_date', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      let productivity = 0;
+      let conformance = 0;
+
+      if (metricsRow && metricsRow.tasks_planned > 0) {
+        productivity = Number(metricsRow.productivity_score) || 
+          (metricsRow.tasks_completed / metricsRow.tasks_planned) * 100;
+        conformance = (metricsRow.tasks_on_time / metricsRow.tasks_planned) * 100;
+      } else {
+        // Fallback: compute from today's game_plan_tasks
+        const today = new Date().toISOString().split('T')[0];
+        const { data: todayPlan } = await supabase
+          .from('daily_game_plans')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('plan_date', today)
+          .maybeSingle();
+
+        if (todayPlan) {
+          const { data: tasks } = await supabase
+            .from('game_plan_tasks')
+            .select('status, scheduled_time, actual_start_time')
+            .eq('plan_id', todayPlan.id);
+
+          if (tasks && tasks.length > 0) {
+            const completed = tasks.filter(t => t.status === 'completed').length;
+            productivity = (completed / tasks.length) * 100;
+
+            const onTime = tasks.filter(t => {
+              if (!t.scheduled_time || !t.actual_start_time) return false;
+              const scheduled = t.scheduled_time;
+              const started = new Date(t.actual_start_time);
+              const startedTime = `${String(started.getHours()).padStart(2, '0')}:${String(started.getMinutes()).padStart(2, '0')}`;
+              return startedTime <= scheduled;
+            }).length;
+            conformance = (onTime / tasks.length) * 100;
+          }
+        }
+      }
+
+      // 2. Utilization: shift_schedules + user_status
+      let utilization = -1; // -1 = N/A
+      const today = new Date().toISOString().split('T')[0];
+      const { data: shift } = await supabase
+        .from('shift_schedules')
+        .select('shift_start, shift_end')
+        .eq('user_id', user.id)
+        .eq('shift_date', today)
+        .maybeSingle();
+
+      if (shift) {
+        const [startH, startM] = shift.shift_start.split(':').map(Number);
+        const [endH, endM] = shift.shift_end.split(':').map(Number);
+        const shiftMinutes = (endH * 60 + endM) - (startH * 60 + startM);
+
+        if (shiftMinutes > 0) {
+          // Get current status to calculate time spent
+          const { data: statusData } = await (supabase as any)
+            .from('user_status')
+            .select('status, status_started_at')
+            .eq('user_id', user.id)
+            .maybeSingle();
+
+          // Simple estimation: if in a productive status, count time from shift start
+          const productiveStatuses = ['available', 'coaching', 'management_activity'];
+          if (statusData && productiveStatuses.includes(statusData.status)) {
+            const now = new Date();
+            const shiftStart = new Date();
+            shiftStart.setHours(startH, startM, 0, 0);
+            const elapsedMinutes = Math.max(0, (now.getTime() - shiftStart.getTime()) / 60000);
+            // Rough: assume productive for 70% of elapsed time as baseline
+            utilization = Math.min(100, (elapsedMinutes / shiftMinutes) * 100 * 0.7);
+          } else {
+            utilization = 0;
+          }
+        }
+      }
+
+      setSelfScores({ productivity, conformance, utilization });
+    } catch (err) {
+      console.error('Error fetching self scores:', err);
+    }
+  };
+
   const handleGenerateReview = () => {
     // Navigate to review generation or trigger function
     console.log('Generate review');
@@ -173,7 +270,7 @@ export function AgentMetricsView() {
       </div>
 
       {/* KPI Cards Row */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <MetricCard
           title="AVG CLASS CONSUMPTION"
           value={`${metrics.avgClassConsumption.toFixed(1)}%`}
@@ -185,6 +282,24 @@ export function AgentMetricsView() {
           value={`${metrics.sopCompliance.toFixed(1)}%`}
           subtitle="Average across all SOPs"
           progress={metrics.sopCompliance}
+        />
+        <MetricCard
+          title="PRODUCTIVITY"
+          value={`${selfScores.productivity.toFixed(0)}%`}
+          subtitle="Tasks completed / total"
+          progress={selfScores.productivity}
+        />
+        <MetricCard
+          title="CONFORMANCE"
+          value={`${selfScores.conformance.toFixed(0)}%`}
+          subtitle="Tasks started on time"
+          progress={selfScores.conformance}
+        />
+        <MetricCard
+          title="UTILIZATION"
+          value={selfScores.utilization < 0 ? 'N/A' : `${selfScores.utilization.toFixed(0)}%`}
+          subtitle={selfScores.utilization < 0 ? 'No shift schedule' : 'Productive time / shift'}
+          progress={selfScores.utilization < 0 ? 0 : selfScores.utilization}
         />
       </div>
 
