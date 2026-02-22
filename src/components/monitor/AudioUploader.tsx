@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Upload, FileAudio, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -7,7 +7,7 @@ import { toast } from '@/hooks/use-toast';
 import { useMonitorAudio } from '@/contexts/MonitorAudioContext';
 
 interface AudioUploaderProps {
-  onAudioUploaded: (url: string, fileName: string, storagePath: string) => void;
+  onAudioUploaded: (url: string, fileName: string, storagePath: string, contentType: string, originalName: string) => void;
   existingUrl?: string;
 }
 
@@ -19,6 +19,13 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
   );
   const { setAudioSource, clearAudio } = useMonitorAudio();
 
+  useEffect(() => {
+    if (existingUrl) {
+      setUploadedFile({ name: 'Existing recording', url: existingUrl });
+      setAudioSource(existingUrl, 'Existing recording');
+    }
+  }, [existingUrl, setAudioSource]);
+
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(true);
@@ -29,17 +36,15 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
     setIsDragging(false);
   }, []);
 
-  const getSignedUrl = async (fileName: string): Promise<string | null> => {
-    const { data, error } = await supabase.storage
-      .from('audit-uploads')
-      .createSignedUrl(fileName, 14400); // 4-hour expiry for long audit sessions
-
-    if (error) {
-      console.error('Error creating signed URL:', error);
-      return null;
+  const fetchSignedUrl = async (storagePath: string): Promise<string | null> => {
+    const res = await fetch(`/api/audio-url?path=${encodeURIComponent(storagePath)}`);
+    if (!res.ok) {
+      const message = await res.text();
+      throw new Error(message || 'Failed to get signed URL');
     }
 
-    return data.signedUrl;
+    const { url } = await res.json();
+    return url;
   };
 
   const uploadFile = async (file: File) => {
@@ -66,26 +71,27 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
     try {
       const { data: { user } } = await supabase.auth.getUser();
       const userId = user?.id || 'anonymous';
-      const fileName = `${userId}/${Date.now()}-${file.name}`;
+      const storagePath = `${userId}/${Date.now()}-${file.name}`;
 
       const { error: uploadError } = await supabase.storage
         .from('audit-uploads')
-        .upload(fileName, file);
+        .upload(storagePath, file, {
+          contentType: file.type,
+          upsert: false,
+        });
 
       if (uploadError) throw uploadError;
 
-      const signedUrl = await getSignedUrl(fileName);
-      
+      const signedUrl = await fetchSignedUrl(storagePath);
+
       if (!signedUrl) {
         throw new Error('Failed to generate secure URL');
       }
 
       setUploadedFile({ name: file.name, url: signedUrl });
-      onAudioUploaded(signedUrl, file.name, fileName);
-      
-      // Set audio in persistent context so it plays across tab switches
+      onAudioUploaded(signedUrl, file.name, storagePath, file.type, file.name);
       setAudioSource(signedUrl, file.name);
-      
+
       toast({
         title: 'Audio uploaded',
         description: 'File uploaded successfully. Use the player bar to control playback.',
@@ -116,7 +122,7 @@ export function AudioUploader({ onAudioUploaded, existingUrl }: AudioUploaderPro
 
   const clearFile = () => {
     setUploadedFile(null);
-    onAudioUploaded('', '', '');
+    onAudioUploaded('', '', '', '', '');
     clearAudio();
   };
 
