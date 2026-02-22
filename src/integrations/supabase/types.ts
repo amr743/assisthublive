@@ -2624,6 +2624,7 @@ export type Database = {
           description: string | null
           id: string
           priority: Database["public"]["Enums"]["ticket_priority"]
+          screenshot_url: string | null
           status: Database["public"]["Enums"]["ticket_status"]
           subject: string
           submitted_by: string
@@ -2641,6 +2642,7 @@ export type Database = {
           description?: string | null
           id?: string
           priority?: Database["public"]["Enums"]["ticket_priority"]
+          screenshot_url?: string | null
           status?: Database["public"]["Enums"]["ticket_status"]
           subject: string
           submitted_by: string
@@ -2658,6 +2660,7 @@ export type Database = {
           description?: string | null
           id?: string
           priority?: Database["public"]["Enums"]["ticket_priority"]
+          screenshot_url?: string | null
           status?: Database["public"]["Enums"]["ticket_status"]
           subject?: string
           submitted_by?: string

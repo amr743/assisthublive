@@ -13,23 +13,13 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { TicketScreenshotUploader } from '@/components/tickets/TicketScreenshotUploader';
+import { createTicketFormSchema, ticketTypeLabels } from '@/lib/ticketForm';
 
-const ticketSchema = z.object({
-  ticket_type: z.string().min(1, 'Ticket type is required'),
-  priority: z.enum(['low', 'medium', 'high', 'urgent']),
-  subject: z.string().min(1, 'Subject is required'),
-  description: z.string().optional(),
-  screenshot_url: z.string().optional(),
-});
+const ticketSchema = createTicketFormSchema(true);
 
 type TicketFormData = z.infer<typeof ticketSchema>;
 
-const ticketTypes = [
-  'Escalation',
-  'Agent Request',
-  'Customer Request',
-  'Department Consultation',
-];
+const ticketTypes = Object.entries(ticketTypeLabels);
 
 interface SubmitTicketDialogProps {
   customerId?: string;
@@ -43,10 +33,13 @@ export function SubmitTicketDialog({ customerId, callId }: SubmitTicketDialogPro
   const form = useForm<TicketFormData>({
     resolver: zodResolver(ticketSchema),
     defaultValues: {
-      ticket_type: '',
+      ticket_type: 'escalation',
       priority: 'medium',
       subject: '',
       description: '',
+      screenshot_url: undefined,
+      customer_id: customerId || null,
+      customer_reference: '',
     },
   });
 
@@ -61,17 +54,30 @@ export function SubmitTicketDialog({ customerId, callId }: SubmitTicketDialogPro
     }
 
     try {
-      const { error } = await supabase
-        .from('tickets')
-        .insert({
-          customer_id: customerId || null,
-          call_id: callId || null,
-          submitted_by: user.id,
-          ticket_type: data.ticket_type,
-          priority: data.priority,
-          subject: data.subject,
-          description: data.description || null,
-        });
+      let resolvedCustomerId = customerId || data.customer_id || null;
+
+      if (!resolvedCustomerId && data.customer_reference) {
+        const { data: customer, error: customerError } = await supabase
+          .from('customers')
+          .select('id')
+          .eq('student_id', data.customer_reference)
+          .maybeSingle();
+
+        if (customerError) throw customerError;
+        if (!customer) throw new Error('Customer reference was not found');
+        resolvedCustomerId = customer.id;
+      }
+
+      const { error } = await supabase.from('tickets').insert({
+        customer_id: resolvedCustomerId,
+        call_id: callId || null,
+        submitted_by: user.id,
+        ticket_type: data.ticket_type,
+        priority: data.priority,
+        subject: data.subject,
+        description: data.description,
+        screenshot_url: data.screenshot_url || null,
+      });
 
       if (error) throw error;
 
@@ -127,8 +133,8 @@ export function SubmitTicketDialog({ customerId, callId }: SubmitTicketDialogPro
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {ticketTypes.map((type) => (
-                          <SelectItem key={type} value={type}>{type}</SelectItem>
+                        {ticketTypes.map(([value, label]) => (
+                          <SelectItem key={value} value={value}>{label}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -161,6 +167,20 @@ export function SubmitTicketDialog({ customerId, callId }: SubmitTicketDialogPro
                 )}
               />
             </div>
+
+            <FormField
+              control={form.control}
+              name="customer_reference"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Customer Reference (Student ID)</FormLabel>
+                  <FormControl>
+                    <Input placeholder="Required if no customer is linked" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <FormField
               control={form.control}
