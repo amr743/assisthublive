@@ -1,53 +1,98 @@
 
 
-## Add Task Comments Feature
+## Internal Chat System -- Sidebar Tab (Teams/Lark Style)
 
-Allow all users to add comments on tasks in their daily plan. Comments will be stored in a new database table and displayed inline on each task card.
+Add a full-page "Team Chat" tab accessible from the left sidebar for all users, providing real-time internal messaging between team members.
 
-### 1. New Database Table: `task_comments`
+### 1. Database Tables (Migration)
 
-```text
-task_comments
-  id              UUID PRIMARY KEY DEFAULT gen_random_uuid()
-  task_id         UUID NOT NULL (references game_plan_tasks)
-  user_id         UUID NOT NULL
-  comment_text    TEXT NOT NULL
-  created_at      TIMESTAMPTZ DEFAULT now()
-```
+**`chat_conversations`**
+- `id` UUID PK
+- `name` TEXT (nullable, for group chats)
+- `is_group` BOOLEAN DEFAULT false
+- `created_by` UUID NOT NULL
+- `created_at` TIMESTAMPTZ DEFAULT now()
+- `updated_at` TIMESTAMPTZ DEFAULT now()
+
+**`chat_participants`**
+- `id` UUID PK
+- `conversation_id` UUID FK to chat_conversations ON DELETE CASCADE
+- `user_id` UUID NOT NULL
+- `joined_at` TIMESTAMPTZ DEFAULT now()
+- `last_read_at` TIMESTAMPTZ DEFAULT now()
+- UNIQUE(conversation_id, user_id)
+
+**`chat_messages`**
+- `id` UUID PK
+- `conversation_id` UUID FK to chat_conversations ON DELETE CASCADE
+- `sender_id` UUID NOT NULL
+- `content` TEXT NOT NULL
+- `created_at` TIMESTAMPTZ DEFAULT now()
+
+**Security definer function:** `is_chat_participant(conv_id UUID)` -- returns true if auth.uid() is in chat_participants for that conversation. Avoids RLS recursion.
 
 **RLS Policies:**
-- Users can view comments on tasks they own or that are in their hierarchy
-- All authenticated users can insert comments (with user_id = auth.uid())
-- Users can delete their own comments
-- Admin can manage all comments
+- Participants can view/insert messages in their conversations
+- Users can create conversations and add participants
+- Users can view conversations they participate in
+- Users can update their own `last_read_at`
 
-### 2. Task Card Comment Section (Planner page)
+**Realtime:** Enable `chat_messages` for Supabase Realtime
 
-Each task card in `renderTaskCard` will get a collapsible comments section:
-- A "Comments (N)" toggle button below the task metadata
-- When expanded, shows existing comments with commenter name and timestamp
-- An inline text input + "Add" button for posting new comments
-- Comments are loaded on-demand when the section is expanded
-- Works for both the user's own plan and readonly team plan views (readonly users can still comment)
+**Indexes:** On `chat_messages(conversation_id, created_at)` and `chat_participants(user_id)`
 
-### 3. Comment Component
+### 2. Sidebar Navigation Entry
 
-**New file: `src/components/planner/TaskComments.tsx`**
-- Standalone component that takes a `taskId` prop
-- Fetches comments from `task_comments` joined with `profiles` for commenter names
-- Handles adding new comments
-- Shows comments in chronological order with relative timestamps
+Add "Team Chat" to the sidebar under the **Tools** group, accessible to ALL roles:
+- Icon: `MessageCircle` (from lucide-react)
+- URL: `/team-chat`
+- Slug: `team-chat`
+
+### 3. Full-Page Chat Interface (`/team-chat`)
+
+A full-page layout similar to Teams/Lark with a two-panel design:
+
+**Left panel (~300px):**
+- "New Chat" button at the top
+- List of existing conversations sorted by most recent message
+- Each item shows: participant names, last message preview, timestamp, unread badge
+- Search/filter conversations
+
+**Right panel (remaining space):**
+- Chat header with participant name(s) and conversation info
+- Scrollable message thread showing sender name, avatar initials, timestamp, and message content
+- Messages grouped by date
+- Text input at the bottom with Enter-to-send and a Send button
+- Real-time updates via Supabase Realtime subscription
+
+**New Chat flow:**
+- Opens a dialog/panel to search and select users from `profiles`
+- Select one user for 1-on-1, or multiple for group chat
+- Creating a conversation checks if a 1-on-1 already exists to avoid duplicates
 
 ### Technical Details
 
 **Database Migration:**
-- Create `task_comments` table with foreign key to `game_plan_tasks`
-- Add RLS policies
-- Add index on `task_id` for fast lookups
+- Create 3 tables with RLS
+- Create `is_chat_participant` security definer function
+- Add realtime publication for `chat_messages`
+- Add performance indexes
 
-**Files Modified:**
-- `src/pages/Planner.tsx` -- Import and render `TaskComments` in `renderTaskCard`
+**Access Control Changes:**
+- `src/lib/accessControl.ts` -- Add `'team-chat': ALL_STANDARD_ROLES` to TAB_ACCESS and ROUTE_ROLE_ACCESS
+
+**Sidebar Changes:**
+- `src/components/layout/AppSidebar.tsx` -- Add Team Chat nav item to toolsNavItems array
+
+**Translation Changes:**
+- `src/i18n/translations.ts` -- Add `nav.teamChat` entries for EN and ZH
+
+**Routing Changes:**
+- `src/App.tsx` -- Add `/team-chat` route with lazy-loaded TeamChat page
 
 **New Files:**
-- `src/components/planner/TaskComments.tsx` -- Comment list + input component
+- `src/pages/TeamChat.tsx` -- Main page with two-panel layout (conversation list + message view)
+- `src/components/chat/ChatConversationList.tsx` -- Conversation list with unread counts and last message preview
+- `src/components/chat/ChatMessageView.tsx` -- Message thread with real-time updates and send input
+- `src/components/chat/NewChatDialog.tsx` -- User search dialog to start new conversations
 
