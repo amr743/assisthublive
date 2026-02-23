@@ -31,6 +31,7 @@ const Planner = lazy(() => import('./pages/Planner'));
 const SystemSettings = lazy(() => import('./pages/SystemSettings'));
 const SharePointDatabase = lazy(() => import('./pages/SharePointDatabase'));
 const MyCustomers = lazy(() => import('./pages/MyCustomers'));
+const TeamChat = lazy(() => import('./pages/TeamChat'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const queryClient = new QueryClient();
@@ -39,6 +40,7 @@ const protectedRoutes = [
   { path: '/', Page: Dashboard },
   { path: '/start-live-call', Page: StartLiveCall },
   { path: '/my-customers', Page: MyCustomers },
+  { path: '/team-chat', Page: TeamChat },
   { path: '/customer/:id', Page: CustomerProfile },
   { path: '/monitor', Page: Monitor },
   { path: '/metrics-dashboard', Page: MetricsDashboard },

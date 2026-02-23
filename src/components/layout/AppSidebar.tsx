@@ -3,6 +3,7 @@ import {
   PhoneCall,
   Monitor,
   BarChart3, 
+  MessageCircle,
   Star,
   Heart,
   Ticket,
@@ -70,6 +71,7 @@ const navTranslationKeys: Record<string, string> = {
   'metrics-dashboard': 'nav.metricsDashboard',
   'web-rater': 'nav.webRater',
   'coaching-hub': 'nav.coachingHub',
+  'team-chat': 'nav.teamChat',
   'tickets': 'nav.tickets',
   'audit-history': 'nav.auditHistory',
   'customer-feedback': 'nav.customerFeedback',
@@ -108,6 +110,7 @@ const mainNavItems: NavItem[] = [
 ];
 
 const toolsNavItems: NavItem[] = [
+  { title: 'Team Chat', url: '/team-chat', icon: MessageCircle, slug: 'team-chat' },
   { title: 'Audit History', url: '/audit-history', icon: History, slug: 'audit-history' },
   { title: 'Customer Feedback', url: '/customer-feedback', icon: MessageSquare, slug: 'customer-feedback' },
   { title: 'Knowledge Base', url: '/knowledge-base', icon: BookOpen, slug: 'knowledge-base' },
