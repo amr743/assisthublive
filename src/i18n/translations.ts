@@ -21,6 +21,7 @@ export const translations: Record<Language, Record<string, string>> = {
     'nav.myDailyWorkflow': 'My Daily Workflow',
     'nav.systemSettings': 'System Settings',
     'nav.sharepointDatabase': 'SharePoint Database',
+    'nav.teamChat': 'Team Chat',
     
     // Settings
     'settings.appearance': 'Appearance',
@@ -313,6 +314,7 @@ export const translations: Record<Language, Record<string, string>> = {
     'nav.myDailyWorkflow': '我的日常工作流程',
     'nav.systemSettings': '系统设置',
     'nav.sharepointDatabase': 'SharePoint数据库',
+    'nav.teamChat': '团队聊天',
     
     // Settings
     'settings.appearance': '外观',

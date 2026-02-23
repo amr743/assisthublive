@@ -18,6 +18,7 @@ const ALL_STANDARD_ROLES: AppRole[] = [
 
 export const TAB_ACCESS: Record<string, AppRole[]> = {
   dashboard: ALL_STANDARD_ROLES,
+  'team-chat': ALL_STANDARD_ROLES,
   'start-live-call': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   'my-customers': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
   monitor: ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
@@ -38,6 +39,7 @@ export const TAB_ACCESS: Record<string, AppRole[]> = {
 
 export const ROUTE_ROLE_ACCESS: Record<string, AppRole[]> = {
   '/': TAB_ACCESS.dashboard,
+  '/team-chat': TAB_ACCESS['team-chat'],
   '/start-live-call': TAB_ACCESS['start-live-call'],
   '/my-customers': TAB_ACCESS['my-customers'],
   '/customer/:id': TAB_ACCESS['my-customers'],
