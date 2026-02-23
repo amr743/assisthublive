@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Search, ExternalLink, Phone, AlertTriangle, TrendingUp, Lock, Unlock } from 'lucide-react';
+import { Users, Search, ExternalLink, Phone, AlertTriangle, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -50,7 +50,6 @@ export default function MyCustomers() {
   const [poolFilter, setPoolFilter] = useState<string>('all');
   const [sortField, setSortField] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [fixedStatusMap, setFixedStatusMap] = useState<Record<string, string | null>>({});
   const [remarkCache, setRemarkCache] = useState<Record<string, { text: string; date: string } | null>>({});
 
   const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
@@ -83,10 +82,7 @@ export default function MyCustomers() {
       setCustomers(rows);
       setFilteredCustomers(rows);
 
-      // Batch-fetch fixed_status for all student IDs
-      if (rows.length > 0) {
-        fetchFixedStatuses(rows.map(c => c.student_id));
-      }
+      // Fixed status no longer required from leads_database
     } catch (error: any) {
       console.error('Error fetching customers:', error);
       toast.error('Failed to load customers');
@@ -95,23 +91,7 @@ export default function MyCustomers() {
     }
   };
 
-  const fetchFixedStatuses = async (studentIds: string[]) => {
-    const statusMap: Record<string, string | null> = {};
-    // Fetch in batches of 20
-    for (let i = 0; i < studentIds.length; i += 20) {
-      const batch = studentIds.slice(i, i + 20);
-      const { data } = await supabase
-        .from('leads_database' as any)
-        .select('student_id, fixed_status')
-        .in('student_id', batch);
-      if (data) {
-        for (const row of data as any[]) {
-          statusMap[row.student_id] = row.fixed_status || null;
-        }
-      }
-    }
-    setFixedStatusMap(statusMap);
-  };
+  // Fixed status fetch removed - column no longer exists
 
   const fetchLastRemark = useCallback(async (customerId: string) => {
     if (remarkCache[customerId] !== undefined) return;
@@ -180,14 +160,6 @@ export default function MyCustomers() {
     return <Badge variant="outline">{consumption}</Badge>;
   };
 
-  const getFixedBadge = (studentId: string) => {
-    const status = fixedStatusMap[studentId];
-    if (!status) return <Badge variant="outline" className="text-[10px] px-1.5">N/A</Badge>;
-    if (status.toLowerCase() === 'fixed') {
-      return <Badge className="bg-green-500/10 text-green-600 border-green-500/30 text-[10px] px-1.5"><Lock className="h-3 w-3 mr-0.5" />Fixed</Badge>;
-    }
-    return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px] px-1.5"><Unlock className="h-3 w-3 mr-0.5" />Unfixed</Badge>;
-  };
 
   const handleSort = (field: string) => {
     if (sortField === field) {
@@ -339,7 +311,7 @@ export default function MyCustomers() {
                     <TableHead>Pool</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
-                    <TableHead>Status</TableHead>
+                    
                     <TableHead className="cursor-pointer" onClick={() => handleSort('updated_at')}>
                       Last Updated {sortField === 'updated_at' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
@@ -385,9 +357,6 @@ export default function MyCustomers() {
                             {formatPotential(customer.potential)}
                           </Badge>
                         ) : '—'}
-                      </TableCell>
-                      <TableCell onClick={(e) => e.stopPropagation()}>
-                        {getFixedBadge(customer.student_id)}
                       </TableCell>
                       <TableCell onClick={(e) => e.stopPropagation()}>
                         <HoverCard openDelay={200}>

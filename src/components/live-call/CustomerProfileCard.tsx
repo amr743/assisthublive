@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp, Lock, Unlock } from 'lucide-react';
+import { useState } from 'react';
+import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,23 +48,6 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
   const [isEditingBehavior, setIsEditingBehavior] = useState(false);
   const [behaviorRemark, setBehaviorRemark] = useState(customer.behavior_remark || '');
   const [isSaving, setIsSaving] = useState(false);
-  const [fixedStatus, setFixedStatus] = useState<string | null>(null);
-
-  // Fetch fixed_status from leads_database
-  useEffect(() => {
-    const fetchFixedStatus = async () => {
-      try {
-        const { data, error } = await supabase
-          .rpc('search_lead_by_student_id', { _student_id: customer.student_id });
-        if (!error && data && data.length > 0) {
-          setFixedStatus(data[0].fixed_status || null);
-        }
-      } catch (err) {
-        console.error('Error fetching fixed status:', err);
-      }
-    };
-    fetchFixedStatus();
-  }, [customer.student_id]);
 
   const handleSaveBehavior = async () => {
     setIsSaving(true);
@@ -96,13 +79,6 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
     }
   };
 
-  const getFixedBadge = () => {
-    if (!fixedStatus) return <Badge variant="outline">N/A</Badge>;
-    if (fixedStatus.toLowerCase() === 'fixed') {
-      return <Badge className="bg-green-500/10 text-green-600 border-green-500/30"><Lock className="h-3 w-3 mr-1" />Fixed</Badge>;
-    }
-    return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30"><Unlock className="h-3 w-3 mr-1" />Unfixed</Badge>;
-  };
 
   return (
     <Card>
@@ -157,10 +133,6 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <p className="text-xs text-muted-foreground mb-1">Pool</p>
             {getPoolBadge(customer.class_consumption_pct)}
-          </div>
-          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
-            <p className="text-xs text-muted-foreground mb-1">Status</p>
-            {getFixedBadge()}
           </div>
         </div>
 
