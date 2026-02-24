@@ -25,6 +25,7 @@ const TYPE_ICONS: Record<string, string> = {
   ticket_assigned: '🎫',
   coaching_booked: '🎯',
   follow_up_due: '📞',
+  chat_message: '💬',
   system: '🔔',
 };
 
