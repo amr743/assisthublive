@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Search, ExternalLink, Phone, AlertTriangle, TrendingUp } from 'lucide-react';
+import { Users, Search, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -308,11 +308,10 @@ export default function MyCustomers() {
                     <TableHead>Pool</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
-                    
+                    <TableHead>Fixed Schedule</TableHead>
                     <TableHead className="cursor-pointer" onClick={() => handleSort('updated_at')}>
                       Last Updated {sortField === 'updated_at' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
-                    <TableHead>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -356,6 +355,13 @@ export default function MyCustomers() {
                           </Badge>
                         ) : '—'}
                       </TableCell>
+                      <TableCell>
+                        {customer.follow_up_plan ? (
+                          <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Yes</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-muted-foreground">No</Badge>
+                        )}
+                      </TableCell>
                       <TableCell onClick={(e) => e.stopPropagation()}>
                         <HoverCard openDelay={200}>
                           <HoverCardTrigger asChild>
@@ -384,28 +390,6 @@ export default function MyCustomers() {
                             </div>
                           </HoverCardContent>
                         </HoverCard>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => navigate(`/customer/${customer.id}`)}
-                            title="View Profile"
-                          >
-                            <ExternalLink className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => navigate(`/start-live-call?customerId=${customer.id}&callType=follow_up`)}
-                            title="Start Call"
-                          >
-                            <Phone className="h-4 w-4" />
-                          </Button>
-                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
