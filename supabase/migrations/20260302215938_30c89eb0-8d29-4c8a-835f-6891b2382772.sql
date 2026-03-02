@@ -1,0 +1,1 @@
+ALTER TABLE public.customers ADD COLUMN fixed_schedule_data jsonb DEFAULT '{}'::jsonb;

@@ -1062,6 +1062,7 @@ export type Database = {
           class_consumption_pct: number | null
           created_at: string
           created_by: string
+          fixed_schedule_data: Json | null
           follow_up_day: string | null
           follow_up_plan: Database["public"]["Enums"]["follow_up_plan"] | null
           follow_up_time: string | null
@@ -1085,6 +1086,7 @@ export type Database = {
           class_consumption_pct?: number | null
           created_at?: string
           created_by: string
+          fixed_schedule_data?: Json | null
           follow_up_day?: string | null
           follow_up_plan?: Database["public"]["Enums"]["follow_up_plan"] | null
           follow_up_time?: string | null
@@ -1108,6 +1110,7 @@ export type Database = {
           class_consumption_pct?: number | null
           created_at?: string
           created_by?: string
+          fixed_schedule_data?: Json | null
           follow_up_day?: string | null
           follow_up_plan?: Database["public"]["Enums"]["follow_up_plan"] | null
           follow_up_time?: string | null
