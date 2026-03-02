@@ -170,8 +170,6 @@ export default function MyCustomers() {
     }
   };
 
-  const incompleteCount = customers.filter(isIncomplete).length;
-
   return (
     <div className="space-y-6">
       <div>
@@ -203,7 +201,6 @@ export default function MyCustomers() {
                 <SelectItem value="0">Zero Pool</SelectItem>
                 <SelectItem value="1-7">Pool 1-7</SelectItem>
                 <SelectItem value="8+">Pool 8+</SelectItem>
-                <SelectItem value="incomplete">⚠ Incomplete Profiles</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -211,7 +208,7 @@ export default function MyCustomers() {
       </Card>
 
       {/* Stats */}
-      <div className="grid gap-4 sm:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
@@ -223,17 +220,17 @@ export default function MyCustomers() {
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Zero Pool</CardTitle>
+            <CardTitle className="text-sm font-medium">Fixed Schedule</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-destructive">
-              {customers.filter(c => (c.class_consumption_pct ?? 0) === 0).length}
+            <div className="text-2xl font-bold text-primary">
+              {customers.filter(c => c.follow_up_plan != null).length}
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pool 1-7</CardTitle>
+            <CardTitle className="text-sm font-medium">IUR</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-amber-600">
@@ -246,31 +243,12 @@ export default function MyCustomers() {
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pool 8+</CardTitle>
+            <CardTitle className="text-sm font-medium">Zero Pool</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-green-600">
-              {customers.filter(c => (c.class_consumption_pct ?? 0) >= 8).length}
+            <div className="text-2xl font-bold text-destructive">
+              {customers.filter(c => (c.class_consumption_pct ?? 0) === 0).length}
             </div>
-          </CardContent>
-        </Card>
-        <Card className={incompleteCount > 0 ? 'border-amber-500/50' : ''}>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Incomplete</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-amber-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-amber-600">{incompleteCount}</div>
-            {incompleteCount > 0 && (
-              <Button
-                variant="link"
-                size="sm"
-                className="p-0 h-auto text-xs text-amber-600"
-                onClick={() => setPoolFilter('incomplete')}
-              >
-                Show incomplete
-              </Button>
-            )}
           </CardContent>
         </Card>
       </div>
