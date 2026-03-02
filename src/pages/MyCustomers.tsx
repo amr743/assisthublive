@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Search, TrendingUp } from 'lucide-react';
+import { Users, Search, TrendingUp, Snowflake } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -31,6 +31,7 @@ interface CustomerRow {
   updated_at: string;
   class_consumption_last_month?: number | null;
   has_fixed_schedule?: boolean;
+  freeze_months?: string[];
 }
 
 const isIncomplete = (c: CustomerRow) =>
@@ -74,7 +75,7 @@ export default function MyCustomers() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months')
         .order('updated_at', { ascending: false })
         .limit(500);
 
@@ -225,7 +226,7 @@ export default function MyCustomers() {
       </Card>
 
       {/* Stats */}
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-5">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
@@ -265,6 +266,21 @@ export default function MyCustomers() {
           <CardContent>
             <div className="text-2xl font-bold text-destructive">
               {customers.filter(c => (c.class_consumption_pct ?? 0) === 0).length}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Freeze</CardTitle>
+            <Snowflake className="h-4 w-4 text-blue-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-blue-500">
+              {customers.filter(c => {
+                const now = new Date();
+                const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+                return (c.freeze_months || []).includes(currentMonth);
+              }).length}
             </div>
           </CardContent>
         </Card>
