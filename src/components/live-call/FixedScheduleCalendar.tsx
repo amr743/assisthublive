@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, X, Plus, Repeat } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -15,9 +16,22 @@ interface ClassEntry {
   date: string;
   time: string;
   label: string;
+  isRecurring?: boolean;
+}
+
+interface RecurringRule {
+  day: string; // 'Monday', 'Tuesday', etc.
+  startTime: string;
+  endTime: string;
 }
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+// JS getDay(): 0=Sun,1=Mon,...6=Sat → map to our weekday index
+const JS_DAY_TO_WEEKDAY: Record<number, string> = {
+  0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday',
+  4: 'Thursday', 5: 'Friday', 6: 'Saturday',
+};
 
 const TIME_OPTIONS = [
   '08:00', '08:30', '09:00', '09:30', '10:00', '10:30',
@@ -44,12 +58,17 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
   const [hasFixedSchedule, setHasFixedSchedule] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [classes, setClasses] = useState<ClassEntry[]>([]);
+  const [manualClasses, setManualClasses] = useState<ClassEntry[]>([]);
   const [bookingDay, setBookingDay] = useState<string | null>(null);
   const [selectedTime, setSelectedTime] = useState('');
   const [selectedEndTime, setSelectedEndTime] = useState('');
 
-  // Load initial state from DB
+  // Recurring rules
+  const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
+  const [newRuleDay, setNewRuleDay] = useState('');
+  const [newRuleStart, setNewRuleStart] = useState('');
+  const [newRuleEnd, setNewRuleEnd] = useState('');
+
   useEffect(() => {
     const load = async () => {
       const { data } = await supabase
@@ -81,11 +100,33 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
   const daysInMonth = getDaysInMonth(year, month);
   const firstDay = getFirstDayOfWeek(year, month);
 
+  // Build recurring entries for the current month
+  const recurringEntries = useMemo(() => {
+    const entries: Record<string, ClassEntry> = {};
+    for (let d = 1; d <= daysInMonth; d++) {
+      const date = new Date(year, month, d);
+      const dayName = JS_DAY_TO_WEEKDAY[date.getDay()];
+      const matchingRules = recurringRules.filter(r => r.day === dayName);
+      if (matchingRules.length > 0) {
+        const rule = matchingRules[0];
+        const dateKey = formatDateKey(year, month, d);
+        entries[dateKey] = {
+          date: dateKey,
+          time: rule.startTime,
+          label: rule.endTime ? `${rule.startTime} – ${rule.endTime}` : rule.startTime,
+          isRecurring: true,
+        };
+      }
+    }
+    return entries;
+  }, [recurringRules, year, month, daysInMonth]);
+
+  // Merge manual + recurring (manual overrides recurring)
   const classMap = useMemo(() => {
-    const map: Record<string, ClassEntry> = {};
-    classes.forEach(c => { map[c.date] = c; });
+    const map: Record<string, ClassEntry> = { ...recurringEntries };
+    manualClasses.forEach(c => { map[c.date] = c; });
     return map;
-  }, [classes]);
+  }, [manualClasses, recurringEntries]);
 
   const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
   const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
@@ -103,12 +144,30 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
       time: selectedTime,
       label: selectedEndTime ? `${selectedTime} – ${selectedEndTime}` : selectedTime,
     };
-    setClasses(prev => [...prev.filter(c => c.date !== bookingDay), entry]);
+    setManualClasses(prev => [...prev.filter(c => c.date !== bookingDay), entry]);
     setBookingDay(null);
   };
 
   const removeClass = (dateKey: string) => {
-    setClasses(prev => prev.filter(c => c.date !== dateKey));
+    setManualClasses(prev => prev.filter(c => c.date !== dateKey));
+  };
+
+  const addRecurringRule = () => {
+    if (!newRuleDay || !newRuleStart) return;
+    // Check for duplicate day
+    if (recurringRules.some(r => r.day === newRuleDay)) {
+      toast.error(`A recurring schedule for ${newRuleDay} already exists`);
+      return;
+    }
+    setRecurringRules(prev => [...prev, { day: newRuleDay, startTime: newRuleStart, endTime: newRuleEnd }]);
+    setNewRuleDay('');
+    setNewRuleStart('');
+    setNewRuleEnd('');
+    toast.success(`Recurring schedule added for every ${newRuleDay}`);
+  };
+
+  const removeRecurringRule = (day: string) => {
+    setRecurringRules(prev => prev.filter(r => r.day !== day));
   };
 
   const monthLabel = currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -150,8 +209,79 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
       </CardHeader>
 
       {hasFixedSchedule === 'yes' && (
-        <CardContent className="pt-0">
-          <div className="flex items-center justify-between mb-3">
+        <CardContent className="pt-0 space-y-4">
+          {/* Recurring Schedule Section */}
+          <div className="p-3 border rounded-lg bg-muted/30 space-y-3">
+            <div className="flex items-center gap-2">
+              <Repeat className="h-4 w-4 text-primary" />
+              <p className="text-sm font-semibold">Weekly Recurring Schedule</p>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Set a recurring day and time — it will auto-fill across the entire month.
+            </p>
+
+            {/* Existing rules */}
+            {recurringRules.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {recurringRules.map(rule => (
+                  <Badge key={rule.day} variant="secondary" className="gap-1 pl-2 pr-1 py-1">
+                    <span className="text-xs font-medium">
+                      {rule.day} • {rule.endTime ? `${rule.startTime} – ${rule.endTime}` : rule.startTime}
+                    </span>
+                    <button onClick={() => removeRecurringRule(rule.day)} className="ml-1 hover:text-destructive">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            {/* Add new rule */}
+            <div className="flex items-end gap-2 flex-wrap">
+              <div className="space-y-1">
+                <label className="text-[10px] text-muted-foreground">Day</label>
+                <Select value={newRuleDay} onValueChange={setNewRuleDay}>
+                  <SelectTrigger className="h-8 w-[120px] text-xs">
+                    <SelectValue placeholder="Select day" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WEEKDAYS.filter(d => !recurringRules.some(r => r.day === d)).map(d => (
+                      <SelectItem key={d} value={d}>{d}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] text-muted-foreground">Start</label>
+                <Select value={newRuleStart} onValueChange={setNewRuleStart}>
+                  <SelectTrigger className="h-8 w-[100px] text-xs">
+                    <SelectValue placeholder="Start" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] text-muted-foreground">End</label>
+                <Select value={newRuleEnd} onValueChange={setNewRuleEnd}>
+                  <SelectTrigger className="h-8 w-[100px] text-xs">
+                    <SelectValue placeholder="End" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TIME_OPTIONS.filter(t => t > newRuleStart).map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button size="sm" className="h-8 gap-1 text-xs" disabled={!newRuleDay || !newRuleStart} onClick={addRecurringRule}>
+                <Plus className="h-3 w-3" />
+                Add
+              </Button>
+            </div>
+          </div>
+
+          {/* Month navigation */}
+          <div className="flex items-center justify-between">
             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={prevMonth}>
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -161,6 +291,7 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
             </Button>
           </div>
 
+          {/* Calendar grid */}
           <div className="border rounded-lg overflow-hidden">
             <div className="grid grid-cols-7 bg-muted/50 border-b">
               {WEEKDAYS.map(d => (
@@ -170,9 +301,9 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
               ))}
             </div>
 
-            {weeks.map((week, wi) => (
+            {weeks.map((wk, wi) => (
               <div key={wi} className="grid grid-cols-7 border-b last:border-b-0">
-                {week.map((day, di) => {
+                {wk.map((day, di) => {
                   const dateKey = day ? formatDateKey(year, month, day) : '';
                   const entry = day ? classMap[dateKey] : null;
                   const isToday = day && dateKey === formatDateKey(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
@@ -190,12 +321,15 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
 
                           {entry ? (
                             <div className="mt-0.5">
-                              <div className="flex items-center gap-0.5 bg-primary/10 text-primary rounded px-1 py-0.5">
+                              <div className={`flex items-center gap-0.5 rounded px-1 py-0.5 ${entry.isRecurring ? 'bg-accent/50 text-accent-foreground' : 'bg-primary/10 text-primary'}`}>
+                                {entry.isRecurring && <Repeat className="h-2 w-2 shrink-0" />}
                                 <Clock className="h-2.5 w-2.5 shrink-0" />
                                 <span className="text-[9px] font-medium truncate">{entry.label}</span>
-                                <button onClick={() => removeClass(dateKey)} className="ml-auto shrink-0 hover:text-destructive">
-                                  <X className="h-2.5 w-2.5" />
-                                </button>
+                                {!entry.isRecurring && (
+                                  <button onClick={() => removeClass(dateKey)} className="ml-auto shrink-0 hover:text-destructive">
+                                    <X className="h-2.5 w-2.5" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           ) : (
