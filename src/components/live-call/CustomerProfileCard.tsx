@@ -73,7 +73,7 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
     try {
       const { data, error } = await supabase
         .from('customers')
-        .update({ freeze_months: updated } as any)
+        .update({ freeze_months: updated })
         .eq('id', customer.id)
         .select()
         .single();
@@ -94,7 +94,7 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
     try {
       const { data, error } = await supabase
         .from('customers')
-        .update({ freeze_months: updated } as any)
+        .update({ freeze_months: updated })
         .eq('id', customer.id)
         .select()
         .single();

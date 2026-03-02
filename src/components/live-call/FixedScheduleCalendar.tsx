@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, X, Plus, Repeat, Snowflake } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, X, Plus, Repeat, Snowflake, Save, Loader2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -21,14 +21,18 @@ interface ClassEntry {
 }
 
 interface RecurringRule {
-  day: string; // 'Monday', 'Tuesday', etc.
+  day: string;
   startTime: string;
   endTime: string;
 }
 
+interface FixedScheduleData {
+  recurringRules: RecurringRule[];
+  manualClasses: ClassEntry[];
+}
+
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-// JS getDay(): 0=Sun,1=Mon,...6=Sat → map to our weekday index
 const JS_DAY_TO_WEEKDAY: Record<number, string> = {
   0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday',
   4: 'Thursday', 5: 'Friday', 6: 'Saturday',
@@ -58,13 +62,14 @@ function formatDateKey(year: number, month: number, day: number) {
 export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedScheduleCalendarProps) {
   const [hasFixedSchedule, setHasFixedSchedule] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [manualClasses, setManualClasses] = useState<ClassEntry[]>([]);
   const [bookingDay, setBookingDay] = useState<string | null>(null);
   const [selectedTime, setSelectedTime] = useState('');
   const [selectedEndTime, setSelectedEndTime] = useState('');
 
-  // Recurring rules
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
   const [newRuleDay, setNewRuleDay] = useState('');
   const [newRuleStart, setNewRuleStart] = useState('');
@@ -72,27 +77,58 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
 
   useEffect(() => {
     const load = async () => {
-      const { data } = await supabase
-        .from('customers')
-        .select('has_fixed_schedule')
-        .eq('id', customerId)
-        .single();
-      if (data) {
-        setHasFixedSchedule((data as any).has_fixed_schedule ? 'yes' : 'no');
+      try {
+        const { data } = await supabase
+          .from('customers')
+          .select('has_fixed_schedule, fixed_schedule_data')
+          .eq('id', customerId)
+          .single();
+        if (data) {
+          setHasFixedSchedule(data.has_fixed_schedule ? 'yes' : 'no');
+          const scheduleData = data.fixed_schedule_data as unknown as FixedScheduleData | null;
+          if (scheduleData) {
+            setRecurringRules(scheduleData.recurringRules || []);
+            setManualClasses(scheduleData.manualClasses || []);
+          }
+        }
+      } catch (error) {
+        console.error('Load fixed schedule error:', error);
+      } finally {
+        setIsLoading(false);
       }
-      setIsLoading(false);
     };
     load();
   }, [customerId]);
 
   const handleToggle = async (value: string) => {
     setHasFixedSchedule(value);
-    const { error } = await supabase
-      .from('customers')
-      .update({ has_fixed_schedule: value === 'yes' } as any)
-      .eq('id', customerId);
-    if (error) {
+    try {
+      const { error } = await supabase
+        .from('customers')
+        .update({ has_fixed_schedule: value === 'yes' })
+        .eq('id', customerId);
+      if (error) throw error;
+    } catch {
       toast.error('Failed to update fixed schedule status');
+    }
+  };
+
+  const saveScheduleData = async () => {
+    setIsSaving(true);
+    try {
+      const scheduleData: FixedScheduleData = { recurringRules, manualClasses };
+      const { error } = await supabase
+        .from('customers')
+        .update({ fixed_schedule_data: scheduleData as any })
+        .eq('id', customerId);
+      if (error) throw error;
+      setHasUnsavedChanges(false);
+      toast.success('Schedule saved successfully');
+    } catch (error) {
+      console.error('Save schedule error:', error);
+      toast.error('Failed to save schedule');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -101,7 +137,6 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
   const daysInMonth = getDaysInMonth(year, month);
   const firstDay = getFirstDayOfWeek(year, month);
 
-  // Build recurring entries for the current month
   const recurringEntries = useMemo(() => {
     const entries: Record<string, ClassEntry> = {};
     for (let d = 1; d <= daysInMonth; d++) {
@@ -122,7 +157,6 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
     return entries;
   }, [recurringRules, year, month, daysInMonth]);
 
-  // Merge manual + recurring (manual overrides recurring)
   const classMap = useMemo(() => {
     const map: Record<string, ClassEntry> = { ...recurringEntries };
     manualClasses.forEach(c => { map[c.date] = c; });
@@ -147,15 +181,16 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
     };
     setManualClasses(prev => [...prev.filter(c => c.date !== bookingDay), entry]);
     setBookingDay(null);
+    setHasUnsavedChanges(true);
   };
 
   const removeClass = (dateKey: string) => {
     setManualClasses(prev => prev.filter(c => c.date !== dateKey));
+    setHasUnsavedChanges(true);
   };
 
   const addRecurringRule = () => {
     if (!newRuleDay || !newRuleStart) return;
-    // Check for duplicate day
     if (recurringRules.some(r => r.day === newRuleDay)) {
       toast.error(`A recurring schedule for ${newRuleDay} already exists`);
       return;
@@ -164,17 +199,17 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
     setNewRuleDay('');
     setNewRuleStart('');
     setNewRuleEnd('');
+    setHasUnsavedChanges(true);
     toast.success(`Recurring schedule added for every ${newRuleDay}`);
   };
 
   const removeRecurringRule = (day: string) => {
     setRecurringRules(prev => prev.filter(r => r.day !== day));
+    setHasUnsavedChanges(true);
   };
 
-  // Check if current month is frozen
   const currentMonthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
   const isFrozen = freezeMonths.includes(currentMonthKey);
-
   const monthLabel = currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
   const weeks: (number | null)[][] = [];
@@ -201,15 +236,23 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
             <CalendarDays className="h-5 w-5 text-primary" />
             Fixed Schedule
           </div>
-          <Select value={hasFixedSchedule} onValueChange={handleToggle}>
-            <SelectTrigger className="w-24 h-8 text-sm">
-              <SelectValue placeholder="Select" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="yes">Yes</SelectItem>
-              <SelectItem value="no">No</SelectItem>
-            </SelectContent>
-          </Select>
+          <div className="flex items-center gap-2">
+            {hasFixedSchedule === 'yes' && hasUnsavedChanges && (
+              <Button size="sm" className="h-8 gap-1" onClick={saveScheduleData} disabled={isSaving}>
+                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save
+              </Button>
+            )}
+            <Select value={hasFixedSchedule} onValueChange={handleToggle}>
+              <SelectTrigger className="w-24 h-8 text-sm">
+                <SelectValue placeholder="Select" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="yes">Yes</SelectItem>
+                <SelectItem value="no">No</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardTitle>
       </CardHeader>
 
@@ -225,7 +268,6 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
               Set a recurring day and time — it will auto-fill across the entire month.
             </p>
 
-            {/* Existing rules */}
             {recurringRules.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {recurringRules.map(rule => (
@@ -241,7 +283,6 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
               </div>
             )}
 
-            {/* Add new rule */}
             <div className="flex items-end gap-2 flex-wrap">
               <div className="space-y-1">
                 <label className="text-[10px] text-muted-foreground">Day</label>
@@ -382,6 +423,16 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
               </div>
             ))}
           </div>
+
+          {/* Bottom save button */}
+          {hasUnsavedChanges && (
+            <div className="flex justify-end pt-2">
+              <Button onClick={saveScheduleData} disabled={isSaving} className="gap-2">
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save Schedule
+              </Button>
+            </div>
+          )}
         </CardContent>
       )}
 
