@@ -47,6 +47,13 @@ const getPoolBadge = (consumption: number | null) => {
   return <Badge variant="outline">{consumption}</Badge>;
 };
 
+const getSupabaseErrorMessage = (error: unknown, fallback: string) => {
+  if (error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string') {
+    return (error as { message: string }).message;
+  }
+  return fallback;
+};
+
 const MONTH_OPTIONS = [
   '2025-01', '2025-02', '2025-03', '2025-04', '2025-05', '2025-06',
   '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12',
@@ -77,12 +84,18 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
         .eq('id', customer.id)
         .select()
         .single();
+
       if (error) throw error;
+
       onUpdate(data as Customer);
       setSelectedMonth('');
       toast({ title: 'Freeze Added', description: `Frozen for ${formatMonthLabel(selectedMonth)}` });
-    } catch {
-      toast({ title: 'Error', description: 'Failed to add freeze', variant: 'destructive' });
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: getSupabaseErrorMessage(error, 'Failed to add freeze'),
+        variant: 'destructive',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -98,10 +111,16 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
         .eq('id', customer.id)
         .select()
         .single();
+
       if (error) throw error;
+
       onUpdate(data as Customer);
-    } catch {
-      toast({ title: 'Error', description: 'Failed to remove freeze', variant: 'destructive' });
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: getSupabaseErrorMessage(error, 'Failed to remove freeze'),
+        variant: 'destructive',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -201,13 +220,19 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
         .eq('id', customer.id)
         .select()
         .single();
+
       if (error) throw error;
+
       onUpdate(data as Customer);
       onDone();
-      toast({ title: "Saved", description: "Profile updated successfully" });
+      toast({ title: 'Saved', description: 'Profile updated successfully' });
     } catch (error) {
       console.error('Update error:', error);
-      toast({ title: "Error", description: "Failed to update profile", variant: "destructive" });
+      toast({
+        title: 'Error',
+        description: getSupabaseErrorMessage(error, 'Failed to update profile'),
+        variant: 'destructive',
+      });
     } finally {
       setIsSaving(false);
     }
