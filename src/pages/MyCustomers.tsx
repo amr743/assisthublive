@@ -29,6 +29,7 @@ interface CustomerRow {
   potential: string | null;
   created_by: string;
   updated_at: string;
+  class_consumption_last_month?: number | null;
 }
 
 const isIncomplete = (c: CustomerRow) =>
@@ -77,12 +78,27 @@ export default function MyCustomers() {
         .limit(500);
 
       if (error) throw error;
-      // Cast to include potential which may not be in generated types yet
       const rows = (data || []) as unknown as CustomerRow[];
-      setCustomers(rows);
-      setFilteredCustomers(rows);
 
-      // Fixed status no longer required from leads_database
+      // Fetch class_consumption_this_month from leads_database for all student_ids
+      const studentIds = rows.map(r => r.student_id);
+      const { data: leadsData } = await supabase
+        .from('leads_database')
+        .select('student_id, class_consumption_this_month')
+        .in('student_id', studentIds);
+
+      const leadsMap: Record<string, number | null> = {};
+      (leadsData || []).forEach((l: any) => {
+        leadsMap[l.student_id] = l.class_consumption_this_month;
+      });
+
+      const enrichedRows = rows.map(r => ({
+        ...r,
+        class_consumption_last_month: leadsMap[r.student_id] ?? null,
+      }));
+
+      setCustomers(enrichedRows);
+      setFilteredCustomers(enrichedRows);
     } catch (error: any) {
       console.error('Error fetching customers:', error);
       toast.error('Failed to load customers');
@@ -286,6 +302,9 @@ export default function MyCustomers() {
                     <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_pct')}>
                       Consumption {sortField === 'class_consumption_pct' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_last_month')}>
+                      Consumption Last Month {sortField === 'class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
                     <TableHead>Pool</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
@@ -322,6 +341,7 @@ export default function MyCustomers() {
                       </TableCell>
                       <TableCell>{customer.student_level || '—'}</TableCell>
                       <TableCell>{customer.class_consumption_pct ?? '—'}</TableCell>
+                      <TableCell>{customer.class_consumption_last_month ?? '—'}</TableCell>
                       <TableCell>{getPoolBadge(customer.class_consumption_pct)}</TableCell>
                       <TableCell>
                         {customer.follow_up_plan ? (
