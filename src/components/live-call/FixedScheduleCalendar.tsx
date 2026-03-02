@@ -3,13 +3,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, X, Plus, Repeat } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, X, Plus, Repeat, Snowflake } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
 interface FixedScheduleCalendarProps {
   customerId: string;
+  freezeMonths?: string[];
 }
 
 interface ClassEntry {
@@ -54,7 +55,7 @@ function formatDateKey(year: number, month: number, day: number) {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps) {
+export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedScheduleCalendarProps) {
   const [hasFixedSchedule, setHasFixedSchedule] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -169,6 +170,10 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
   const removeRecurringRule = (day: string) => {
     setRecurringRules(prev => prev.filter(r => r.day !== day));
   };
+
+  // Check if current month is frozen
+  const currentMonthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const isFrozen = freezeMonths.includes(currentMonthKey);
 
   const monthLabel = currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
@@ -285,14 +290,22 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={prevMonth}>
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <span className="text-sm font-semibold">{monthLabel}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold">{monthLabel}</span>
+              {isFrozen && (
+                <Badge variant="secondary" className="gap-1 text-[10px]">
+                  <Snowflake className="h-3 w-3 text-blue-500" />
+                  Frozen
+                </Badge>
+              )}
+            </div>
             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={nextMonth}>
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
 
           {/* Calendar grid */}
-          <div className="border rounded-lg overflow-hidden">
+          <div className={`border rounded-lg overflow-hidden ${isFrozen ? 'opacity-40 pointer-events-none' : ''}`}>
             <div className="grid grid-cols-7 bg-muted/50 border-b">
               {WEEKDAYS.map(d => (
                 <div key={d} className="text-[10px] font-medium text-muted-foreground text-center py-1.5 border-r last:border-r-0">
