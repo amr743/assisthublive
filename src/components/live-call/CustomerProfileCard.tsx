@@ -64,7 +64,7 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
   const [open, setOpen] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const freezeMonths = (customer as any).freeze_months || [];
+  const freezeMonths = customer.freeze_months || [];
 
   const handleAddFreeze = async () => {
     if (!selectedMonth || freezeMonths.includes(selectedMonth)) return;
