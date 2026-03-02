@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Database, FileText, Upload, Download, Lock, Users, HardDrive, RefreshCw } from 'lucide-react';
 import { LeadsImporter } from '@/components/sharepoint/LeadsImporter';
+import { IURImporter } from '@/components/sharepoint/IURImporter';
 import { SyncHistoryPanel } from '@/components/sharepoint/SyncHistoryPanel';
 import { BackendStatsCard } from '@/components/sharepoint/BackendStatsCard';
 import { DataFlowMonitor } from '@/components/sharepoint/DataFlowMonitor';
@@ -208,7 +209,18 @@ export default function SharePointDatabase() {
 
         {isAdmin && (
           <TabsContent value="import">
-            <LeadsImporter />
+            <Tabs defaultValue="leads" className="space-y-4">
+              <TabsList>
+                <TabsTrigger value="leads">Leads Database</TabsTrigger>
+                <TabsTrigger value="iur">IUR Report</TabsTrigger>
+              </TabsList>
+              <TabsContent value="leads">
+                <LeadsImporter />
+              </TabsContent>
+              <TabsContent value="iur">
+                <IURImporter />
+              </TabsContent>
+            </Tabs>
           </TabsContent>
         )}
       </Tabs>

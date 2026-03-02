@@ -32,6 +32,7 @@ interface CustomerRow {
   class_consumption_last_month?: number | null;
   has_fixed_schedule?: boolean;
   freeze_months?: string[];
+  iur_unit?: string | null;
 }
 
 const isIncomplete = (c: CustomerRow) =>
@@ -75,7 +76,7 @@ export default function MyCustomers() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit')
         .order('updated_at', { ascending: false })
         .limit(500);
 
@@ -323,6 +324,7 @@ export default function MyCustomers() {
                       Consumption Last Month {sortField === 'class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
                     <TableHead>Pool</TableHead>
+                    <TableHead>IUR Unit</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
                     <TableHead>Fixed Schedule</TableHead>
@@ -359,6 +361,11 @@ export default function MyCustomers() {
                       <TableCell>{customer.class_consumption_pct ?? '—'}</TableCell>
                       <TableCell>{customer.class_consumption_last_month ?? '—'}</TableCell>
                       <TableCell>{getPoolBadge(customer.class_consumption_pct)}</TableCell>
+                      <TableCell>
+                        {customer.iur_unit ? (
+                          <Badge variant="outline" className="text-xs">{customer.iur_unit}</Badge>
+                        ) : '—'}
+                      </TableCell>
                       <TableCell>
                         {customer.follow_up_plan ? (
                           <Badge variant="outline">{customer.follow_up_plan} / {customer.follow_up_day || '—'}</Badge>
