@@ -1065,6 +1065,7 @@ export type Database = {
           follow_up_day: string | null
           follow_up_plan: Database["public"]["Enums"]["follow_up_plan"] | null
           follow_up_time: string | null
+          freeze_months: string[]
           goal_description: string | null
           goal_type: Database["public"]["Enums"]["goal_type"] | null
           has_fixed_schedule: boolean
@@ -1086,6 +1087,7 @@ export type Database = {
           follow_up_day?: string | null
           follow_up_plan?: Database["public"]["Enums"]["follow_up_plan"] | null
           follow_up_time?: string | null
+          freeze_months?: string[]
           goal_description?: string | null
           goal_type?: Database["public"]["Enums"]["goal_type"] | null
           has_fixed_schedule?: boolean
@@ -1107,6 +1109,7 @@ export type Database = {
           follow_up_day?: string | null
           follow_up_plan?: Database["public"]["Enums"]["follow_up_plan"] | null
           follow_up_time?: string | null
+          freeze_months?: string[]
           goal_description?: string | null
           goal_type?: Database["public"]["Enums"]["goal_type"] | null
           has_fixed_schedule?: boolean

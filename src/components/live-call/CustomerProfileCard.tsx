@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp } from 'lucide-react';
+import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp, Snowflake } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,128 @@ const getPoolBadge = (consumption: number | null) => {
   if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
   return <Badge variant="outline">{consumption}</Badge>;
 };
+
+const MONTH_OPTIONS = [
+  '2025-01', '2025-02', '2025-03', '2025-04', '2025-05', '2025-06',
+  '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12',
+  '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
+  '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12',
+];
+
+const formatMonthLabel = (m: string) => {
+  const [y, mo] = m.split('-');
+  const date = new Date(Number(y), Number(mo) - 1);
+  return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+};
+
+function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: Customer) => void }) {
+  const [open, setOpen] = useState(false);
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const freezeMonths = (customer as any).freeze_months || [];
+
+  const handleAddFreeze = async () => {
+    if (!selectedMonth || freezeMonths.includes(selectedMonth)) return;
+    setIsSaving(true);
+    const updated = [...freezeMonths, selectedMonth].sort();
+    try {
+      const { data, error } = await supabase
+        .from('customers')
+        .update({ freeze_months: updated } as any)
+        .eq('id', customer.id)
+        .select()
+        .single();
+      if (error) throw error;
+      onUpdate(data as Customer);
+      setSelectedMonth('');
+      toast({ title: 'Freeze Added', description: `Frozen for ${formatMonthLabel(selectedMonth)}` });
+    } catch {
+      toast({ title: 'Error', description: 'Failed to add freeze', variant: 'destructive' });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveFreeze = async (month: string) => {
+    setIsSaving(true);
+    const updated = freezeMonths.filter((m: string) => m !== month);
+    try {
+      const { data, error } = await supabase
+        .from('customers')
+        .update({ freeze_months: updated } as any)
+        .eq('id', customer.id)
+        .select()
+        .single();
+      if (error) throw error;
+      onUpdate(data as Customer);
+    } catch {
+      toast({ title: 'Error', description: 'Failed to remove freeze', variant: 'destructive' });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg cursor-pointer hover:bg-muted/80 transition-colors">
+          <Snowflake className={`h-4 w-4 mb-1 ${freezeMonths.length > 0 ? 'text-blue-500' : 'text-muted-foreground'}`} />
+          <p className="text-xs text-muted-foreground">Freeze</p>
+          <p className="font-semibold text-sm">{freezeMonths.length > 0 ? `${freezeMonths.length} mo` : '—'}</p>
+        </div>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Snowflake className="h-5 w-5 text-blue-500" />
+            Freeze Schedule
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Select months where this customer will not attend classes. Frozen months will be dimmed on the fixed schedule calendar.
+          </p>
+
+          {/* Active freezes */}
+          {freezeMonths.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-muted-foreground">Active Freezes</p>
+              <div className="flex flex-wrap gap-2">
+                {freezeMonths.map((m: string) => (
+                  <Badge key={m} variant="secondary" className="gap-1 pl-2 pr-1 py-1">
+                    <Snowflake className="h-3 w-3 text-blue-500" />
+                    <span className="text-xs">{formatMonthLabel(m)}</span>
+                    <button onClick={() => handleRemoveFreeze(m)} disabled={isSaving} className="ml-1 hover:text-destructive">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Add freeze */}
+          <div className="flex gap-2">
+            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+              <SelectTrigger className="flex-1">
+                <SelectValue placeholder="Select month to freeze" />
+              </SelectTrigger>
+              <SelectContent>
+                {MONTH_OPTIONS.filter(m => !freezeMonths.includes(m)).map(m => (
+                  <SelectItem key={m} value={m}>{formatMonthLabel(m)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button onClick={handleAddFreeze} disabled={!selectedMonth || isSaving}>
+              <Snowflake className="h-4 w-4 mr-1" />
+              Freeze
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -147,7 +270,7 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
           </div>
         </div>
 
-        {/* Student Level, Consumption & Pool */}
+        {/* Student Level, Consumption, Pool & Freeze */}
         <div className="grid grid-cols-4 gap-3">
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <GraduationCap className="h-4 w-4 text-primary mb-1" />
@@ -163,6 +286,7 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
             <p className="text-xs text-muted-foreground mb-1">Pool</p>
             {getPoolBadge(customer.class_consumption_pct)}
           </div>
+          <FreezeCard customer={customer} onUpdate={onUpdate} />
         </div>
 
         {/* Follow-up Plan - Editable */}

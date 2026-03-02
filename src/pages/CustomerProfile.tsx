@@ -134,7 +134,7 @@ export default function CustomerProfile() {
             remarks={remarks}
             onRemarksChange={setRemarks}
           />
-          <FixedScheduleCalendar customerId={customer.id} />
+          <FixedScheduleCalendar customerId={customer.id} freezeMonths={(customer as any).freeze_months || []} />
         </div>
       </div>
     </div>
