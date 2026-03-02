@@ -1070,6 +1070,7 @@ export type Database = {
           goal_type: Database["public"]["Enums"]["goal_type"] | null
           has_fixed_schedule: boolean
           id: string
+          iur_unit: string | null
           name: string
           phone: string
           pool_category: string | null
@@ -1092,6 +1093,7 @@ export type Database = {
           goal_type?: Database["public"]["Enums"]["goal_type"] | null
           has_fixed_schedule?: boolean
           id?: string
+          iur_unit?: string | null
           name: string
           phone: string
           pool_category?: string | null
@@ -1114,6 +1116,7 @@ export type Database = {
           goal_type?: Database["public"]["Enums"]["goal_type"] | null
           has_fixed_schedule?: boolean
           id?: string
+          iur_unit?: string | null
           name?: string
           phone?: string
           pool_category?: string | null
