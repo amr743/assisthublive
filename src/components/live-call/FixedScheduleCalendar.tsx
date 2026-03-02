@@ -1,17 +1,18 @@
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
 
 interface FixedScheduleCalendarProps {
   customerId: string;
 }
 
 interface ClassEntry {
-  date: string; // YYYY-MM-DD
+  date: string;
   time: string;
   label: string;
 }
@@ -32,7 +33,7 @@ function getDaysInMonth(year: number, month: number) {
 
 function getFirstDayOfWeek(year: number, month: number) {
   const day = new Date(year, month, 1).getDay();
-  return day === 0 ? 6 : day - 1; // Monday=0
+  return day === 0 ? 6 : day - 1;
 }
 
 function formatDateKey(year: number, month: number, day: number) {
@@ -41,11 +42,39 @@ function formatDateKey(year: number, month: number, day: number) {
 
 export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps) {
   const [hasFixedSchedule, setHasFixedSchedule] = useState<string>('');
+  const [isLoading, setIsLoading] = useState(true);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [classes, setClasses] = useState<ClassEntry[]>([]);
   const [bookingDay, setBookingDay] = useState<string | null>(null);
   const [selectedTime, setSelectedTime] = useState('');
   const [selectedEndTime, setSelectedEndTime] = useState('');
+
+  // Load initial state from DB
+  useEffect(() => {
+    const load = async () => {
+      const { data } = await supabase
+        .from('customers')
+        .select('has_fixed_schedule')
+        .eq('id', customerId)
+        .single();
+      if (data) {
+        setHasFixedSchedule((data as any).has_fixed_schedule ? 'yes' : 'no');
+      }
+      setIsLoading(false);
+    };
+    load();
+  }, [customerId]);
+
+  const handleToggle = async (value: string) => {
+    setHasFixedSchedule(value);
+    const { error } = await supabase
+      .from('customers')
+      .update({ has_fixed_schedule: value === 'yes' } as any)
+      .eq('id', customerId);
+    if (error) {
+      toast.error('Failed to update fixed schedule status');
+    }
+  };
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
@@ -84,7 +113,6 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
 
   const monthLabel = currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-  // Build calendar grid rows
   const weeks: (number | null)[][] = [];
   let week: (number | null)[] = Array(firstDay).fill(null);
   for (let d = 1; d <= daysInMonth; d++) {
@@ -99,6 +127,8 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
     weeks.push(week);
   }
 
+  if (isLoading) return null;
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -107,7 +137,7 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
             <CalendarDays className="h-5 w-5 text-primary" />
             Fixed Schedule
           </div>
-          <Select value={hasFixedSchedule} onValueChange={setHasFixedSchedule}>
+          <Select value={hasFixedSchedule} onValueChange={handleToggle}>
             <SelectTrigger className="w-24 h-8 text-sm">
               <SelectValue placeholder="Select" />
             </SelectTrigger>
@@ -121,7 +151,6 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
 
       {hasFixedSchedule === 'yes' && (
         <CardContent className="pt-0">
-          {/* Month navigation */}
           <div className="flex items-center justify-between mb-3">
             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={prevMonth}>
               <ChevronLeft className="h-4 w-4" />
@@ -132,9 +161,7 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
             </Button>
           </div>
 
-          {/* Calendar grid */}
           <div className="border rounded-lg overflow-hidden">
-            {/* Header */}
             <div className="grid grid-cols-7 bg-muted/50 border-b">
               {WEEKDAYS.map(d => (
                 <div key={d} className="text-[10px] font-medium text-muted-foreground text-center py-1.5 border-r last:border-r-0">
@@ -143,7 +170,6 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
               ))}
             </div>
 
-            {/* Weeks */}
             {weeks.map((week, wi) => (
               <div key={wi} className="grid grid-cols-7 border-b last:border-b-0">
                 {week.map((day, di) => {
@@ -154,15 +180,11 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
                   return (
                     <div
                       key={di}
-                      className={`min-h-[60px] p-1 border-r last:border-r-0 text-xs ${
-                        !day ? 'bg-muted/20' : ''
-                      }`}
+                      className={`min-h-[60px] p-1 border-r last:border-r-0 text-xs ${!day ? 'bg-muted/20' : ''}`}
                     >
                       {day && (
                         <>
-                          <span className={`inline-block w-5 h-5 text-center leading-5 rounded-full text-[11px] font-medium ${
-                            isToday ? 'bg-primary text-primary-foreground' : ''
-                          }`}>
+                          <span className={`inline-block w-5 h-5 text-center leading-5 rounded-full text-[11px] font-medium ${isToday ? 'bg-primary text-primary-foreground' : ''}`}>
                             {day}
                           </span>
 
@@ -171,26 +193,15 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
                               <div className="flex items-center gap-0.5 bg-primary/10 text-primary rounded px-1 py-0.5">
                                 <Clock className="h-2.5 w-2.5 shrink-0" />
                                 <span className="text-[9px] font-medium truncate">{entry.label}</span>
-                                <button
-                                  onClick={() => removeClass(dateKey)}
-                                  className="ml-auto shrink-0 hover:text-destructive"
-                                >
+                                <button onClick={() => removeClass(dateKey)} className="ml-auto shrink-0 hover:text-destructive">
                                   <X className="h-2.5 w-2.5" />
                                 </button>
                               </div>
                             </div>
                           ) : (
-                            <Popover
-                              open={bookingDay === dateKey}
-                              onOpenChange={(open) => {
-                                if (!open) setBookingDay(null);
-                              }}
-                            >
+                            <Popover open={bookingDay === dateKey} onOpenChange={(open) => { if (!open) setBookingDay(null); }}>
                               <PopoverTrigger asChild>
-                                <button
-                                  className="mt-0.5 text-[9px] text-primary hover:underline"
-                                  onClick={() => handleBookClass(dateKey)}
-                                >
+                                <button className="mt-0.5 text-[9px] text-primary hover:underline" onClick={() => handleBookClass(dateKey)}>
                                   Book a class
                                 </button>
                               </PopoverTrigger>
@@ -200,37 +211,18 @@ export function FixedScheduleCalendar({ customerId }: FixedScheduleCalendarProps
                                   <div className="space-y-1">
                                     <label className="text-[10px] text-muted-foreground">Start</label>
                                     <Select value={selectedTime} onValueChange={setSelectedTime}>
-                                      <SelectTrigger className="h-7 text-xs">
-                                        <SelectValue placeholder="Start time" />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {TIME_OPTIONS.map(t => (
-                                          <SelectItem key={t} value={t}>{t}</SelectItem>
-                                        ))}
-                                      </SelectContent>
+                                      <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Start time" /></SelectTrigger>
+                                      <SelectContent>{TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
                                     </Select>
                                   </div>
                                   <div className="space-y-1">
                                     <label className="text-[10px] text-muted-foreground">End</label>
                                     <Select value={selectedEndTime} onValueChange={setSelectedEndTime}>
-                                      <SelectTrigger className="h-7 text-xs">
-                                        <SelectValue placeholder="End time" />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {TIME_OPTIONS.filter(t => t > selectedTime).map(t => (
-                                          <SelectItem key={t} value={t}>{t}</SelectItem>
-                                        ))}
-                                      </SelectContent>
+                                      <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="End time" /></SelectTrigger>
+                                      <SelectContent>{TIME_OPTIONS.filter(t => t > selectedTime).map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
                                     </Select>
                                   </div>
-                                  <Button
-                                    size="sm"
-                                    className="w-full h-7 text-xs"
-                                    disabled={!selectedTime}
-                                    onClick={confirmBooking}
-                                  >
-                                    Confirm
-                                  </Button>
+                                  <Button size="sm" className="w-full h-7 text-xs" disabled={!selectedTime} onClick={confirmBooking}>Confirm</Button>
                                 </div>
                               </PopoverContent>
                             </Popover>
