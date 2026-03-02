@@ -25,6 +25,7 @@ import { DeletePlanDialog } from '@/components/planner/DeletePlanDialog';
 import { PlanHistoryTab } from '@/components/planner/PlanHistoryTab';
 import { TaskComments } from '@/components/planner/TaskComments';
 import { useAuditLog } from '@/hooks/useAuditLog';
+import { useArchiveYesterdayPlan } from '@/hooks/useArchiveYesterdayPlan';
 import {
   Dialog,
   DialogContent,
@@ -118,6 +119,7 @@ const taskTypeColors: Record<string, string> = {
 export default function Planner() {
   const { role, profile, user } = useAuth();
   const { logAction } = useAuditLog();
+  useArchiveYesterdayPlan();
   const fetchTeamPlansRef = useRef<(() => void) | null>(null);
   const [activeTab, setActiveTab] = useState('my-plan');
   const [pools, setPools] = useState<PoolDistribution[]>(DEFAULT_POOLS);
