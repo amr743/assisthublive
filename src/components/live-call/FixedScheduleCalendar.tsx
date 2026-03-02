@@ -78,39 +78,35 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
   useEffect(() => {
     const load = async () => {
       try {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('customers')
           .select('has_fixed_schedule, fixed_schedule_data')
           .eq('id', customerId)
           .single();
+
+        if (error) throw error;
+
         if (data) {
           setHasFixedSchedule(data.has_fixed_schedule ? 'yes' : 'no');
           const scheduleData = data.fixed_schedule_data as unknown as FixedScheduleData | null;
-          if (scheduleData) {
-            setRecurringRules(scheduleData.recurringRules || []);
-            setManualClasses(scheduleData.manualClasses || []);
-          }
+          setRecurringRules(scheduleData?.recurringRules || []);
+          setManualClasses(scheduleData?.manualClasses || []);
+          setHasUnsavedChanges(false);
         }
       } catch (error) {
         console.error('Load fixed schedule error:', error);
+        toast.error('Failed to load fixed schedule');
       } finally {
         setIsLoading(false);
       }
     };
+
     load();
   }, [customerId]);
 
-  const handleToggle = async (value: string) => {
+  const handleToggle = (value: string) => {
     setHasFixedSchedule(value);
-    try {
-      const { error } = await supabase
-        .from('customers')
-        .update({ has_fixed_schedule: value === 'yes' })
-        .eq('id', customerId);
-      if (error) throw error;
-    } catch {
-      toast.error('Failed to update fixed schedule status');
-    }
+    setHasUnsavedChanges(true);
   };
 
   const saveScheduleData = async () => {
@@ -119,14 +115,19 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
       const scheduleData: FixedScheduleData = { recurringRules, manualClasses };
       const { error } = await supabase
         .from('customers')
-        .update({ fixed_schedule_data: scheduleData as any })
+        .update({
+          has_fixed_schedule: hasFixedSchedule === 'yes',
+          fixed_schedule_data: scheduleData as any,
+        })
         .eq('id', customerId);
+
       if (error) throw error;
+
       setHasUnsavedChanges(false);
-      toast.success('Schedule saved successfully');
+      toast.success('Fixed schedule updates saved');
     } catch (error) {
       console.error('Save schedule error:', error);
-      toast.error('Failed to save schedule');
+      toast.error('Failed to save fixed schedule updates');
     } finally {
       setIsSaving(false);
     }
@@ -237,12 +238,15 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
             Fixed Schedule
           </div>
           <div className="flex items-center gap-2">
-            {hasFixedSchedule === 'yes' && hasUnsavedChanges && (
-              <Button size="sm" className="h-8 gap-1" onClick={saveScheduleData} disabled={isSaving}>
-                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                Save
-              </Button>
-            )}
+            <Button
+              size="sm"
+              className="h-8 gap-1"
+              onClick={saveScheduleData}
+              disabled={isSaving || !hasUnsavedChanges || !hasFixedSchedule}
+            >
+              {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              Save Schedule
+            </Button>
             <Select value={hasFixedSchedule} onValueChange={handleToggle}>
               <SelectTrigger className="w-24 h-8 text-sm">
                 <SelectValue placeholder="Select" />
@@ -424,15 +428,6 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
             ))}
           </div>
 
-          {/* Bottom save button */}
-          {hasUnsavedChanges && (
-            <div className="flex justify-end pt-2">
-              <Button onClick={saveScheduleData} disabled={isSaving} className="gap-2">
-                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                Save Schedule
-              </Button>
-            </div>
-          )}
         </CardContent>
       )}
 
