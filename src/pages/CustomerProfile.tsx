@@ -6,6 +6,7 @@ import { CustomerProfileCard } from '@/components/live-call/CustomerProfileCard'
 import { CaseRemarks } from '@/components/live-call/CaseRemarks';
 import { FollowUpScheduler } from '@/components/live-call/FollowUpScheduler';
 import { SubmitTicketDialog } from '@/components/live-call/SubmitTicketDialog';
+import { FixedScheduleCalendar } from '@/components/live-call/FixedScheduleCalendar';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import type { Customer } from '@/components/live-call/CustomerSearch';
@@ -126,13 +127,14 @@ export default function CustomerProfile() {
           <FollowUpScheduler customerId={customer.id} />
         </div>
 
-        {/* Right Column - Case Remarks (spans 2 columns on lg) */}
-        <div className="lg:col-span-2">
+        {/* Right Column - Case Remarks + Fixed Schedule (spans 2 columns on lg) */}
+        <div className="lg:col-span-2 space-y-6">
           <CaseRemarks 
             customerId={customer.id}
             remarks={remarks}
             onRemarksChange={setRemarks}
           />
+          <FixedScheduleCalendar customerId={customer.id} />
         </div>
       </div>
     </div>
