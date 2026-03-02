@@ -7,6 +7,7 @@ import { RecentInteractionsCard } from '@/components/home/RecentInteractionsCard
 import { AnnouncementsPanel } from '@/components/home/AnnouncementsPanel';
 import { TeamPlanProgressCard } from '@/components/home/TeamPlanProgressCard';
 import { toast } from 'sonner';
+import { useArchiveYesterdayPlan } from '@/hooks/useArchiveYesterdayPlan';
 
 interface Task {
   id: string;
@@ -54,6 +55,9 @@ export default function Dashboard() {
     totalSmallTeam: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
+
+  // Auto-archive yesterday's plan on Dashboard load for all users
+  useArchiveYesterdayPlan();
 
   useEffect(() => {
     fetchHomeData();
