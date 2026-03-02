@@ -8,7 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { useFileParser } from '@/hooks/useFileParser';
+import * as XLSX from 'xlsx';
 
 interface IURRecord {
   student_id: string;
@@ -39,16 +39,19 @@ function parseIURData(data: Record<string, any>[]): IURRecord[] {
   return data.map(row => ({
     student_id: String(findValue(row, [
       'studentid', 'student_id', 'id', 'sid', 'Student ID',
+      'userid', 'user_id', 'User ID',
     ]) || '').trim(),
     iur_unit: String(findValue(row, [
       'iurunit', 'iur_unit', 'unit', 'IUR Unit', 'IUR',
       'interimunit', 'interim_unit', 'unitname', 'unit_name',
+      'IUR_unit',
     ]) || '').trim(),
     cm_name: findValue(row, [
       'thelastcurrentnameofthelpemployeeassigned',
       'The last (current) name of the LP employee assigned',
       'cmname', 'cm_name', 'crm', 'crmname', 'agent',
       'lpemployee', 'lpname', 'CM Name', 'CM',
+      'username', 'user_name', 'User Name',
     ]),
   })).filter(r => r.student_id && r.iur_unit);
 }
@@ -62,7 +65,8 @@ export function IURImporter() {
   const [allParsedData, setAllParsedData] = useState<IURRecord[]>([]);
   const [parseError, setParseError] = useState<{ message: string; headers: string[] } | null>(null);
   const [fileName, setFileName] = useState('');
-  const { parseFile, diagnostics, isParsing } = useFileParser();
+  const [isParsing, setIsParsing] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<{ fileName: string; sheetName: string; rowCount: number; rawHeaders: string[] } | null>(null);
 
   const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -75,36 +79,91 @@ export function IURImporter() {
     setPreviewData([]);
     setAllParsedData([]);
     setFileName(file.name);
+    setIsParsing(true);
+    setDiagnostics(null);
 
-    const parsed = await parseFile(file);
+    try {
+      const isExcel = file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls');
 
-    if (parsed.rowCount === 0) {
-      setParseError({
-        message: parsed.rawHeaders.length > 0
-          ? 'No data rows detected in the file.'
-          : 'Could not detect any headers or data.',
-        headers: parsed.rawHeaders,
-      });
-      toast.error('No data rows detected');
-      return;
+      let allRows: Record<string, any>[] = [];
+      let rawHeaders: string[] = [];
+      let usedSheetName = '';
+
+      if (isExcel) {
+        const arrayBuffer = await file.arrayBuffer();
+        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+
+        // Try each sheet until we find IUR data (columns with user_id/student_id + IUR_unit)
+        for (const sheetName of workbook.SheetNames) {
+          const sheet = workbook.Sheets[sheetName];
+          if (!sheet) continue;
+
+          const sheetData: Record<string, any>[] = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+          if (sheetData.length === 0) continue;
+
+          const headers = Object.keys(sheetData[0]);
+          const records = parseIURData(sheetData);
+
+          if (records.length > 0) {
+            allRows = sheetData;
+            rawHeaders = headers;
+            usedSheetName = sheetName;
+            break;
+          }
+        }
+      } else {
+        // CSV fallback
+        const text = await file.text();
+        const parsed = await new Promise<{ data: Record<string, any>[]; headers: string[] }>((resolve, reject) => {
+          import('papaparse').then(Papa => {
+            Papa.default.parse(text, {
+              header: true,
+              skipEmptyLines: 'greedy',
+              transformHeader: (h: string) => h.replace(/^\uFEFF/, '').trim(),
+              complete: (results) => resolve({ data: results.data as Record<string, any>[], headers: results.meta.fields || [] }),
+              error: (err: any) => reject(err),
+            });
+          });
+        });
+        allRows = parsed.data;
+        rawHeaders = parsed.headers;
+        usedSheetName = 'CSV';
+      }
+
+      if (allRows.length === 0) {
+        setParseError({
+          message: 'No data rows detected in the file. Make sure the IUR data sheet has columns like "user_id" and "IUR_unit".',
+          headers: rawHeaders,
+        });
+        toast.error('No IUR data found in any sheet');
+        setIsParsing(false);
+        return;
+      }
+
+      const records = parseIURData(allRows);
+
+      if (records.length === 0) {
+        setParseError({
+          message: `Found ${allRows.length} rows but no valid IUR records. Need columns "user_id"/"Student ID" and "IUR_unit"/"IUR Unit".`,
+          headers: rawHeaders,
+        });
+        toast.error('No valid IUR records found');
+        setIsParsing(false);
+        return;
+      }
+
+      setDiagnostics({ fileName: file.name, sheetName: usedSheetName, rowCount: records.length, rawHeaders });
+      setPreviewData(records.slice(0, 10));
+      setAllParsedData(records);
+      setParseError(null);
+      toast.success(`Parsed ${records.length} IUR records from sheet "${usedSheetName}". Ready to import.`);
+    } catch (err: any) {
+      setParseError({ message: `Failed to parse file: ${err.message}`, headers: [] });
+      toast.error('Failed to parse file');
+    } finally {
+      setIsParsing(false);
     }
-
-    const records = parseIURData(parsed.data);
-
-    if (records.length === 0) {
-      setParseError({
-        message: `Found ${parsed.rowCount} rows but no valid IUR records. Columns "Student ID" and "IUR Unit" are required.`,
-        headers: parsed.rawHeaders,
-      });
-      toast.error('No valid IUR records found');
-      return;
-    }
-
-    setPreviewData(records.slice(0, 10));
-    setAllParsedData(records);
-    setParseError(null);
-    toast.success(`Parsed ${records.length} IUR records. Ready to import.`);
-  }, [parseFile]);
+  }, []);
 
   const handleImport = async () => {
     if (allParsedData.length === 0) {
@@ -146,10 +205,10 @@ export function IURImporter() {
           }
 
           for (const cust of existing) {
-            const { error: updateErr } = await supabase
-              .from('customers')
-              .update({ iur_unit: record.iur_unit } as any)
-              .eq('id', cust.id);
+              const { error: updateErr } = await supabase
+                .from('customers')
+                .update({ iur_unit: record.iur_unit })
+                .eq('id', cust.id);
 
             if (updateErr) {
               importResult.failed++;
@@ -230,8 +289,8 @@ export function IURImporter() {
           <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded-lg p-2">
             <Info className="h-3 w-3 shrink-0" />
             <span>
-              File: {diagnostics.fileName} ({diagnostics.fileType.toUpperCase()}) •
-              Rows: {diagnostics.rowCount} •
+              File: {diagnostics.fileName} (Sheet: {diagnostics.sheetName}) •
+              Records: {diagnostics.rowCount} •
               Columns: {diagnostics.rawHeaders.length}
             </span>
           </div>
