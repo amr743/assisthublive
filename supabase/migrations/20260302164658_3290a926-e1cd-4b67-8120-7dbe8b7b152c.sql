@@ -1,0 +1,1 @@
+ALTER TABLE public.customers ADD COLUMN has_fixed_schedule boolean NOT NULL DEFAULT false;

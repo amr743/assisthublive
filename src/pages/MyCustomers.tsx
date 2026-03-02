@@ -30,6 +30,7 @@ interface CustomerRow {
   created_by: string;
   updated_at: string;
   class_consumption_last_month?: number | null;
+  has_fixed_schedule?: boolean;
 }
 
 const isIncomplete = (c: CustomerRow) =>
@@ -73,7 +74,7 @@ export default function MyCustomers() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule')
         .order('updated_at', { ascending: false })
         .limit(500);
 
@@ -356,7 +357,7 @@ export default function MyCustomers() {
                         ) : '—'}
                       </TableCell>
                       <TableCell>
-                        {customer.follow_up_plan ? (
+                        {customer.has_fixed_schedule ? (
                           <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Yes</Badge>
                         ) : (
                           <Badge variant="outline" className="text-muted-foreground">No</Badge>
