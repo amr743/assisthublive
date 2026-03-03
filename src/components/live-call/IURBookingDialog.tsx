@@ -99,7 +99,7 @@ export function IURBookingDialog({ customerId, customerName, iurUnit }: IURBooki
     }
   };
 
-  if (!iurUnit) return null;
+  
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -116,8 +116,16 @@ export function IURBookingDialog({ customerId, customerName, iurUnit }: IURBooki
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">IUR Unit:</span>
-            <Badge variant="secondary">{iurUnit}</Badge>
+            {iurUnit ? (
+              <Badge variant="secondary">{iurUnit}</Badge>
+            ) : (
+              <Badge variant="outline" className="text-muted-foreground">No IUR unit assigned</Badge>
+            )}
           </div>
+
+          {!iurUnit && (
+            <p className="text-sm text-muted-foreground">This customer has no IUR unit assigned. IUR units are set via the admin IUR report import on the My Customers page.</p>
+          )}
 
           <div>
             <label className="text-sm font-medium">Select Week</label>
