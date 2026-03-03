@@ -73,10 +73,35 @@ export function ActiveTaskCard({ task, onMarkComplete, onStartTask }: ActiveTask
     );
   }
 
-  const isOverdue = task.scheduled_time && new Date() > new Date(`${new Date().toISOString().split('T')[0]}T${task.scheduled_time}`);
+  const isOverdue = (() => {
+    if (!task.scheduled_time || task.status === 'completed') return false;
+    const todayStr = new Date().toISOString().split('T')[0];
+    const [sh, sm] = task.scheduled_time.split(':');
+    const endTime = new Date(`${todayStr}T${sh}:${sm}:00`);
+    endTime.setMinutes(endTime.getMinutes() + (task.estimated_duration_minutes || 30));
+    return new Date() > endTime;
+  })();
+
+  const isPastDue = (() => {
+    if (!task.scheduled_time || task.status === 'completed' || isOverdue) return false;
+    // We don't have actual_start_time in this interface, so check if current time > scheduled start
+    const todayStr = new Date().toISOString().split('T')[0];
+    const [sh, sm] = task.scheduled_time.split(':');
+    const scheduledStart = new Date(`${todayStr}T${sh}:${sm}:00`);
+    return task.status === 'in_progress' && new Date() > scheduledStart;
+  })();
+
+  const endTimeStr = (() => {
+    if (!task.scheduled_time) return null;
+    const [sh, sm] = task.scheduled_time.split(':');
+    const endDate = new Date();
+    endDate.setHours(parseInt(sh), parseInt(sm));
+    endDate.setMinutes(endDate.getMinutes() + (task.estimated_duration_minutes || 30));
+    return format(endDate, 'h:mm a');
+  })();
 
   return (
-    <Card className={isOverdue ? 'border-destructive/50' : ''}>
+    <Card className={isOverdue ? 'border-destructive/50' : isPastDue ? 'border-yellow-500/50' : ''}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <ClipboardList className="h-5 w-5 text-primary" />
@@ -85,6 +110,12 @@ export function ActiveTaskCard({ task, onMarkComplete, onStartTask }: ActiveTask
             <Badge variant="destructive" className="text-xs flex items-center gap-1">
               <AlertCircle className="h-3 w-3" />
               Overdue
+            </Badge>
+          )}
+          {isPastDue && (
+            <Badge className="text-xs flex items-center gap-1 bg-yellow-500/15 text-yellow-700 dark:text-yellow-300 border-yellow-500/30">
+              <AlertCircle className="h-3 w-3" />
+              Past Due
             </Badge>
           )}
         </CardTitle>
@@ -111,13 +142,15 @@ export function ActiveTaskCard({ task, onMarkComplete, onStartTask }: ActiveTask
             {task.scheduled_time && (
               <div className="flex items-center gap-1">
                 <Clock className="h-3 w-3" />
-                <span>Scheduled: {formatScheduledTime(task.scheduled_time)}</span>
+                <span>{formatScheduledTime(task.scheduled_time)} – {endTimeStr}</span>
               </div>
             )}
-            <div className="flex items-center gap-1">
-              <Timer className="h-3 w-3" />
-              <span>{task.estimated_duration_minutes} min</span>
-            </div>
+            {!task.scheduled_time && (
+              <div className="flex items-center gap-1">
+                <Timer className="h-3 w-3" />
+                <span>{task.estimated_duration_minutes} min</span>
+              </div>
+            )}
           </div>
           {task.assigned_by_name && (
             <div className="flex items-center gap-1">

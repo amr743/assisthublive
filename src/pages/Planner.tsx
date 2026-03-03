@@ -56,6 +56,7 @@ interface Task {
   alarm_enabled: boolean;
   pool_category?: string;
   is_overdue?: boolean;
+  is_past_due?: boolean;
   is_locked?: boolean;
   source_type?: string;
   action_items?: any[];
@@ -261,13 +262,36 @@ export default function Planner() {
 
         if (tasksData) {
           const now = new Date();
-          const currentTime = format(now, 'HH:mm');
           
-          setTasks(tasksData.map(t => ({
-            ...t,
-            is_overdue: t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime,
-            action_items: Array.isArray(t.action_items) ? t.action_items : []
-          })));
+          setTasks(tasksData.map(t => {
+            let is_overdue = false;
+            let is_past_due = false;
+            
+            if (t.scheduled_time && t.status !== 'completed') {
+              // Compute end time from scheduled_time + duration
+              const todayStr = now.toISOString().split('T')[0];
+              const [sh, sm] = t.scheduled_time.split(':');
+              const endTime = new Date(`${todayStr}T${sh}:${sm}:00`);
+              endTime.setMinutes(endTime.getMinutes() + (t.estimated_duration_minutes || 30));
+              
+              // Overdue: current time past end time and not completed
+              is_overdue = now > endTime;
+              
+              // Past Due: task was started late (after its scheduled start time)
+              if (t.actual_start_time) {
+                const scheduledStart = new Date(`${todayStr}T${sh}:${sm}:00`);
+                const actualStart = new Date(t.actual_start_time);
+                is_past_due = actualStart > scheduledStart;
+              }
+            }
+            
+            return {
+              ...t,
+              is_overdue,
+              is_past_due,
+              action_items: Array.isArray(t.action_items) ? t.action_items : []
+            };
+          }));
         }
 
         const rules = planData.plan_rules as { poolDistributions?: PoolDistribution[] } | null;
@@ -354,22 +378,44 @@ export default function Planner() {
       const memberPlans: TeamMemberPlan[] = (profiles || []).map(p => {
         const plan = (plans || []).find(pl => pl.user_id === p.user_id);
         const memberTasks = plan ? allTasks.filter(t => t.plan_id === plan.id) : [];
-        const completedTasks = memberTasks.filter(t => t.status === 'completed').length;
-        const overdueTasks = memberTasks.filter(t => t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime).length;
+        const now = new Date();
+        const todayStr = now.toISOString().split('T')[0];
+        const mappedTasks = memberTasks.map(t => {
+          let is_overdue = false;
+          let is_past_due = false;
+          
+          if (t.scheduled_time && t.status !== 'completed') {
+            const [sh, sm] = t.scheduled_time.split(':');
+            const endTime = new Date(`${todayStr}T${sh}:${sm}:00`);
+            endTime.setMinutes(endTime.getMinutes() + (t.estimated_duration_minutes || 30));
+            is_overdue = now > endTime;
+            
+            if (t.actual_start_time) {
+              const scheduledStart = new Date(`${todayStr}T${sh}:${sm}:00`);
+              const actualStart = new Date(t.actual_start_time);
+              is_past_due = actualStart > scheduledStart;
+            }
+          }
+          
+          return {
+            ...t,
+            is_overdue,
+            is_past_due,
+            action_items: Array.isArray(t.action_items) ? t.action_items : []
+          };
+        });
+        const completedTasks = mappedTasks.filter(t => t.status === 'completed').length;
+        const overdueTasks = mappedTasks.filter(t => t.is_overdue && t.status !== 'completed').length;
 
         return {
           userId: p.user_id,
           name: p.name || 'Unknown',
           crmName: p.crm_name || '',
           planId: plan?.id || null,
-          totalTasks: memberTasks.length,
+          totalTasks: mappedTasks.length,
           completedTasks,
           overdueTasks,
-          tasks: memberTasks.map(t => ({
-            ...t,
-            is_overdue: t.scheduled_time && t.status !== 'completed' && t.scheduled_time < currentTime,
-            action_items: Array.isArray(t.action_items) ? t.action_items : []
-          })),
+          tasks: mappedTasks,
           expanded: false
         };
       });
@@ -932,6 +978,12 @@ export default function Planner() {
                   Overdue
                 </Badge>
               )}
+              {task.is_past_due && !task.is_overdue && task.status !== 'completed' && (
+                <Badge className="text-xs bg-yellow-500/15 text-yellow-700 dark:text-yellow-300 border-yellow-500/30">
+                  <AlertCircle className="mr-1 h-3 w-3" />
+                  Past Due
+                </Badge>
+              )}
             </div>
             {task.description && (
               <p className="text-sm text-muted-foreground mt-1 whitespace-pre-line line-clamp-3">{task.description}</p>
@@ -961,16 +1013,25 @@ export default function Planner() {
               </div>
             )}
             <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
-              {task.scheduled_time && (
+              {task.scheduled_time && (() => {
+                const [sh, sm] = task.scheduled_time!.split(':');
+                const endDate = new Date();
+                endDate.setHours(parseInt(sh), parseInt(sm));
+                endDate.setMinutes(endDate.getMinutes() + (task.estimated_duration_minutes || 30));
+                const endTimeStr = format(endDate, 'h:mm a');
+                return (
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {formatTime(task.scheduled_time)} – {endTimeStr}
+                  </span>
+                );
+              })()}
+              {!task.scheduled_time && (
                 <span className="flex items-center gap-1">
-                  <Clock className="h-3 w-3" />
-                  {formatTime(task.scheduled_time)}
+                  <Timer className="h-3 w-3" />
+                  {task.estimated_duration_minutes} min
                 </span>
               )}
-              <span className="flex items-center gap-1">
-                <Timer className="h-3 w-3" />
-                {task.estimated_duration_minutes} min
-              </span>
               {task.actual_start_time && (
                 <span className="text-blue-500">Started {format(new Date(task.actual_start_time), 'h:mm a')}</span>
               )}

@@ -14,6 +14,7 @@ interface Task {
   estimated_duration_minutes: number;
   priority: number;
   is_overdue?: boolean;
+  is_past_due?: boolean;
   is_locked?: boolean;
   source_type?: string;
 }
@@ -135,6 +136,7 @@ export function PlannerCalendar({ tasks, selectedDate, onDateChange }: PlannerCa
                         className={`px-2 py-1 rounded border text-xs cursor-pointer transition-colors
                           ${TASK_COLORS[task.task_type] || TASK_COLORS.manual}
                           ${task.is_overdue && task.status !== 'completed' ? 'ring-1 ring-destructive' : ''}
+                          ${task.is_past_due && !task.is_overdue && task.status !== 'completed' ? 'ring-1 ring-yellow-500' : ''}
                           ${task.status === 'completed' ? 'opacity-50 line-through' : ''}
                         `}
                         onClick={() => setExpandedTask(expandedTask === task.id ? null : task.id)}
@@ -142,9 +144,15 @@ export function PlannerCalendar({ tasks, selectedDate, onDateChange }: PlannerCa
                         <div className="flex items-center gap-1">
                           {task.is_locked && <Lock className="h-3 w-3 shrink-0" />}
                           {task.is_overdue && task.status !== 'completed' && <AlertCircle className="h-3 w-3 shrink-0 text-destructive" />}
+                          {task.is_past_due && !task.is_overdue && task.status !== 'completed' && <AlertCircle className="h-3 w-3 shrink-0 text-yellow-500" />}
                           <span className="truncate font-medium">{task.title}</span>
                           <Badge variant="outline" className="ml-auto text-[9px] h-4 shrink-0">
-                            {task.estimated_duration_minutes}m
+                            {formatTimeLabel(task.timeStr)} – {(() => {
+                              const endMin = task.startMin + (task.estimated_duration_minutes || 30);
+                              const eh = Math.floor(endMin / 60);
+                              const em = endMin % 60;
+                              return formatTimeLabel(`${eh.toString().padStart(2, '0')}:${em.toString().padStart(2, '0')}`);
+                            })()}
                           </Badge>
                         </div>
                         {expandedTask === task.id && task.description && (
