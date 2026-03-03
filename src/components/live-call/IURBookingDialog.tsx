@@ -99,7 +99,7 @@ export function IURBookingDialog({ customerId, customerName, iurUnit }: IURBooki
     }
   };
 
-  if (!iurUnit) return null;
+  
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
