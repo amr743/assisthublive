@@ -54,7 +54,12 @@ export default function MyCustomers() {
   const [poolFilter, setPoolFilter] = useState<string>('all');
   const [sortField, setSortField] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [cardFilter, setCardFilter] = useState<string | null>(null);
   const [remarkCache, setRemarkCache] = useState<Record<string, { text: string; date: string } | null>>({});
+
+  const handleCardFilter = (filter: string) => {
+    setCardFilter(prev => prev === filter ? null : filter);
+  };
 
   const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
 
@@ -136,6 +141,16 @@ export default function MyCustomers() {
   useEffect(() => {
     let result = [...customers];
 
+    // Card filter
+    if (cardFilter) {
+      const now = new Date();
+      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      if (cardFilter === 'no_fixed_schedule') result = result.filter(c => !c.has_fixed_schedule);
+      else if (cardFilter === 'iur') result = result.filter(c => c.iur_unit != null && c.iur_unit !== '');
+      else if (cardFilter === 'zero_pool') result = result.filter(c => (c.class_consumption_pct ?? -1) === 0);
+      else if (cardFilter === 'freeze') result = result.filter(c => (c.freeze_months || []).includes(currentMonth));
+    }
+
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       result = result.filter(c =>
@@ -169,7 +184,7 @@ export default function MyCustomers() {
     });
 
     setFilteredCustomers(result);
-  }, [searchQuery, poolFilter, sortField, sortDir, customers]);
+  }, [searchQuery, poolFilter, sortField, sortDir, customers, cardFilter]);
 
   const getPoolBadge = (consumption: number | null) => {
     if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
@@ -226,9 +241,12 @@ export default function MyCustomers() {
         </CardContent>
       </Card>
 
-      {/* Stats */}
+      {/* Stats - Clickable Filters */}
       <div className="grid gap-4 sm:grid-cols-5">
-        <Card>
+        <Card
+          className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === null ? 'ring-2 ring-primary' : ''}`}
+          onClick={() => setCardFilter(null)}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
@@ -237,40 +255,49 @@ export default function MyCustomers() {
             <div className="text-2xl font-bold">{customers.length}</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card
+          className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'no_fixed_schedule' ? 'ring-2 ring-primary' : ''}`}
+          onClick={() => handleCardFilter('no_fixed_schedule')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Fixed Schedule</CardTitle>
+            <CardTitle className="text-sm font-medium">No Fixed Schedule</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-primary">
-              {customers.filter(c => c.follow_up_plan != null).length}
+              {customers.filter(c => !c.has_fixed_schedule).length}
             </div>
           </CardContent>
         </Card>
-        <Card>
+        <Card
+          className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'iur' ? 'ring-2 ring-primary' : ''}`}
+          onClick={() => handleCardFilter('iur')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">IUR</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-amber-600">
-              {customers.filter(c => {
-                const v = c.class_consumption_pct ?? 0;
-                return v >= 1 && v <= 7;
-              }).length}
+              {customers.filter(c => c.iur_unit != null && c.iur_unit !== '').length}
             </div>
           </CardContent>
         </Card>
-        <Card>
+        <Card
+          className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'zero_pool' ? 'ring-2 ring-primary' : ''}`}
+          onClick={() => handleCardFilter('zero_pool')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Zero Pool</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-destructive">
-              {customers.filter(c => (c.class_consumption_pct ?? 0) === 0).length}
+              {customers.filter(c => (c.class_consumption_pct ?? -1) === 0).length}
             </div>
           </CardContent>
         </Card>
-        <Card>
+        <Card
+          className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'freeze' ? 'ring-2 ring-primary' : ''}`}
+          onClick={() => handleCardFilter('freeze')}
+        >
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Freeze</CardTitle>
             <Snowflake className="h-4 w-4 text-blue-500" />
