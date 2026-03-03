@@ -83,6 +83,7 @@ const navTranslationKeys: Record<string, string> = {
   'planner': 'nav.planner',
   'system-settings': 'nav.systemSettings',
   'sharepoint-database': 'nav.sharepointDatabase',
+  'intensive-unit-review': 'nav.intensiveUnitReview',
 };
 
 interface NavItem {
