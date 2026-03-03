@@ -32,6 +32,7 @@ const SystemSettings = lazy(() => import('./pages/SystemSettings'));
 const SharePointDatabase = lazy(() => import('./pages/SharePointDatabase'));
 const MyCustomers = lazy(() => import('./pages/MyCustomers'));
 const TeamChat = lazy(() => import('./pages/TeamChat'));
+const IntensiveUnitReview = lazy(() => import('./pages/IntensiveUnitReview'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const queryClient = new QueryClient();
@@ -56,6 +57,7 @@ const protectedRoutes = [
   { path: '/system-settings', Page: SystemSettings },
   { path: '/sharepoint-database', Page: SharePointDatabase },
   { path: '/admin', Page: AdminDashboard },
+  { path: '/intensive-unit-review', Page: IntensiveUnitReview },
 ] as const;
 
 const App = () => (

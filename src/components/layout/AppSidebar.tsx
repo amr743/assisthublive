@@ -18,6 +18,7 @@ import {
   LogOut,
   Shield,
   Contact,
+  ClipboardList,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -96,6 +97,7 @@ const mainNavItems: NavItem[] = [
   { title: 'Home', url: '/', icon: Home, slug: 'dashboard' },
   { title: 'Start Live Call', url: '/start-live-call', icon: PhoneCall, slug: 'start-live-call' },
   { title: 'My Customers', url: '/my-customers', icon: Contact, slug: 'my-customers' },
+  { title: 'Intensive Unit Review', url: '/intensive-unit-review', icon: ClipboardList, slug: 'intensive-unit-review' },
   { title: 'Monitor', url: '/monitor', icon: Monitor, slug: 'monitor' },
   { title: 'Metrics Dashboard', url: '/metrics-dashboard', icon: BarChart3, slug: 'metrics-dashboard' },
   { title: 'Web Rater', url: '/web-rater', icon: Star, slug: 'web-rater' },
