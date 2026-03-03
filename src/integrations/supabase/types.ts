@@ -1528,6 +1528,75 @@ export type Database = {
         }
         Relationships: []
       }
+      iur_bookings: {
+        Row: {
+          booked_by: string
+          created_at: string
+          customer_id: string
+          id: string
+          slot_id: string
+          week_number: number
+        }
+        Insert: {
+          booked_by: string
+          created_at?: string
+          customer_id: string
+          id?: string
+          slot_id: string
+          week_number: number
+        }
+        Update: {
+          booked_by?: string
+          created_at?: string
+          customer_id?: string
+          id?: string
+          slot_id?: string
+          week_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "iur_bookings_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "iur_bookings_slot_id_fkey"
+            columns: ["slot_id"]
+            isOneToOne: false
+            referencedRelation: "iur_slots"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      iur_slots: {
+        Row: {
+          created_at: string
+          id: string
+          slot_date: string
+          slot_time: string
+          unit_number: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          slot_date: string
+          slot_time: string
+          unit_number: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          slot_date?: string
+          slot_time?: string
+          unit_number?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
       kb_article_assets: {
         Row: {
           article_id: string
