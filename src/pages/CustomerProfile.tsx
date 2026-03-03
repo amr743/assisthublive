@@ -6,6 +6,7 @@ import { CustomerProfileCard } from '@/components/live-call/CustomerProfileCard'
 import { CaseRemarks } from '@/components/live-call/CaseRemarks';
 import { FollowUpScheduler } from '@/components/live-call/FollowUpScheduler';
 import { SubmitTicketDialog } from '@/components/live-call/SubmitTicketDialog';
+import { IURBookingDialog } from '@/components/live-call/IURBookingDialog';
 import { FixedScheduleCalendar } from '@/components/live-call/FixedScheduleCalendar';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
@@ -109,6 +110,11 @@ export default function CustomerProfile() {
         </div>
         <div className="flex items-center gap-3">
           <SubmitTicketDialog customerId={customer.id} />
+          <IURBookingDialog 
+            customerId={customer.id} 
+            customerName={customer.name} 
+            iurUnit={customer.iur_unit} 
+          />
           <Button onClick={handleStartCall} className="gap-2">
             <Phone className="h-4 w-4" />
             Start Call

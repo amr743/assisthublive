@@ -27,6 +27,7 @@ export interface Customer {
   created_at: string;
   updated_at: string;
   freeze_months?: string[];
+  iur_unit?: string | null;
 }
 
 interface LeadResult {
