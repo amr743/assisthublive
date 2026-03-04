@@ -51,9 +51,12 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
     const consumption = parseFloat(findValue(row, [
       'classconsumptionthismonth',
       'class_consumption_this_month',
+      'Class consumption this month',
+    ]) || '0') || 0;
+
+    const consumptionLastMonth = parseFloat(findValue(row, [
       'classconsumptionlastmonth',
       'class_consumption_last_month',
-      'Class consumption this month',
       'Class consumption last month',
     ]) || '0') || 0;
 
@@ -288,7 +291,7 @@ export function LeadsImporter() {
               .from('customers')
               .insert({
                 student_id: lead.student_id,
-                name: lead.student_name || `Student ${lead.student_id}`,
+                name: lead.student_name || 'Unknown',
                 age: 0,
                 phone: '—',
                 student_level: lead.student_level || null,
