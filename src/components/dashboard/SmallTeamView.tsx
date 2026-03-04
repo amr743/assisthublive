@@ -61,20 +61,51 @@ export function SmallTeamView() {
     }
   }, [user]);
 
+  const fetchDPRForDialog = async (ids: string[]) => {
+    let query = supabase.from('dpr_reports').select('*').order('report_date', { ascending: false });
+    if (ids.length > 0) query = query.in('agent_id', ids);
+    const { data } = await query;
+    if (data && data.length > 0) {
+      const seen = new Map<string, DPRRecord>();
+      for (const d of data) {
+        if (!seen.has(d.agent_id)) {
+          seen.set(d.agent_id, {
+            agent_crm_name: d.agent_crm_name || 'Unknown',
+            total_leads: d.total_leads || 0,
+            class_1_plus_pct: Number(d.class_1_plus_pct) || 0,
+            class_8_plus_pct: Number(d.class_8_plus_pct) || 0,
+            class_12_plus_pct: Number(d.class_12_plus_pct) || 0,
+            referral_leads_target: d.referral_leads_target || 0,
+            referral_leads_achieved: d.referral_leads_achieved || 0,
+            referral_paid_target: d.referral_paid_target || 0,
+            referral_paid_achieved: d.referral_paid_achieved || 0,
+            sop_first_call_total: d.sop_first_call_total || 0,
+            sop_first_call_pct: Number(d.sop_first_call_pct) || 0,
+            sop_absence_total: d.sop_absence_total || 0,
+            sop_absence_pct: Number(d.sop_absence_pct) || 0,
+            sop_class_interruption_total: d.sop_class_interruption_total || 0,
+            sop_class_interruption_pct: Number(d.sop_class_interruption_pct) || 0,
+            sop_total_score: Number(d.sop_total_score) || 0,
+          });
+        }
+      }
+      setDprData(Array.from(seen.values()));
+    }
+  };
+
   const fetchSmallTeamMetrics = async () => {
     if (!user) return;
 
-    // Get small team member IDs using RPC function
     const { data: memberIds } = await supabase.rpc('get_small_team_members', { _user_id: user.id });
 
     if (!memberIds || memberIds.length === 0) {
-      // Use mock data for demo and flag it
       setIsUsingDemoData(true);
       setMockData();
       return;
     }
     
     setIsUsingDemoData(false);
+    fetchDPRForDialog(memberIds);
 
     setSmallTeamIds(memberIds);
 
@@ -209,7 +240,7 @@ export function SmallTeamView() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => setDialogType('class_consumption')}>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Avg Class Consumption</CardTitle>
                 <BookOpen className="h-4 w-4 text-muted-foreground" />
@@ -219,17 +250,18 @@ export function SmallTeamView() {
                   {summary.avgClassConsumption}%
                 </div>
                 <Progress value={summary.avgClassConsumption} className="h-2 mt-2" />
+                <p className="text-xs text-muted-foreground mt-1">Click for breakdown</p>
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => setDialogType('referrals')}>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Avg Referrals</CardTitle>
                 <Target className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{summary.avgReferrals}</div>
-                <p className="text-xs text-muted-foreground">Per agent</p>
+                <p className="text-xs text-muted-foreground">Click for breakdown</p>
               </CardContent>
             </Card>
 
@@ -246,7 +278,7 @@ export function SmallTeamView() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => setDialogType('sop')}>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Avg SOP Score</CardTitle>
                 <ClipboardCheck className="h-4 w-4 text-muted-foreground" />
@@ -256,6 +288,7 @@ export function SmallTeamView() {
                   {summary.avgSOPScore}%
                 </div>
                 <Progress value={summary.avgSOPScore} className="h-2 mt-2" />
+                <p className="text-xs text-muted-foreground mt-1">Click for breakdown</p>
               </CardContent>
             </Card>
           </div>
