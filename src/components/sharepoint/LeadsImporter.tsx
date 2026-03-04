@@ -222,23 +222,24 @@ export function LeadsImporter() {
       setProgress(Math.round(((i + batch.length) / allParsedData.length) * 50));
     }
 
-    // Phase 2: Smart sync — create/update customer profiles
+    // Phase 2: Smart sync — create/update customer profiles for ALL leads
     setProgressLabel('Syncing customer profiles...');
 
-    const uniqueCrmNames = [...new Set(allParsedData.map(l => l.cm_name).filter(Boolean))] as string[];
+    // Get the current admin user id as fallback owner
+    const { data: { user: currentUser } } = await supabase.auth.getUser();
+    const fallbackOwnerId = currentUser?.id;
+
+    // Build CRM name -> user_id map (case-insensitive, trimmed)
     const crmToUserId = new Map<string, string>();
+    const { data: profileMatches } = await supabase
+      .from('profiles')
+      .select('user_id, crm_name')
+      .not('crm_name', 'is', null);
 
-    if (uniqueCrmNames.length > 0) {
-      const { data: profileMatches } = await supabase
-        .from('profiles')
-        .select('user_id, crm_name')
-        .not('crm_name', 'is', null);
-
-      if (profileMatches) {
-        for (const p of profileMatches) {
-          if (p.crm_name) {
-            crmToUserId.set(p.crm_name.toLowerCase(), p.user_id);
-          }
+    if (profileMatches) {
+      for (const p of profileMatches) {
+        if (p.crm_name) {
+          crmToUserId.set(p.crm_name.toLowerCase().trim(), p.user_id);
         }
       }
     }
@@ -247,32 +248,42 @@ export function LeadsImporter() {
       const batch = allParsedData.slice(i, i + batchSize);
 
       for (const lead of batch) {
-        if (!lead.cm_name) continue;
-
-        const userId = crmToUserId.get(lead.cm_name.toLowerCase());
-        if (!userId) continue;
+        // Match CRM name to a user, or fall back to admin
+        const matchedUserId = lead.cm_name
+          ? crmToUserId.get(lead.cm_name.toLowerCase().trim())
+          : undefined;
+        const ownerId = matchedUserId || fallbackOwnerId;
+        if (!ownerId) continue; // skip only if no fallback (shouldn't happen)
 
         try {
+          // Look up existing customer by student_id only (regardless of created_by)
           const { data: existing } = await supabase
             .from('customers')
-            .select('id')
+            .select('id, created_by')
             .eq('student_id', lead.student_id)
-            .eq('created_by', userId)
             .maybeSingle();
 
           if (existing) {
+            // Update existing profile with latest data
+            const updatePayload: Record<string, any> = {
+              student_level: lead.student_level || null,
+              class_consumption_pct: lead.class_consumption_this_month ?? null,
+              pool_category: lead.pool_category || null,
+              updated_at: new Date().toISOString(),
+            };
+            // If we now have a matched agent but the profile was previously under admin, reassign
+            if (matchedUserId && existing.created_by !== matchedUserId) {
+              updatePayload.created_by = matchedUserId;
+            }
+
             const { error } = await supabase
               .from('customers')
-              .update({
-                student_level: lead.student_level || null,
-                class_consumption_pct: lead.class_consumption_this_month ?? null,
-                pool_category: lead.pool_category || null,
-                updated_at: new Date().toISOString(),
-              })
+              .update(updatePayload)
               .eq('id', existing.id);
 
             if (!error) importResult.profilesUpdated++;
           } else {
+            // Create new customer profile
             const { error } = await supabase
               .from('customers')
               .insert({
@@ -283,7 +294,7 @@ export function LeadsImporter() {
                 student_level: lead.student_level || null,
                 class_consumption_pct: lead.class_consumption_this_month ?? null,
                 pool_category: lead.pool_category || null,
-                created_by: userId,
+                created_by: ownerId,
               });
 
             if (!error) importResult.profilesCreated++;
