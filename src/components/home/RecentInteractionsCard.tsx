@@ -2,7 +2,7 @@ import { Phone, FileText, CalendarClock, User, ExternalLink } from 'lucide-react
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { useNavigate } from 'react-router-dom';
+import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { formatDistanceToNow } from 'date-fns';
 
 interface Interaction {
@@ -19,7 +19,7 @@ interface RecentInteractionsCardProps {
 }
 
 export function RecentInteractionsCard({ interactions }: RecentInteractionsCardProps) {
-  const navigate = useNavigate();
+  const { openCustomerProfile } = useCustomerProfile();
 
   const interactionConfig: Record<string, { icon: React.ReactNode; label: string; color: string }> = {
     call: {
@@ -40,7 +40,7 @@ export function RecentInteractionsCard({ interactions }: RecentInteractionsCardP
   };
 
   const handleInteractionClick = (customerId: string) => {
-    navigate(`/customer/${customerId}`);
+    openCustomerProfile(customerId);
   };
 
   if (interactions.length === 0) {

@@ -12,6 +12,7 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { useNavigate } from 'react-router-dom';
+import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { supabase } from '@/integrations/supabase/client';
 
 interface SearchResult {
