@@ -5,6 +5,7 @@ import { UniversalSearch } from './UniversalSearch';
 import { LanguageToggle } from './LanguageToggle';
 import { NotificationBell } from './NotificationBell';
 import { BackgroundOperationsPanel } from './BackgroundOperationsPanel';
+import { CustomerProfilePanel } from '@/components/customers/CustomerProfilePanel';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -77,6 +78,7 @@ export function MainLayout({
             {children}
           </main>
           <BackgroundOperationsPanel />
+          <CustomerProfilePanel />
         </div>
       </div>
     </SidebarProvider>;
