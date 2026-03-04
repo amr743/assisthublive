@@ -3328,6 +3328,32 @@ export type Database = {
           user_id: string
         }[]
       }
+      get_leads_by_cm_name: {
+        Args: { p_cm_name: string }
+        Returns: {
+          class_consumption_this_month: number | null
+          class_consumption_total: number | null
+          cm_name: string | null
+          created_at: string
+          follow_up_status: string | null
+          id: string
+          import_batch_id: string | null
+          import_date: string
+          last_contact_date: string | null
+          pool_category: string | null
+          student_id: string
+          student_level: string | null
+          student_name: string | null
+          team_name: string | null
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "leads_database"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       get_login_email_by_crm: {
         Args: { crm_name_input: string }
         Returns: {

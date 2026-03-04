@@ -9,10 +9,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { useAuditLog } from '@/hooks/useAuditLog';
+import AssignedCustomersTab from '@/components/customers/AssignedCustomersTab';
+import TeamCustomersTab from '@/components/customers/TeamCustomersTab';
 
 interface CustomerRow {
   id: string;
@@ -203,6 +206,29 @@ export default function MyCustomers() {
       setSortDir('asc');
     }
   };
+
+  if (role === 'team_leader') {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">My Customers</h1>
+          <p className="text-muted-foreground">Manage your assigned leads and team customer profiles</p>
+        </div>
+        <Tabs defaultValue="assigned" className="w-full">
+          <TabsList>
+            <TabsTrigger value="assigned">Assigned Customers</TabsTrigger>
+            <TabsTrigger value="team">Team's Customers</TabsTrigger>
+          </TabsList>
+          <TabsContent value="assigned">
+            <AssignedCustomersTab />
+          </TabsContent>
+          <TabsContent value="team">
+            <TeamCustomersTab />
+          </TabsContent>
+        </Tabs>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
