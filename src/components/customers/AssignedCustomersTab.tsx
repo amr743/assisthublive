@@ -42,10 +42,7 @@ export default function AssignedCustomersTab() {
     setIsLoading(true);
     try {
       const { data, error } = await supabase
-        .from('leads_database')
-        .select('*')
-        .eq('cm_name', profile.crm_name)
-        .order('student_id', { ascending: true });
+        .rpc('get_leads_by_cm_name', { p_cm_name: profile.crm_name });
 
       if (error) throw error;
       setLeads((data || []) as LeadRow[]);
