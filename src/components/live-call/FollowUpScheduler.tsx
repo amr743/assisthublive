@@ -14,10 +14,11 @@ import { cn } from '@/lib/utils';
 
 interface FollowUpSchedulerProps {
   customerId: string;
+  customerName?: string;
   onScheduleCreated?: () => void;
 }
 
-export function FollowUpScheduler({ customerId, onScheduleCreated }: FollowUpSchedulerProps) {
+export function FollowUpScheduler({ customerId, customerName, onScheduleCreated }: FollowUpSchedulerProps) {
   const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [date, setDate] = useState<Date>();
@@ -37,17 +38,69 @@ export function FollowUpScheduler({ customerId, onScheduleCreated }: FollowUpSch
 
     setIsSubmitting(true);
     try {
-      const { error } = await supabase
+      const dateStr = format(date, 'yyyy-MM-dd');
+
+      const { data: fuData, error } = await supabase
         .from('follow_up_schedules')
         .insert({
           customer_id: customerId,
           agent_id: user.id,
-          scheduled_date: format(date, 'yyyy-MM-dd'),
+          scheduled_date: dateStr,
           scheduled_time: time,
           notes: notes || null,
-        });
+        })
+        .select()
+        .single();
 
       if (error) throw error;
+
+      // Auto-create a game_plan_task so it shows on the Planner calendar
+      try {
+        // Find or create a plan for this date
+        let planId: string;
+        const { data: existingPlan } = await supabase
+          .from('daily_game_plans')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('plan_date', dateStr)
+          .single();
+
+        if (existingPlan) {
+          planId = existingPlan.id;
+        } else {
+          const { data: newPlan, error: planError } = await supabase
+            .from('daily_game_plans')
+            .insert({
+              user_id: user.id,
+              created_by: user.id,
+              plan_date: dateStr,
+              plan_rules: { poolDistributions: [] },
+            })
+            .select()
+            .single();
+
+          if (planError) throw planError;
+          planId = newPlan.id;
+        }
+
+        await supabase.from('game_plan_tasks').insert({
+          plan_id: planId,
+          user_id: user.id,
+          title: `Follow-up: ${customerName || 'Customer'}`,
+          description: notes || `Scheduled follow-up call`,
+          task_type: 'follow_up',
+          scheduled_time: time,
+          estimated_duration_minutes: 15,
+          priority: 0,
+          status: 'pending',
+          alarm_enabled: true,
+          is_locked: true,
+          source_type: 'follow_up',
+          customer_id: customerId,
+        });
+      } catch (taskErr) {
+        console.error('Failed to create planner task for follow-up:', taskErr);
+      }
 
       toast({
         title: "Follow-up Scheduled",
