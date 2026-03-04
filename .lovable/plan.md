@@ -1,54 +1,49 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Plan: Create Customer Profiles from Existing 780 Leads
 
-## What Changes
+### Problem
+780 leads were imported into `leads_database` but no customer profiles were created in `customers` (the table is empty). The profiles need to be created and assigned to the correct agent based on CRM name matching.
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+### Solution
+Run a single SQL migration that bulk-inserts customer profiles from `leads_database`, joining on `profiles.crm_name` to set the correct `created_by` (owner). All 780 leads have matching CRM names in the system.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### Database Migration
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+```sql
+INSERT INTO public.customers (
+  student_id, name, age, phone, student_level,
+  class_consumption_pct, pool_category, created_by,
+  updated_at
+)
+SELECT
+  l.student_id,
+  'Unknown',
+  0,
+  '—',
+  l.student_level,
+  l.class_consumption_this_month,
+  l.pool_category,
+  p.user_id,
+  NOW()
+FROM public.leads_database l
+JOIN public.profiles p
+  ON LOWER(TRIM(p.crm_name)) = LOWER(TRIM(l.cm_name))
+ON CONFLICT (student_id) DO NOTHING;
+```
 
-**Files to change:**
+### What This Does
+- Creates 780 customer profiles with name defaulted to "Unknown" (flagged as incomplete)
+- Each profile is owned by the agent whose CRM name matches the lead's "LP employee assigned" column
+- Team leaders who have leads assigned to their CRM name will see those profiles under their "Assigned Customers" tab
+- All team members' profiles are visible to team leaders via the "Team's Customers" tab (enforced by existing RLS)
+- Class consumption and pool category are populated from the leads data
+- No code changes needed -- the existing `MyCustomers` page and `AssignedCustomersTab` already query from the `customers` table with proper RLS filtering
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
-
-### 2. Detailed changes in Planner.tsx
-
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
-
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
-
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
-
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+### No Code Changes Required
+The existing frontend already handles everything:
+- `MyCustomers.tsx` queries `customers` filtered by RLS (agents see `created_by = auth.uid()`)
+- `AssignedCustomersTab` shows leads matched by CRM name
+- `TeamCustomersTab` shows all team members' customers
+- Future imports will continue to auto-create profiles via Phase 2 in `LeadsImporter.tsx`
 
