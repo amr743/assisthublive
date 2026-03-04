@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { CustomerProfileProvider } from '@/contexts/CustomerProfileContext';
 import { TranslationProvider } from '@/hooks/useTranslation';
 import { BackgroundOperationsProvider } from '@/hooks/useBackgroundOperations';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
@@ -66,6 +67,7 @@ const App = () => (
       <AuthProvider>
         <ThemeProvider>
           <TranslationProvider>
+            <CustomerProfileProvider>
             <BackgroundOperationsProvider>
               <Toaster />
               <Sonner />
@@ -91,6 +93,7 @@ const App = () => (
                 </Suspense>
               </BrowserRouter>
             </BackgroundOperationsProvider>
+            </CustomerProfileProvider>
           </TranslationProvider>
         </ThemeProvider>
       </AuthProvider>

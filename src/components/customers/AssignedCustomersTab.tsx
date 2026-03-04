@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Search, Users, Snowflake, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -9,6 +8,7 @@ import { MultiSelectFilter } from '@/components/customers/MultiSelectFilter';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
 
 interface LeadRow {
@@ -54,7 +54,7 @@ const formatPotential = (p: string | null) => {
 
 export default function AssignedCustomersTab() {
   const { profile } = useAuth();
-  const navigate = useNavigate();
+  const { openCustomerProfile } = useCustomerProfile();
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [filtered, setFiltered] = useState<LeadRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -295,7 +295,7 @@ export default function AssignedCustomersTab() {
                       className={`${lead.customer_id ? 'cursor-pointer hover:bg-muted/50' : ''}`}
                       onClick={() => {
                         if (lead.customer_id) {
-                          navigate(`/customer/${lead.customer_id}`);
+                          openCustomerProfile(lead.customer_id);
                         }
                       }}
                     >

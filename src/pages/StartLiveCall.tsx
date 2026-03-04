@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, PhoneOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CallTypeSelector, CallType } from '@/components/live-call/CallTypeSelector';
@@ -15,6 +15,7 @@ import { FollowUpScheduler } from '@/components/live-call/FollowUpScheduler';
 import { useAudioRecorder } from '@/hooks/useAudioRecorder';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from '@/hooks/use-toast';
 
 type Step = 'select-type' | 'search-customer' | 'create-customer' | 'active-call';
@@ -28,7 +29,7 @@ interface Remark {
 
 export default function StartLiveCall() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const { openCustomerProfile } = useCustomerProfile();
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState<Step>('select-type');
   const [selectedCallType, setSelectedCallType] = useState<CallType | null>(null);
@@ -179,7 +180,7 @@ export default function StartLiveCall() {
   };
 
   const handleCustomerCreated = (newCustomer: Customer) => {
-    navigate(`/customer/${newCustomer.id}?callType=${selectedCallType}`);
+    openCustomerProfile(newCustomer.id);
   };
 
   const handleStartCall = async (customerId: string) => {

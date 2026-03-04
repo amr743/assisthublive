@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Users, Search, TrendingUp, Snowflake } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -11,6 +10,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
 import { useAuditLog } from '@/hooks/useAuditLog';
 
@@ -46,7 +46,7 @@ const formatPotential = (p: string | null) => {
 
 export default function TeamCustomersTab() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const { openCustomerProfile } = useCustomerProfile();
   const { logAction } = useAuditLog();
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [filteredCustomers, setFilteredCustomers] = useState<CustomerRow[]>([]);
@@ -336,7 +336,7 @@ export default function TeamCustomersTab() {
                       className="cursor-pointer hover:bg-muted/50"
                       onClick={() => {
                         logAction('view_customer', `Viewed customer ${customer.name} (${customer.student_id})`, 'customer', customer.id);
-                        navigate(`/customer/${customer.id}`);
+                        openCustomerProfile(customer.id);
                       }}
                     >
                       <TableCell className="w-8 px-2">
