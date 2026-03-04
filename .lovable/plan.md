@@ -1,54 +1,60 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Plan: Fix `class_consumption_last_month` Not Being Parsed from Excel
 
-## What Changes
+### Root Cause
+The data in both `leads_database` and `customers` tables has `class_consumption_last_month = 0` for all records. The database trigger (`sync_lead_to_customer`) and the upsert code are both correct. The problem is in the **Excel column header matching** — the uploaded Excel file likely uses a column name that doesn't match the three variants currently checked:
+- `classconsumptionlastmonth`
+- `class_consumption_last_month`
+- `Class consumption last month`
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+For example, the file might use headers like `"Class Consumption Last Month"` with mixed casing, or `"CC Last Month"`, or the column might be on a different sheet.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### Changes
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+**File: `src/components/sharepoint/LeadsImporter.tsx`**
 
-**Files to change:**
+1. **Expand column name variants** for `class_consumption_last_month` matching (line 58-62). Add more common header patterns:
+   - `lastmonthconsumption`, `consumptionlastmonth`, `lastmonth`, `cclastmonth`, `classconslastmonth`, `lastmonthclassconsumption`
+
+2. **Add diagnostic header logging** — after parsing, show the detected raw headers in the preview section so users can verify their columns are being matched. Add a small "Detected Headers" collapsible section that lists all raw column headers from the uploaded file, highlighting which ones matched to known fields and which didn't.
+
+3. **Add smart column detection fallback** — if the explicit key match fails, scan all column headers for any that contain both "last" and "month" (after normalization) as a fuzzy fallback for consumption last month.
+
+**File: `src/hooks/useFileParser.ts`**
+
+4. **Scan all sheets** (not just the first) — iterate `workbook.SheetNames` and merge rows from all sheets that share the same header structure, or let the user pick the sheet. This ensures data isn't missed if it's on a non-first sheet.
+
+### Technical Details
+
+The `findValue` helper normalizes keys by stripping underscores, spaces, and special chars then comparing lowercase. The fix adds a broader set of normalized variants plus a fuzzy fallback:
+
+```typescript
+// Expanded variants
+const consumptionLastMonth = parseFloat(findValue(row, [
+  'classconsumptionlastmonth',
+  'class_consumption_last_month',
+  'Class consumption last month',
+  'lastmonthconsumption',
+  'consumptionlastmonth',
+  'cclastmonth',
+  'lastmonthclassconsumption',
+]) || '0') || 0;
+
+// Fuzzy fallback: find any column containing "last" and "month"
+if (consumptionLastMonth === 0) {
+  const fuzzyKey = Object.keys(row).find(k => {
+    const n = normalize(k);
+    return n.includes('last') && n.includes('month') && (n.includes('class') || n.includes('consumption'));
+  });
+  if (fuzzyKey) consumptionLastMonth = parseFloat(row[fuzzyKey] || '0') || 0;
+}
+```
+
+### Files Changed
 
 | File | Change |
 |------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
-
-### 2. Detailed changes in Planner.tsx
-
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
-
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
-
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
-
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+| `src/components/sharepoint/LeadsImporter.tsx` | Expand column name variants, add fuzzy fallback, show detected headers in preview |
+| `src/hooks/useFileParser.ts` | Scan all Excel sheets instead of only the first |
 
