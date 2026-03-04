@@ -462,7 +462,7 @@ export function LeadsImporter() {
                     <div className="text-right">
                       <Badge variant="outline">{lead.pool_category || 'No Pool'}</Badge>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Consumption: {lead.class_consumption_this_month || 0}
+                        This Mo: {lead.class_consumption_this_month || 0} • Last Mo: {lead.class_consumption_last_month || 0}
                       </p>
                     </div>
                   </div>
