@@ -201,9 +201,9 @@ export function DPRReportTable({
     return 'text-destructive';
   };
 
-  const getRefConversionRate = (achieved: number, target: number) => {
-    if (target === 0) return 0;
-    return Math.round((achieved / target) * 100);
+  const getRefConversionRate = (paidAchieved: number, totalLeads: number) => {
+    if (totalLeads === 0) return 0;
+    return Math.round((paidAchieved / totalLeads) * 100);
   };
 
   const exportToCSV = () => {
