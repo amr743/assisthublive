@@ -36,7 +36,9 @@ const formatGoalType = (type: string | null) => {
 
 const formatPotential = (potential: string | null) => {
   if (!potential) return 'Not set';
-  return potential === 'class_consumption' ? 'Class Consumption' : 'Referral';
+  if (potential === 'class_consumption') return 'Class Consumption';
+  if (potential === 'both') return 'Both';
+  return 'Referral';
 };
 
 const getPoolBadge = (consumption: number | null) => {
@@ -495,6 +497,7 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
                   <SelectContent>
                     <SelectItem value="class_consumption">Class Consumption</SelectItem>
                     <SelectItem value="referral">Referral</SelectItem>
+                    <SelectItem value="both">Both</SelectItem>
                   </SelectContent>
                 </Select>
                 <div className="flex justify-end gap-1">
