@@ -18,7 +18,7 @@ interface FollowUpSchedulerProps {
   onScheduleCreated?: () => void;
 }
 
-export function FollowUpScheduler({ customerId, onScheduleCreated }: FollowUpSchedulerProps) {
+export function FollowUpScheduler({ customerId, customerName, onScheduleCreated }: FollowUpSchedulerProps) {
   const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [date, setDate] = useState<Date>();
