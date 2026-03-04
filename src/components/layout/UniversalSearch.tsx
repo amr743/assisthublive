@@ -37,6 +37,7 @@ export function UniversalSearch() {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const navigate = useNavigate();
+  const { openCustomerProfile } = useCustomerProfile();
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -138,7 +139,11 @@ export function UniversalSearch() {
   const handleSelect = (result: SearchResult) => {
     setOpen(false);
     setQuery('');
-    navigate(result.href);
+    if (result.type === 'customer') {
+      openCustomerProfile(result.id);
+    } else {
+      navigate(result.href);
+    }
   };
 
   return (
