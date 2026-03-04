@@ -1,54 +1,55 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Plan: Clickable KPI Cards with Detailed Breakdowns + Conversion Rate Fix
 
-## What Changes
+### What the user wants
+1. **SOP Total Score card** — clicking it opens a dialog showing the full SOP breakdown (First Call, Absence, Class Interruption with totals, on-time counts, percentages, and the calculated SOP total score) matching the Excel report format
+2. **Class Consumption card** — clicking it opens a dialog showing the full class consumption breakdown (Total Leads, class brackets like >=1, >=8, >=12 percentages) matching the Excel report format  
+3. **Referrals card** — clicking it opens a dialog showing referral details (Leads Target, Leads Achieved, Paid Target, Paid Achieved)
+4. **Conversion Rate** — should show `referral_paid_achieved / total_leads * 100` (paid over total leads achieved) per user
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+This applies to **all user views**: AgentMetricsView (agents), SmallTeamView (seniors/coaches), and TeamPerformanceDashboard (TL+/managers).
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### Technical approach
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+**New component: `MetricDetailDialog.tsx`**
+- A reusable dialog that accepts a `type` prop (`'sop' | 'class_consumption' | 'referrals'`) and an array of agent DPR data
+- For **SOP**: shows a table with columns matching the SOP report — Agent Name, First Call Total, First Call On-Time, First Call %, Absence Total, Absence On-Time, Absence %, CI Total, CI On-Time, CI %, SOP Total Score
+- For **Class Consumption**: shows Agent Name, Total Leads, >=1 %, >=8 %, >=12 %
+- For **Referrals**: shows Agent Name, Leads Target, Leads Achieved, Paid Target, Paid Achieved, Conversion Rate
+- Each shows a summary header with averages/totals
 
-**Files to change:**
+**Database schema**: The `dpr_reports` table already has `class_1_plus_pct`, `class_8_plus_pct`, `class_12_plus_pct`, `referral_paid_target`, `referral_paid_achieved` columns — no migration needed.
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+**Conversion Rate fix in DPRReportTable**: Change from `referral_leads_achieved / referral_leads_target` to `referral_paid_achieved / total_leads` (paid conversions over total leads).
 
-### 2. Detailed changes in Planner.tsx
+### Files to modify
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+| File | Changes |
+|------|---------|
+| **New**: `src/components/dashboard/MetricDetailDialog.tsx` | Reusable dialog with SOP/Class/Referral breakdown tables |
+| `src/components/dashboard/AgentMetricsView.tsx` | Make SOP, Class Consumption, and Referrals cards clickable; open dialog; fetch full DPR data for current user |
+| `src/components/dashboard/TeamPerformanceDashboard.tsx` | Make the 3 KPI cards clickable; open dialog with team data |
+| `src/components/dashboard/SmallTeamView.tsx` | Make KPI cards clickable; open dialog with small team data |
+| `src/components/dashboard/DPRReportTable.tsx` | Fix Conv. Rate formula to `paid_achieved / total_leads` |
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
+### MetricDetailDialog structure
 
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+```text
+┌─────────────────────────────────────────────┐
+│  SOP Performance Breakdown          [X]     │
+│  ─────────────────────────────────────────  │
+│  Summary: Avg FC: 92% | Avg Abs: 88% | ... │
+│  ┌─────────────────────────────────────────┐│
+│  │ Agent │ FC Tot │ FC OT │ FC% │ ... │ SOP││
+│  │ Name1 │   12   │  11   │ 92% │ ... │ 89 ││
+│  │ Name2 │   10   │   8   │ 80% │ ... │ 72 ││
+│  └─────────────────────────────────────────┘│
+│  Formula explanation at bottom              │
+└─────────────────────────────────────────────┘
+```
 
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+### Conversion Rate formula
+Current: `referral_leads_achieved / referral_leads_target`
+New: `referral_paid_achieved / total_leads * 100` (paid over total leads)
 
