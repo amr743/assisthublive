@@ -1,54 +1,25 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Analysis: Consumption Last Month Column Status
 
-## What Changes
+### Current State
+After thorough investigation, the "Consumption Last Month" column is **already working correctly** across all three customer views:
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+1. **MyCustomers.tsx** (agents, senior agents, management) - queries `class_consumption_last_month` from `customers` table, renders at line 441
+2. **AssignedCustomersTab.tsx** (team leaders) - fetches from both `leads_database` (via RPC) and enriches from `customers` table, renders at line 318
+3. **TeamCustomersTab.tsx** (team leaders) - queries `class_consumption_last_month` from `customers` table, renders at line 371
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### Data Verification
+- **Database**: All 780 customer records have `class_consumption_last_month` populated (0 nulls)
+- **Sync**: Zero mismatches between `leads_database` and `customers` tables
+- **RLS**: Agents see their own customers (`created_by = auth.uid()`), team leaders see team customers, management sees all - all policies include the column
+- **Live preview**: Both "Assigned Customers" and "Team's Customers" tabs display the values correctly (confirmed via browser screenshots showing values like 6, 10, 12)
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+### Conclusion
+No code changes are needed. The column is rendering correctly for all roles. If specific users still see empty values, the likely cause is:
+- Their customers were created before the data sync migration and need a **re-import** of the leads Excel file to trigger the `sync_lead_to_customer` trigger
+- Or their browser is showing a cached version (hard refresh with Ctrl+Shift+R should resolve)
 
-**Files to change:**
-
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
-
-### 2. Detailed changes in Planner.tsx
-
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
-
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
-
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
-
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+### If Re-import Is Needed
+The existing backfill migration already synced all `class_consumption_last_month` values from `leads_database` to `customers`. A fresh leads import will also update the values via the database trigger.
 
