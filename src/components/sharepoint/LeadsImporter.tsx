@@ -1,11 +1,12 @@
 import { useState, useCallback } from 'react';
-import { Upload, FileSpreadsheet, CheckCircle, AlertCircle, Users, RefreshCw, Download, Info } from 'lucide-react';
+import { Upload, FileSpreadsheet, CheckCircle, AlertCircle, Users, RefreshCw, Download, Info, ChevronDown, ChevronUp } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Input } from '@/components/ui/input';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useFileParser, type ParseDiagnostics } from '@/hooks/useFileParser';
@@ -47,6 +48,18 @@ const findValue = (row: Record<string, any>, keys: string[]) => {
   return undefined;
 };
 
+// Known fields for diagnostic matching display
+const KNOWN_FIELD_PATTERNS = [
+  'studentid', 'studentname', 'studentlevel', 'classconsumption', 'totalnumberofcards',
+  'cmname', 'crmname', 'lpemployee', 'teamname', 'followup', 'lastcontact', 'lplastnotetime',
+  'poolcategory', 'lastmonth', 'thismonth',
+];
+
+const isKnownHeader = (header: string) => {
+  const n = normalize(header);
+  return KNOWN_FIELD_PATTERNS.some(p => n.includes(p));
+};
+
 function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
   return data.map(row => {
     const consumption = parseFloat(findValue(row, [
@@ -55,11 +68,28 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       'Class consumption this month',
     ]) || '0') || 0;
 
-    const consumptionLastMonth = parseFloat(findValue(row, [
+    // Expanded variants for class_consumption_last_month
+    let consumptionLastMonth = parseFloat(findValue(row, [
       'classconsumptionlastmonth',
       'class_consumption_last_month',
       'Class consumption last month',
+      'lastmonthconsumption',
+      'consumptionlastmonth',
+      'cclastmonth',
+      'lastmonthclassconsumption',
+      'classconslastmonth',
     ]) || '0') || 0;
+
+    // Fuzzy fallback: find any column containing "last" + "month" + ("class" or "consumption")
+    if (consumptionLastMonth === 0) {
+      const fuzzyKey = Object.keys(row).find(k => {
+        const n = normalize(k);
+        return n.includes('last') && n.includes('month') && (n.includes('class') || n.includes('consumption'));
+      });
+      if (fuzzyKey && row[fuzzyKey] !== undefined && row[fuzzyKey] !== '') {
+        consumptionLastMonth = parseFloat(String(row[fuzzyKey])) || 0;
+      }
+    }
 
     const poolCategory = consumption === 0 ? 'Pool 0' : consumption <= 7 ? 'Pool 1-7' : 'Pool 8+';
 
@@ -119,6 +149,8 @@ export function LeadsImporter() {
   const [allParsedData, setAllParsedData] = useState<LeadRecord[]>([]);
   const [parseError, setParseError] = useState<{ message: string; headers: string[] } | null>(null);
   const [fileName, setFileName] = useState('');
+  const [showHeaders, setShowHeaders] = useState(false);
+  const [rawHeaders, setRawHeaders] = useState<string[]>([]);
   const { parseFile, diagnostics, isParsing } = useFileParser();
 
   const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -132,6 +164,8 @@ export function LeadsImporter() {
     setPreviewData([]);
     setAllParsedData([]);
     setFileName(file.name);
+    setRawHeaders([]);
+    setShowHeaders(false);
 
     const parsed = await parseFile(file);
 
@@ -159,6 +193,7 @@ export function LeadsImporter() {
 
     setPreviewData(leads.slice(0, 10));
     setAllParsedData(leads);
+    setRawHeaders(parsed.rawHeaders);
     setParseError(null);
     toast.success(`Parsed ${leads.length} leads from ${parsed.fileType.toUpperCase()} file. Ready to import.`);
   }, [parseFile]);
