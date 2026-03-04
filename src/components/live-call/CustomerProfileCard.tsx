@@ -359,7 +359,7 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
         </div>
 
         {/* Student Level, Consumption, Pool & Freeze */}
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-5 gap-3">
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <GraduationCap className="h-4 w-4 text-primary mb-1" />
             <p className="text-xs text-muted-foreground">Level</p>
@@ -387,6 +387,11 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
                 <Edit2 className="h-3 w-3 text-muted-foreground" />
               </p>
             )}
+          </div>
+          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
+            <BarChart3 className="h-4 w-4 text-accent-foreground mb-1" />
+            <p className="text-xs text-muted-foreground">Last Month</p>
+            <p className="font-semibold text-sm">{customer.class_consumption_last_month ?? '—'}</p>
           </div>
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <p className="text-xs text-muted-foreground mb-1">Pool</p>
