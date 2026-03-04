@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Search, Users } from 'lucide-react';
+import { Search, Users, Snowflake } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +22,11 @@ interface LeadRow {
   class_consumption_total: number | null;
   last_contact_date: string | null;
   import_date: string;
+  // Enriched from customers table
+  has_fixed_schedule?: boolean;
+  iur_unit?: string | null;
+  freeze_months?: string[];
+  class_consumption_pct?: number | null;
 }
 
 export default function AssignedCustomersTab() {
@@ -50,8 +55,30 @@ export default function AssignedCustomersTab() {
         .rpc('get_leads_by_cm_name', { p_cm_name: profile.crm_name });
 
       if (error) throw error;
-      setLeads((data || []) as LeadRow[]);
-      setFiltered((data || []) as LeadRow[]);
+      const rawLeads = (data || []) as LeadRow[];
+
+      // Enrich with customer data (has_fixed_schedule, iur_unit, freeze_months, class_consumption_pct)
+      const studentIds = rawLeads.map(l => l.student_id);
+      const { data: customersData } = await supabase
+        .from('customers')
+        .select('student_id, has_fixed_schedule, iur_unit, freeze_months, class_consumption_pct')
+        .in('student_id', studentIds);
+
+      const customerMap: Record<string, any> = {};
+      (customersData || []).forEach((c: any) => {
+        customerMap[c.student_id] = c;
+      });
+
+      const enriched = rawLeads.map(l => ({
+        ...l,
+        has_fixed_schedule: customerMap[l.student_id]?.has_fixed_schedule ?? false,
+        iur_unit: customerMap[l.student_id]?.iur_unit ?? null,
+        freeze_months: customerMap[l.student_id]?.freeze_months ?? [],
+        class_consumption_pct: customerMap[l.student_id]?.class_consumption_pct ?? null,
+      }));
+
+      setLeads(enriched);
+      setFiltered(enriched);
     } catch (err: any) {
       console.error('Error fetching assigned leads:', err);
       toast.error('Failed to load assigned customers');
@@ -63,10 +90,12 @@ export default function AssignedCustomersTab() {
   useEffect(() => {
     let result = [...leads];
     if (cardFilter) {
-      if (cardFilter === 'zero_consumption') result = result.filter(l => (l.class_consumption_this_month ?? 0) === 0);
-      else if (cardFilter === 'has_consumption') result = result.filter(l => (l.class_consumption_this_month ?? 0) > 0);
-      else if (cardFilter === 'no_contact') result = result.filter(l => !l.last_contact_date);
-      else if (cardFilter === 'has_followup') result = result.filter(l => !!l.follow_up_status);
+      const now = new Date();
+      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      if (cardFilter === 'no_fixed_schedule') result = result.filter(l => !l.has_fixed_schedule);
+      else if (cardFilter === 'iur') result = result.filter(l => l.iur_unit != null && l.iur_unit !== '');
+      else if (cardFilter === 'zero_pool') result = result.filter(l => (l.class_consumption_pct ?? -1) === 0);
+      else if (cardFilter === 'freeze') result = result.filter(l => (l.freeze_months || []).includes(currentMonth));
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -90,6 +119,11 @@ export default function AssignedCustomersTab() {
     else { setSortField(field); setSortDir('asc'); }
   };
 
+  const currentMonth = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  })();
+
   return (
     <div className="space-y-4">
       <Card>
@@ -106,41 +140,45 @@ export default function AssignedCustomersTab() {
         </CardContent>
       </Card>
 
-      {/* Stats Cards */}
+      {/* Stats Cards - Same as Team's Customers */}
       <div className="grid gap-4 sm:grid-cols-5">
         <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === null ? 'ring-2 ring-primary' : ''}`} onClick={() => setCardFilter(null)}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Assigned</CardTitle>
+            <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent><div className="text-2xl font-bold">{leads.length}</div></CardContent>
         </Card>
-        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'zero_consumption' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('zero_consumption')}>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'no_fixed_schedule' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('no_fixed_schedule')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Zero Consumption</CardTitle>
+            <CardTitle className="text-sm font-medium">No Fixed Schedule</CardTitle>
           </CardHeader>
-          <CardContent><div className="text-2xl font-bold text-destructive">{leads.filter(l => (l.class_consumption_this_month ?? 0) === 0).length}</div></CardContent>
+          <CardContent><div className="text-2xl font-bold text-primary">{leads.filter(l => !l.has_fixed_schedule).length}</div></CardContent>
         </Card>
-        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'has_consumption' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('has_consumption')}>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'iur' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('iur')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Consumption</CardTitle>
+            <CardTitle className="text-sm font-medium">IUR</CardTitle>
           </CardHeader>
-          <CardContent><div className="text-2xl font-bold text-green-600">{leads.filter(l => (l.class_consumption_this_month ?? 0) > 0).length}</div></CardContent>
+          <CardContent><div className="text-2xl font-bold text-amber-600">{leads.filter(l => l.iur_unit != null && l.iur_unit !== '').length}</div></CardContent>
         </Card>
-        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'no_contact' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('no_contact')}>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'zero_pool' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('zero_pool')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">No Contact</CardTitle>
+            <CardTitle className="text-sm font-medium">Zero Pool</CardTitle>
           </CardHeader>
-          <CardContent><div className="text-2xl font-bold text-amber-600">{leads.filter(l => !l.last_contact_date).length}</div></CardContent>
+          <CardContent><div className="text-2xl font-bold text-destructive">{leads.filter(l => (l.class_consumption_pct ?? -1) === 0).length}</div></CardContent>
         </Card>
-        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'has_followup' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('has_followup')}>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'freeze' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('freeze')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">With Follow-up</CardTitle>
+            <CardTitle className="text-sm font-medium">Freeze</CardTitle>
+            <Snowflake className="h-4 w-4 text-blue-500" />
           </CardHeader>
-          <CardContent><div className="text-2xl font-bold text-primary">{leads.filter(l => !!l.follow_up_status).length}</div></CardContent>
+          <CardContent>
+            <div className="text-2xl font-bold text-blue-500">
+              {leads.filter(l => (l.freeze_months || []).includes(currentMonth)).length}
+            </div>
+          </CardContent>
         </Card>
       </div>
-
 
       <Card>
         <CardHeader>
