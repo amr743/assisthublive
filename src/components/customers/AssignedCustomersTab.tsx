@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Search, Users, Snowflake } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Users, Snowflake, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -24,14 +25,35 @@ interface LeadRow {
   last_contact_date: string | null;
   import_date: string;
   // Enriched from customers table
+  customer_id?: string | null;
   has_fixed_schedule?: boolean;
   iur_unit?: string | null;
   freeze_months?: string[];
   class_consumption_pct?: number | null;
+  customer_class_consumption_last_month?: number | null;
+  follow_up_plan?: string | null;
+  follow_up_day?: string | null;
+  potential?: string | null;
+  updated_at?: string | null;
+  customer_name?: string | null;
 }
+
+const getPoolBadge = (consumption: number | null) => {
+  if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
+  if (consumption === 0) return <Badge variant="destructive">Zero Pool</Badge>;
+  if (consumption >= 1 && consumption <= 7) return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Pool 1-7</Badge>;
+  if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
+  return <Badge variant="outline">{consumption}</Badge>;
+};
+
+const formatPotential = (p: string | null) => {
+  if (!p) return '—';
+  return p === 'class_consumption' ? 'Class Consumption' : 'Referral';
+};
 
 export default function AssignedCustomersTab() {
   const { profile } = useAuth();
+  const navigate = useNavigate();
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [filtered, setFiltered] = useState<LeadRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -58,11 +80,11 @@ export default function AssignedCustomersTab() {
       if (error) throw error;
       const rawLeads = (data || []) as LeadRow[];
 
-      // Enrich with customer data (has_fixed_schedule, iur_unit, freeze_months, class_consumption_pct)
+      // Enrich with customer data
       const studentIds = rawLeads.map(l => l.student_id);
       const { data: customersData } = await supabase
         .from('customers')
-        .select('student_id, has_fixed_schedule, iur_unit, freeze_months, class_consumption_pct')
+        .select('id, student_id, name, has_fixed_schedule, iur_unit, freeze_months, class_consumption_pct, class_consumption_last_month, follow_up_plan, follow_up_day, potential, updated_at')
         .in('student_id', studentIds);
 
       const customerMap: Record<string, any> = {};
@@ -72,10 +94,17 @@ export default function AssignedCustomersTab() {
 
       const enriched = rawLeads.map(l => ({
         ...l,
+        customer_id: customerMap[l.student_id]?.id ?? null,
+        customer_name: customerMap[l.student_id]?.name ?? null,
         has_fixed_schedule: customerMap[l.student_id]?.has_fixed_schedule ?? false,
         iur_unit: customerMap[l.student_id]?.iur_unit ?? null,
         freeze_months: customerMap[l.student_id]?.freeze_months ?? [],
         class_consumption_pct: customerMap[l.student_id]?.class_consumption_pct ?? null,
+        customer_class_consumption_last_month: customerMap[l.student_id]?.class_consumption_last_month ?? null,
+        follow_up_plan: customerMap[l.student_id]?.follow_up_plan ?? null,
+        follow_up_day: customerMap[l.student_id]?.follow_up_day ?? null,
+        potential: customerMap[l.student_id]?.potential ?? null,
+        updated_at: customerMap[l.student_id]?.updated_at ?? null,
       }));
 
       setLeads(enriched);
@@ -102,7 +131,8 @@ export default function AssignedCustomersTab() {
       const q = searchQuery.toLowerCase();
       result = result.filter(l =>
         l.student_id.toLowerCase().includes(q) ||
-        (l.student_name || '').toLowerCase().includes(q)
+        (l.student_name || '').toLowerCase().includes(q) ||
+        (l.customer_name || '').toLowerCase().includes(q)
       );
     }
     result.sort((a, b) => {
@@ -141,7 +171,7 @@ export default function AssignedCustomersTab() {
         </CardContent>
       </Card>
 
-      {/* Stats Cards - Same as Team's Customers */}
+      {/* Stats Cards */}
       <div className="grid gap-4 sm:grid-cols-5">
         <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === null ? 'ring-2 ring-primary' : ''}`} onClick={() => setCardFilter(null)}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -208,39 +238,72 @@ export default function AssignedCustomersTab() {
                     <TableHead className="cursor-pointer" onClick={() => handleSort('student_name')}>
                       Name {sortField === 'student_name' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('cm_name')}>
+                      LP-Name {sortField === 'cm_name' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
                     <TableHead>Level</TableHead>
-                    <TableHead>Pool Category</TableHead>
-                    <TableHead>Follow-up Status</TableHead>
-                    <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_this_month')}>
-                      Consumption (Month) {sortField === 'class_consumption_this_month' && (sortDir === 'asc' ? '↑' : '↓')}
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_pct')}>
+                      Consumption {sortField === 'class_consumption_pct' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
-                    <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_last_month')}>
-                      Consumption (Last Month) {sortField === 'class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('customer_class_consumption_last_month')}>
+                      Consumption Last Month {sortField === 'customer_class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
-                    <TableHead>Consumption (Total)</TableHead>
-                    <TableHead>Team</TableHead>
-                    <TableHead>Last Contact</TableHead>
-                    <TableHead>Import Date</TableHead>
+                    <TableHead>Pool</TableHead>
+                    <TableHead>IUR Unit</TableHead>
+                    <TableHead>Follow-up</TableHead>
+                    <TableHead>Potential</TableHead>
+                    <TableHead>Fixed Schedule</TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('updated_at')}>
+                      Last Updated {sortField === 'updated_at' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filtered.map((lead) => (
-                    <TableRow key={lead.id}>
+                    <TableRow
+                      key={lead.id}
+                      className={`${lead.customer_id ? 'cursor-pointer hover:bg-muted/50' : ''}`}
+                      onClick={() => {
+                        if (lead.customer_id) {
+                          navigate(`/customer/${lead.customer_id}`);
+                        }
+                      }}
+                    >
                       <TableCell className="font-mono text-sm">{lead.student_id}</TableCell>
-                      <TableCell className="font-medium">{lead.student_name || '—'}</TableCell>
+                      <TableCell className="font-medium">{lead.customer_name || lead.student_name || '—'}</TableCell>
+                      <TableCell className="text-sm">{lead.cm_name || '—'}</TableCell>
                       <TableCell>{lead.student_level || '—'}</TableCell>
+                      <TableCell>{lead.class_consumption_pct ?? '—'}</TableCell>
+                      <TableCell>{lead.customer_class_consumption_last_month ?? '—'}</TableCell>
+                      <TableCell>{getPoolBadge(lead.class_consumption_pct)}</TableCell>
                       <TableCell>
-                        {lead.pool_category ? (
-                          <Badge variant="outline">{lead.pool_category}</Badge>
+                        {lead.iur_unit ? (
+                          <Badge variant="outline" className="text-xs">{lead.iur_unit}</Badge>
                         ) : '—'}
                       </TableCell>
-                      <TableCell>{lead.follow_up_status || '—'}</TableCell>
-                      <TableCell>{lead.class_consumption_this_month ?? '—'}</TableCell>
-                      <TableCell>{lead.class_consumption_last_month ?? '—'}</TableCell>
-                      <TableCell>{lead.class_consumption_total ?? '—'}</TableCell>
-                      <TableCell>{lead.team_name || '—'}</TableCell>
-                      <TableCell>{lead.last_contact_date || '—'}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{lead.import_date}</TableCell>
+                      <TableCell>
+                        {lead.follow_up_plan ? (
+                          <Badge variant="outline">{lead.follow_up_plan} / {lead.follow_up_day || '—'}</Badge>
+                        ) : '—'}
+                      </TableCell>
+                      <TableCell>
+                        {lead.potential ? (
+                          <Badge variant="outline" className="text-[10px] px-1.5">
+                            <TrendingUp className="h-3 w-3 mr-0.5" />
+                            {formatPotential(lead.potential)}
+                          </Badge>
+                        ) : '—'}
+                      </TableCell>
+                      <TableCell>
+                        {lead.has_fixed_schedule ? (
+                          <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Yes</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-muted-foreground">No</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {lead.updated_at ? new Date(lead.updated_at).toLocaleDateString() : '—'}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

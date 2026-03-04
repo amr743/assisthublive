@@ -214,6 +214,12 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
   const [isEditingConsumption, setIsEditingConsumption] = useState(false);
   const [editConsumption, setEditConsumption] = useState<string>(customer.class_consumption_pct?.toString() ?? '');
 
+  const [isEditingAge, setIsEditingAge] = useState(false);
+  const [editAge, setEditAge] = useState<string>(customer.age?.toString() ?? '0');
+
+  const [isEditingPhone, setIsEditingPhone] = useState(false);
+  const [editPhone, setEditPhone] = useState(customer.phone || '');
+
   const saveField = async (updates: Record<string, any>, onDone: () => void) => {
     setIsSaving(true);
     try {
@@ -257,6 +263,13 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
     const val = editConsumption.trim() === '' ? null : Number(editConsumption);
     saveField({ class_consumption_pct: val }, () => setIsEditingConsumption(false));
   };
+  const handleSaveAge = () => {
+    const val = editAge.trim() === '' ? 0 : Number(editAge);
+    saveField({ age: val }, () => setIsEditingAge(false));
+  };
+  const handleSavePhone = () => {
+    saveField({ phone: editPhone.trim() || '—' }, () => setIsEditingPhone(false));
+  };
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -296,8 +309,52 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
           </div>
           <p className="text-sm text-muted-foreground">Student ID: {customer.student_id}</p>
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
-            <span className="flex items-center gap-1"><Clock className="h-4 w-4" />{customer.age === 0 ? '—' : `${customer.age} years old`}</span>
-            <span className="flex items-center gap-1"><Phone className="h-4 w-4" />{customer.phone}</span>
+            {/* Age - Editable */}
+            <span className="flex items-center gap-1">
+              <Clock className="h-4 w-4" />
+              {isEditingAge ? (
+                <span className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                  <Input
+                    type="number"
+                    value={editAge}
+                    onChange={e => setEditAge(e.target.value)}
+                    className="h-6 w-16 text-xs p-1"
+                    autoFocus
+                    onKeyDown={e => { if (e.key === 'Enter') handleSaveAge(); if (e.key === 'Escape') { setIsEditingAge(false); setEditAge(customer.age?.toString() ?? '0'); } }}
+                  />
+                  <Button size="sm" className="h-6 w-6 p-0" onClick={handleSaveAge} disabled={isSaving}><Save className="h-3 w-3" /></Button>
+                  <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => { setIsEditingAge(false); setEditAge(customer.age?.toString() ?? '0'); }}><X className="h-3 w-3" /></Button>
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 cursor-pointer hover:text-foreground" onClick={() => setIsEditingAge(true)}>
+                  {customer.age === 0 ? '—' : `${customer.age} years old`}
+                  <Edit2 className="h-3 w-3" />
+                </span>
+              )}
+            </span>
+            {/* Phone - Editable */}
+            <span className="flex items-center gap-1">
+              <Phone className="h-4 w-4" />
+              {isEditingPhone ? (
+                <span className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                  <Input
+                    type="tel"
+                    value={editPhone}
+                    onChange={e => setEditPhone(e.target.value)}
+                    className="h-6 w-28 text-xs p-1"
+                    autoFocus
+                    onKeyDown={e => { if (e.key === 'Enter') handleSavePhone(); if (e.key === 'Escape') { setIsEditingPhone(false); setEditPhone(customer.phone || ''); } }}
+                  />
+                  <Button size="sm" className="h-6 w-6 p-0" onClick={handleSavePhone} disabled={isSaving}><Save className="h-3 w-3" /></Button>
+                  <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => { setIsEditingPhone(false); setEditPhone(customer.phone || ''); }}><X className="h-3 w-3" /></Button>
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 cursor-pointer hover:text-foreground" onClick={() => setIsEditingPhone(true)}>
+                  {customer.phone}
+                  <Edit2 className="h-3 w-3" />
+                </span>
+              )}
+            </span>
           </div>
         </div>
 
