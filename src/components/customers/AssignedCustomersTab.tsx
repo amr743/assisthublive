@@ -19,6 +19,7 @@ interface LeadRow {
   follow_up_status: string | null;
   student_level: string | null;
   class_consumption_this_month: number | null;
+  class_consumption_last_month: number | null;
   class_consumption_total: number | null;
   last_contact_date: string | null;
   import_date: string;
@@ -213,6 +214,9 @@ export default function AssignedCustomersTab() {
                     <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_this_month')}>
                       Consumption (Month) {sortField === 'class_consumption_this_month' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_last_month')}>
+                      Consumption (Last Month) {sortField === 'class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
                     <TableHead>Consumption (Total)</TableHead>
                     <TableHead>Team</TableHead>
                     <TableHead>Last Contact</TableHead>
@@ -232,6 +236,7 @@ export default function AssignedCustomersTab() {
                       </TableCell>
                       <TableCell>{lead.follow_up_status || '—'}</TableCell>
                       <TableCell>{lead.class_consumption_this_month ?? '—'}</TableCell>
+                      <TableCell>{lead.class_consumption_last_month ?? '—'}</TableCell>
                       <TableCell>{lead.class_consumption_total ?? '—'}</TableCell>
                       <TableCell>{lead.team_name || '—'}</TableCell>
                       <TableCell>{lead.last_contact_date || '—'}</TableCell>
