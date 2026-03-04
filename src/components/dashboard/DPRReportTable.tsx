@@ -219,7 +219,7 @@ export function DPRReportTable({
       d.total_leads,
       d.referral_leads_achieved,
       d.referral_leads_target,
-      getRefConversionRate(d.referral_leads_achieved, d.referral_leads_target),
+      getRefConversionRate(d.referral_paid_achieved, d.total_leads),
       d.sop_first_call_pct,
       d.sop_absence_pct,
       d.sop_class_interruption_pct,
@@ -309,7 +309,7 @@ export function DPRReportTable({
               </TableHeader>
               <TableBody>
                 {sortedData.map((row) => {
-                  const refConv = getRefConversionRate(row.referral_leads_achieved, row.referral_leads_target);
+                  const refConv = getRefConversionRate(row.referral_paid_achieved, row.total_leads);
                   
                   // Calculate on-time counts from percentage and total
                   const sopFCOnTime = Math.round(row.sop_first_call_total * (row.sop_first_call_pct / 100));
