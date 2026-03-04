@@ -1,49 +1,108 @@
 
 
-## Plan: Create Customer Profiles from Existing 780 Leads
+## Plan: Add `class_consumption_last_month` to Leads DB + Auto-Sync Profiles via Database Trigger
 
-### Problem
-780 leads were imported into `leads_database` but no customer profiles were created in `customers` (the table is empty). The profiles need to be created and assigned to the correct agent based on CRM name matching.
+### Problem Summary
+1. `leads_database` table lacks `class_consumption_last_month` column — the value is parsed from Excel but not stored in leads
+2. `AssignedCustomersTab` queries `leads_database` via `get_leads_by_cm_name` RPC with exact case-sensitive match — `EGLP-amrwael` (in data) does not match `EGLP-AmrWael` (in profile)
+3. Profile creation (Phase 2 in LeadsImporter) runs in the frontend — should be automated via a database trigger so it happens reliably on every import
 
 ### Solution
-Run a single SQL migration that bulk-inserts customer profiles from `leads_database`, joining on `profiles.crm_name` to set the correct `created_by` (owner). All 780 leads have matching CRM names in the system.
 
-### Database Migration
+#### 1. Database Migration
 
+**Add column to `leads_database`:**
 ```sql
-INSERT INTO public.customers (
-  student_id, name, age, phone, student_level,
-  class_consumption_pct, pool_category, created_by,
-  updated_at
-)
-SELECT
-  l.student_id,
-  'Unknown',
-  0,
-  '—',
-  l.student_level,
-  l.class_consumption_this_month,
-  l.pool_category,
-  p.user_id,
-  NOW()
-FROM public.leads_database l
-JOIN public.profiles p
-  ON LOWER(TRIM(p.crm_name)) = LOWER(TRIM(l.cm_name))
-ON CONFLICT (student_id) DO NOTHING;
+ALTER TABLE public.leads_database 
+ADD COLUMN IF NOT EXISTS class_consumption_last_month numeric DEFAULT 0;
 ```
 
-### What This Does
-- Creates 780 customer profiles with name defaulted to "Unknown" (flagged as incomplete)
-- Each profile is owned by the agent whose CRM name matches the lead's "LP employee assigned" column
-- Team leaders who have leads assigned to their CRM name will see those profiles under their "Assigned Customers" tab
-- All team members' profiles are visible to team leaders via the "Team's Customers" tab (enforced by existing RLS)
-- Class consumption and pool category are populated from the leads data
-- No code changes needed -- the existing `MyCustomers` page and `AssignedCustomersTab` already query from the `customers` table with proper RLS filtering
+**Fix the `get_leads_by_cm_name` function** to use case-insensitive matching:
+```sql
+CREATE OR REPLACE FUNCTION get_leads_by_cm_name(p_cm_name text)
+RETURNS SETOF leads_database
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT * FROM public.leads_database 
+  WHERE LOWER(TRIM(cm_name)) = LOWER(TRIM(p_cm_name)) 
+  ORDER BY student_id;
+$$;
+```
 
-### No Code Changes Required
-The existing frontend already handles everything:
-- `MyCustomers.tsx` queries `customers` filtered by RLS (agents see `created_by = auth.uid()`)
-- `AssignedCustomersTab` shows leads matched by CRM name
-- `TeamCustomersTab` shows all team members' customers
-- Future imports will continue to auto-create profiles via Phase 2 in `LeadsImporter.tsx`
+**Create a trigger function** that auto-creates/updates a `customers` row whenever a `leads_database` row is inserted or updated:
+```sql
+CREATE OR REPLACE FUNCTION sync_lead_to_customer()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  matched_user_id uuid;
+  existing_customer_id uuid;
+BEGIN
+  -- Match CRM name to a user (case-insensitive)
+  SELECT p.user_id INTO matched_user_id
+  FROM profiles p
+  WHERE LOWER(TRIM(p.crm_name)) = LOWER(TRIM(NEW.cm_name))
+  LIMIT 1;
+
+  -- If no match, skip (admin will handle via frontend fallback)
+  IF matched_user_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  -- Check if customer already exists
+  SELECT id INTO existing_customer_id
+  FROM customers WHERE student_id = NEW.student_id;
+
+  IF existing_customer_id IS NOT NULL THEN
+    -- Update existing
+    UPDATE customers SET
+      student_level = NEW.student_level,
+      class_consumption_pct = NEW.class_consumption_this_month,
+      class_consumption_last_month = NEW.class_consumption_last_month,
+      pool_category = NEW.pool_category,
+      created_by = matched_user_id,
+      updated_at = NOW()
+    WHERE id = existing_customer_id;
+  ELSE
+    -- Create new
+    INSERT INTO customers (student_id, name, age, phone, student_level,
+      class_consumption_pct, class_consumption_last_month, pool_category,
+      created_by, updated_at)
+    VALUES (NEW.student_id, 'Unknown', 0, '—', NEW.student_level,
+      NEW.class_consumption_this_month, NEW.class_consumption_last_month,
+      NEW.pool_category, matched_user_id, NOW());
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_sync_lead_to_customer
+AFTER INSERT OR UPDATE ON public.leads_database
+FOR EACH ROW
+EXECUTE FUNCTION sync_lead_to_customer();
+```
+
+#### 2. LeadsImporter.tsx Changes
+
+- **Phase 1**: Include `class_consumption_last_month` in the upsert to `leads_database`
+- **Remove Phase 2** (customer profile sync) entirely — the database trigger now handles this automatically
+- Update the import results to reflect that profile sync is handled by the backend
+
+#### 3. No Changes Needed to Frontend Display
+
+- `AssignedCustomersTab` already works once the RPC is fixed (case-insensitive)
+- `MyCustomers.tsx` and `TeamCustomersTab.tsx` already read from `customers` table with proper RLS
+- The 39 leads for `EGLP-AmrWael` already have customer profiles created; future imports will auto-sync via trigger
+
+### Files to Change
+
+| File | Change |
+|------|--------|
+| **Migration** | Add column, fix RPC, create trigger |
+| `src/components/sharepoint/LeadsImporter.tsx` | Store `class_consumption_last_month` in Phase 1 upsert; remove Phase 2 (customer sync) since trigger handles it |
 
