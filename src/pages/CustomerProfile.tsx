@@ -130,7 +130,7 @@ export default function CustomerProfile() {
             customer={customer}
             onUpdate={setCustomer}
           />
-          <FollowUpScheduler customerId={customer.id} />
+          <FollowUpScheduler customerId={customer.id} customerName={customer.name} />
         </div>
 
         {/* Right Column - Case Remarks + Fixed Schedule (spans 2 columns on lg) */}

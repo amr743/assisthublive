@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 
 interface FollowUpSchedulerProps {
   customerId: string;
+  customerName?: string;
   onScheduleCreated?: () => void;
 }
 
