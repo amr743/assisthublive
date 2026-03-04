@@ -210,6 +210,23 @@ export function LeadsImporter() {
                 import_batch_id: crypto.randomUUID(),
                 import_date: new Date().toISOString().split('T')[0],
                 updated_at: new Date().toISOString(),
+            const { error } = await supabase
+              .from('leads_database')
+              .upsert({
+                student_id: lead.student_id,
+                student_name: lead.student_name,
+                cm_name: lead.cm_name,
+                team_name: lead.team_name,
+                class_consumption_this_month: lead.class_consumption_this_month,
+                class_consumption_last_month: lead.class_consumption_last_month,
+                class_consumption_total: lead.class_consumption_total,
+                pool_category: lead.pool_category,
+                follow_up_status: lead.follow_up_status,
+                last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
+                student_level: lead.student_level,
+                import_batch_id: crypto.randomUUID(),
+                import_date: new Date().toISOString().split('T')[0],
+                updated_at: new Date().toISOString(),
               } as any, { onConflict: 'student_id' });
 
           if (error) {
