@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import AssignedCustomersTab from '@/components/customers/AssignedCustomersTab';
 import TeamCustomersTab from '@/components/customers/TeamCustomersTab';
+import { BulkReassignDialog } from '@/components/customers/BulkReassignDialog';
 
 interface CustomerRow {
   id: string;
@@ -232,11 +233,16 @@ export default function MyCustomers() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">My Customers</h1>
-        <p className="text-muted-foreground">
-          {isManagement ? 'All customer profiles in your scope' : 'Your assigned customer profiles'}
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">My Customers</h1>
+          <p className="text-muted-foreground">
+            {isManagement ? 'All customer profiles in your scope' : 'Your assigned customer profiles'}
+          </p>
+        </div>
+        {role === 'admin' && (
+          <BulkReassignDialog onReassigned={fetchCustomers} />
+        )}
       </div>
 
       {/* Filters */}
