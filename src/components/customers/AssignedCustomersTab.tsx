@@ -142,6 +142,7 @@ export default function AssignedCustomersTab() {
       </div>
 
 
+      <Card>
         <CardHeader>
           <CardTitle>Assigned Customers</CardTitle>
           <CardDescription>
