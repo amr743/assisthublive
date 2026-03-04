@@ -1,25 +1,35 @@
 
 
-## Analysis: Consumption Last Month Column Status
+## Plan: Multi-Select Filter Dropdowns for Consumption Columns
 
-### Current State
-After thorough investigation, the "Consumption Last Month" column is **already working correctly** across all three customer views:
+### What
+Replace the single-select `<Select>` dropdowns for "Consumption" and "Consumption Last Month" with multi-select checkboxes using `DropdownMenu` + `DropdownMenuCheckboxItem`. Users can pick multiple values simultaneously, and the table filters to show rows matching any of the selected values.
 
-1. **MyCustomers.tsx** (agents, senior agents, management) - queries `class_consumption_last_month` from `customers` table, renders at line 441
-2. **AssignedCustomersTab.tsx** (team leaders) - fetches from both `leads_database` (via RPC) and enriches from `customers` table, renders at line 318
-3. **TeamCustomersTab.tsx** (team leaders) - queries `class_consumption_last_month` from `customers` table, renders at line 371
+### How
 
-### Data Verification
-- **Database**: All 780 customer records have `class_consumption_last_month` populated (0 nulls)
-- **Sync**: Zero mismatches between `leads_database` and `customers` tables
-- **RLS**: Agents see their own customers (`created_by = auth.uid()`), team leaders see team customers, management sees all - all policies include the column
-- **Live preview**: Both "Assigned Customers" and "Team's Customers" tabs display the values correctly (confirmed via browser screenshots showing values like 6, 10, 12)
+**Pattern**: Replace `<Select>` with `<DropdownMenu>` containing `<DropdownMenuCheckboxItem>` for each unique value. A "Select All" / "Clear" option resets the filter.
 
-### Conclusion
-No code changes are needed. The column is rendering correctly for all roles. If specific users still see empty values, the likely cause is:
-- Their customers were created before the data sync migration and need a **re-import** of the leads Excel file to trigger the `sync_lead_to_customer` trigger
-- Or their browser is showing a cached version (hard refresh with Ctrl+Shift+R should resolve)
+**State change**: `consumptionFilter` and `consumptionLastMonthFilter` change from `string` to `string[]` (empty array = all/no filter).
 
-### If Re-import Is Needed
-The existing backfill migration already synced all `class_consumption_last_month` values from `leads_database` to `customers`. A fresh leads import will also update the values via the database trigger.
+**Filter logic change**:
+```typescript
+// Before (single)
+if (consumptionFilter !== 'all') {
+  result = result.filter(c => (c.class_consumption_pct ?? -999) === Number(consumptionFilter));
+}
+// After (multi)
+if (consumptionFilter.length > 0) {
+  result = result.filter(c => consumptionFilter.includes(String(c.class_consumption_pct ?? -999)));
+}
+```
+
+**UI**: A `<Button>` trigger showing "Consumption (N)" badge count when filters are active, opening a dropdown with checkboxes for each unique value.
+
+### Files to Modify
+
+| File | Change |
+|------|--------|
+| `src/pages/MyCustomers.tsx` | Replace 2 Select filters with multi-select DropdownMenu, update state types and filter logic |
+| `src/components/customers/AssignedCustomersTab.tsx` | Same changes |
+| `src/components/customers/TeamCustomersTab.tsx` | Same changes |
 
