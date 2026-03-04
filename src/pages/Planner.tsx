@@ -60,6 +60,7 @@ interface Task {
   is_locked?: boolean;
   source_type?: string;
   action_items?: any[];
+  customer_id?: string;
 }
 
 interface TeamMemberPlan {
