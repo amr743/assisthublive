@@ -42,6 +42,8 @@ export function SmallTeamView() {
   const [teamMembers, setTeamMembers] = useState<TeamMemberMetrics[]>([]);
   const [smallTeamIds, setSmallTeamIds] = useState<string[]>([]);
   const [isUsingDemoData, setIsUsingDemoData] = useState(false);
+  const [dialogType, setDialogType] = useState<'sop' | 'class_consumption' | 'referrals' | null>(null);
+  const [dprData, setDprData] = useState<DPRRecord[]>([]);
   const [summary, setSummary] = useState<SmallTeamSummary>({
     totalMembers: 0,
     avgClassConsumption: 0,
