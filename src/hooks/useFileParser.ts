@@ -34,27 +34,39 @@ export function useFileParser() {
       let rawHeaders: string[] = [];
 
       if (isExcel) {
-        // Use SheetJS for XLSX/XLS files
+        // Use SheetJS for XLSX/XLS files — scan all sheets
         const arrayBuffer = await file.arrayBuffer();
         const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
         
-        if (firstSheet) {
-          // Get raw headers from the first row
-          const range = XLSX.utils.decode_range(firstSheet['!ref'] || 'A1');
+        for (const sheetName of workbook.SheetNames) {
+          const sheet = workbook.Sheets[sheetName];
+          if (!sheet || !sheet['!ref']) continue;
+
+          // Get raw headers from the first row of this sheet
+          const range = XLSX.utils.decode_range(sheet['!ref']);
+          const sheetHeaders: string[] = [];
           for (let col = range.s.c; col <= range.e.c; col++) {
             const cellAddress = XLSX.utils.encode_cell({ r: range.s.r, c: col });
-            const cell = firstSheet[cellAddress];
+            const cell = sheet[cellAddress];
             if (cell && cell.v !== undefined) {
-              rawHeaders.push(String(cell.v).trim());
+              sheetHeaders.push(String(cell.v).trim());
             }
           }
 
+          // Use headers from first sheet that has them, or merge if same structure
+          if (rawHeaders.length === 0) {
+            rawHeaders = sheetHeaders;
+          }
+
           // Convert sheet to JSON array with headers
-          data = XLSX.utils.sheet_to_json(firstSheet, { 
+          const sheetData = XLSX.utils.sheet_to_json(sheet, { 
             defval: '',
             raw: false 
-          });
+          }) as Record<string, any>[];
+
+          if (sheetData.length > 0) {
+            data.push(...sheetData);
+          }
         }
       } else if (isCSV) {
         // Use PapaParse for CSV with BOM stripping and auto-delimiter

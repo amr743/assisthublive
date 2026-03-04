@@ -371,13 +371,43 @@ export function LeadsImporter() {
 
         {/* Diagnostics */}
         {diagnostics && !parseError && allParsedData.length > 0 && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded-lg p-2">
-            <Info className="h-3 w-3 shrink-0" />
-            <span>
-              File: {diagnostics.fileName} ({diagnostics.fileType.toUpperCase()}) •
-              Rows: {diagnostics.rowCount} •
-              Columns: {diagnostics.rawHeaders.length}
-            </span>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded-lg p-2">
+              <Info className="h-3 w-3 shrink-0" />
+              <span>
+                File: {diagnostics.fileName} ({diagnostics.fileType.toUpperCase()}) •
+                Rows: {diagnostics.rowCount} •
+                Columns: {diagnostics.rawHeaders.length}
+              </span>
+            </div>
+
+            {/* Detected Headers Collapsible */}
+            {rawHeaders.length > 0 && (
+              <Collapsible open={showHeaders} onOpenChange={setShowHeaders}>
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="sm" className="w-full justify-between text-xs h-7">
+                    <span>Detected Column Headers ({rawHeaders.length})</span>
+                    {showHeaders ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <div className="flex flex-wrap gap-1 p-2 bg-muted/30 rounded-lg">
+                    {rawHeaders.map((h, i) => (
+                      <Badge
+                        key={i}
+                        variant={isKnownHeader(h) ? 'default' : 'outline'}
+                        className={`text-xs font-mono ${isKnownHeader(h) ? '' : 'opacity-60'}`}
+                      >
+                        {h}
+                      </Badge>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1 px-1">
+                    Highlighted headers are matched to known fields. Unmatched headers are dimmed.
+                  </p>
+                </CollapsibleContent>
+              </Collapsible>
+            )}
           </div>
         )}
 
