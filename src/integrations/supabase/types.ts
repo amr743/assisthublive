@@ -969,6 +969,41 @@ export type Database = {
           },
         ]
       }
+      customer_referrals: {
+        Row: {
+          customer_id: string
+          id: string
+          import_batch: string | null
+          imported_at: string | null
+          referral_student_id: string
+          referral_student_name: string | null
+        }
+        Insert: {
+          customer_id: string
+          id?: string
+          import_batch?: string | null
+          imported_at?: string | null
+          referral_student_id: string
+          referral_student_name?: string | null
+        }
+        Update: {
+          customer_id?: string
+          id?: string
+          import_batch?: string | null
+          imported_at?: string | null
+          referral_student_id?: string
+          referral_student_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_referrals_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customer_remarks: {
         Row: {
           agent_id: string
