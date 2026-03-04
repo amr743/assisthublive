@@ -253,7 +253,10 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
     goal_description: editGoalDesc || null,
   }, () => setIsEditingGoal(false));
   const handleSavePotential = () => saveField({ potential: editPotential || null }, () => setIsEditingPotential(false));
-
+  const handleSaveConsumption = () => {
+    const val = editConsumption.trim() === '' ? null : Number(editConsumption);
+    saveField({ class_consumption_pct: val }, () => setIsEditingConsumption(false));
+  };
   return (
     <Card>
       <CardHeader className="pb-3">
