@@ -410,7 +410,7 @@ export function LeadsImporter() {
               className="w-full"
             >
               <RefreshCw className="mr-2 h-4 w-4" />
-              Import All {allParsedData.length} Leads & Sync Profiles
+              Import All {allParsedData.length} Leads
             </Button>
           </div>
         )}
@@ -428,7 +428,7 @@ export function LeadsImporter() {
         {/* Results */}
         {result && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-primary">{result.imported}</p>
                 <p className="text-xs text-muted-foreground">Leads Imported</p>
@@ -441,15 +441,10 @@ export function LeadsImporter() {
                 <p className="text-2xl font-bold text-accent-foreground">{result.removed}</p>
                 <p className="text-xs text-muted-foreground">Stale Removed</p>
               </div>
-              <div className="bg-muted/50 rounded-lg p-3 text-center">
-                <p className="text-2xl font-bold text-primary">{result.profilesCreated}</p>
-                <p className="text-xs text-muted-foreground">Profiles Created</p>
-              </div>
-              <div className="bg-muted/50 rounded-lg p-3 text-center">
-                <p className="text-2xl font-bold text-muted-foreground">{result.profilesUpdated}</p>
-                <p className="text-xs text-muted-foreground">Profiles Updated</p>
-              </div>
             </div>
+            <p className="text-xs text-muted-foreground text-center">
+              Customer profiles are auto-synced by the backend trigger.
+            </p>
 
             {result.errors.length > 0 && (
               <div className="bg-destructive/10 rounded-lg p-3">
