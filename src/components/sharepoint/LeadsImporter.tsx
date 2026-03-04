@@ -273,6 +273,7 @@ export function LeadsImporter() {
             const updatePayload: Record<string, any> = {
               student_level: lead.student_level || null,
               class_consumption_pct: lead.class_consumption_this_month ?? null,
+              class_consumption_last_month: lead.class_consumption_last_month ?? null,
               pool_category: lead.pool_category || null,
               updated_at: new Date().toISOString(),
             };
@@ -298,6 +299,7 @@ export function LeadsImporter() {
                 phone: '—',
                 student_level: lead.student_level || null,
                 class_consumption_pct: lead.class_consumption_this_month ?? null,
+                class_consumption_last_month: lead.class_consumption_last_month ?? null,
                 pool_category: lead.pool_category || null,
                 created_by: ownerId,
               });
