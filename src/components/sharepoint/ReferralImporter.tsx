@@ -26,6 +26,7 @@ interface ImportResult {
 }
 
 const normalize = (s: string) => s.toLowerCase().replace(/[_\s()\-\/.,\n\r\t]/g, '');
+const stripIdCommas = (id: string) => id.replace(/,/g, '').trim();
 
 const findValue = (row: Record<string, any>, keys: string[]) => {
   for (const key of keys) {
