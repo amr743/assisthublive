@@ -39,12 +39,37 @@ interface ImportResult {
 // Normalize: lowercase, strip spaces/underscores/parens/special chars/newlines
 const normalize = (s: string) => s.toLowerCase().replace(/[_\s()\-\/.,\n\r\t]/g, '');
 
+const toNumber = (value: unknown): number => {
+  if (value === undefined || value === null || value === '') return 0;
+  const cleaned = String(value).replace(/,/g, '').trim();
+  const parsed = Number.parseFloat(cleaned);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
 const findValue = (row: Record<string, any>, keys: string[]) => {
+  const rowKeys = Object.keys(row);
+
+  // Priority 1: exact normalized match
   for (const key of keys) {
     const normKey = normalize(key);
-    const found = Object.keys(row).find(k => normalize(k) === normKey);
+    const found = rowKeys.find(k => normalize(k) === normKey);
     if (found && row[found] !== undefined && row[found] !== null && row[found] !== '') return row[found];
   }
+
+  // Priority 2: starts with
+  for (const key of keys) {
+    const normKey = normalize(key);
+    const found = rowKeys.find(k => normalize(k).startsWith(normKey));
+    if (found && row[found] !== undefined && row[found] !== null && row[found] !== '') return row[found];
+  }
+
+  // Priority 3: contains
+  for (const key of keys) {
+    const normKey = normalize(key);
+    const found = rowKeys.find(k => normalize(k).includes(normKey));
+    if (found && row[found] !== undefined && row[found] !== null && row[found] !== '') return row[found];
+  }
+
   return undefined;
 };
 
@@ -62,23 +87,28 @@ const isKnownHeader = (header: string) => {
 
 function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
   return data.map(row => {
-    const consumption = parseFloat(findValue(row, [
+    const consumption = toNumber(findValue(row, [
       'classconsumptionthismonth',
       'class_consumption_this_month',
       'Class consumption this month',
-    ]) || '0') || 0;
+      'consumption this month',
+    ]));
 
     // Expanded variants for class_consumption_last_month
-    let consumptionLastMonth = parseFloat(findValue(row, [
+    let consumptionLastMonth = toNumber(findValue(row, [
       'classconsumptionlastmonth',
       'class_consumption_last_month',
       'Class consumption last month',
+      'Consumption Last Month',
+      'consumption last month',
+      'last month consumption',
       'lastmonthconsumption',
       'consumptionlastmonth',
       'cclastmonth',
       'lastmonthclassconsumption',
       'classconslastmonth',
-    ]) || '0') || 0;
+      'lastmonth',
+    ]));
 
     // Fuzzy fallback: find any column containing "last" + "month" + ("class" or "consumption")
     if (consumptionLastMonth === 0) {
@@ -87,7 +117,7 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
         return n.includes('last') && n.includes('month') && (n.includes('class') || n.includes('consumption'));
       });
       if (fuzzyKey && row[fuzzyKey] !== undefined && row[fuzzyKey] !== '') {
-        consumptionLastMonth = parseFloat(String(row[fuzzyKey])) || 0;
+        consumptionLastMonth = toNumber(row[fuzzyKey]);
       }
     }
 
@@ -110,10 +140,10 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       ]),
       class_consumption_this_month: consumption,
       class_consumption_last_month: consumptionLastMonth,
-      class_consumption_total: parseFloat(findValue(row, [
+      class_consumption_total: toNumber(findValue(row, [
         'totalnumberofcards', 'Total number of cards',
         'classconsumptiontotal', 'class_consumption_total', 'totalconsumption',
-      ]) || '0') || 0,
+      ])),
       pool_category: poolCategory,
       follow_up_status: findValue(row, ['followupstatus', 'follow_up_status', 'status', 'followup']),
       last_contact_date: findValue(row, ['lastcontactdate', 'last_contact_date', 'lastcontact', 'lplastnotetime', 'LP Last note time']),
@@ -253,6 +283,18 @@ export function LeadsImporter() {
             importResult.errors.push(`${lead.student_id}: ${error.message}`);
           } else {
             importResult.imported++;
+
+            // Keep customer metrics in sync even when CRM-name matching fails in backend trigger
+            await supabase
+              .from('customers')
+              .update({
+                class_consumption_pct: lead.class_consumption_this_month ?? 0,
+                class_consumption_last_month: lead.class_consumption_last_month ?? 0,
+                pool_category: lead.pool_category ?? null,
+                student_level: lead.student_level ?? null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('student_id', lead.student_id);
           }
         } catch (err: any) {
           importResult.failed++;
