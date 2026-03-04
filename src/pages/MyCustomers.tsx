@@ -207,6 +207,29 @@ export default function MyCustomers() {
     }
   };
 
+  if (role === 'team_leader') {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">My Customers</h1>
+          <p className="text-muted-foreground">Manage your assigned leads and team customer profiles</p>
+        </div>
+        <Tabs defaultValue="assigned" className="w-full">
+          <TabsList>
+            <TabsTrigger value="assigned">Assigned Customers</TabsTrigger>
+            <TabsTrigger value="team">Team's Customers</TabsTrigger>
+          </TabsList>
+          <TabsContent value="assigned">
+            <AssignedCustomersTab />
+          </TabsContent>
+          <TabsContent value="team">
+            <TeamCustomersTab />
+          </TabsContent>
+        </Tabs>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
