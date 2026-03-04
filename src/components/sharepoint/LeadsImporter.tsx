@@ -202,22 +202,6 @@ export function LeadsImporter() {
                 cm_name: lead.cm_name,
                 team_name: lead.team_name,
                 class_consumption_this_month: lead.class_consumption_this_month,
-                class_consumption_total: lead.class_consumption_total,
-                pool_category: lead.pool_category,
-                follow_up_status: lead.follow_up_status,
-                last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
-                student_level: lead.student_level,
-                import_batch_id: crypto.randomUUID(),
-                import_date: new Date().toISOString().split('T')[0],
-                updated_at: new Date().toISOString(),
-            const { error } = await supabase
-              .from('leads_database')
-              .upsert({
-                student_id: lead.student_id,
-                student_name: lead.student_name,
-                cm_name: lead.cm_name,
-                team_name: lead.team_name,
-                class_consumption_this_month: lead.class_consumption_this_month,
                 class_consumption_last_month: lead.class_consumption_last_month,
                 class_consumption_total: lead.class_consumption_total,
                 pool_category: lead.pool_category,
@@ -241,101 +225,13 @@ export function LeadsImporter() {
         }
       }
 
-      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 50));
+      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 70));
     }
 
-    // Phase 2: Smart sync — create/update customer profiles for ALL leads
-    setProgressLabel('Syncing customer profiles...');
-
-    // Get the current admin user id as fallback owner
-    const { data: { user: currentUser } } = await supabase.auth.getUser();
-    const fallbackOwnerId = currentUser?.id;
-
-    // Build CRM name -> user_id map (case-insensitive, trimmed)
-    const crmToUserId = new Map<string, string>();
-    const { data: profileMatches } = await supabase
-      .from('profiles')
-      .select('user_id, crm_name')
-      .not('crm_name', 'is', null);
-
-    if (profileMatches) {
-      for (const p of profileMatches) {
-        if (p.crm_name) {
-          crmToUserId.set(p.crm_name.toLowerCase().trim(), p.user_id);
-        }
-      }
-    }
-
-    for (let i = 0; i < allParsedData.length; i += batchSize) {
-      const batch = allParsedData.slice(i, i + batchSize);
-
-      for (const lead of batch) {
-        // Match CRM name to a user, or fall back to admin
-        const matchedUserId = lead.cm_name
-          ? crmToUserId.get(lead.cm_name.toLowerCase().trim())
-          : undefined;
-        const ownerId = matchedUserId || fallbackOwnerId;
-        if (!ownerId) continue; // skip only if no fallback (shouldn't happen)
-
-        try {
-          // Look up existing customer by student_id only (regardless of created_by)
-          const { data: existing } = await supabase
-            .from('customers')
-            .select('id, created_by')
-            .eq('student_id', lead.student_id)
-            .maybeSingle();
-
-          if (existing) {
-            // Update existing profile with latest data
-            const updatePayload: Record<string, any> = {
-              student_level: lead.student_level || null,
-              class_consumption_pct: lead.class_consumption_this_month ?? null,
-              class_consumption_last_month: lead.class_consumption_last_month ?? null,
-              pool_category: lead.pool_category || null,
-              updated_at: new Date().toISOString(),
-            };
-            // If we now have a matched agent but the profile was previously under admin, reassign
-            if (matchedUserId && existing.created_by !== matchedUserId) {
-              updatePayload.created_by = matchedUserId;
-            }
-
-            const { error } = await supabase
-              .from('customers')
-              .update(updatePayload)
-              .eq('id', existing.id);
-
-            if (!error) importResult.profilesUpdated++;
-          } else {
-            // Create new customer profile
-            const { error } = await supabase
-              .from('customers')
-              .insert({
-                student_id: lead.student_id,
-                name: lead.student_name || 'Unknown',
-                age: 0,
-                phone: '—',
-                student_level: lead.student_level || null,
-                class_consumption_pct: lead.class_consumption_this_month ?? null,
-                class_consumption_last_month: lead.class_consumption_last_month ?? null,
-                pool_category: lead.pool_category || null,
-                created_by: ownerId,
-              });
-
-            if (!error) importResult.profilesCreated++;
-          }
-        } catch (err: any) {
-          console.error('Profile sync error for', lead.student_id, err.message);
-        }
-      }
-
-      setProgress(50 + Math.round(((i + batch.length) / allParsedData.length) * 50));
-    }
-
-    // Phase 2.5: Cleanup stale leads not in today's file
+    // Phase 2: Cleanup stale leads not in today's file
     setProgressLabel('Cleaning up stale leads...');
     const uploadedStudentIds = new Set(allParsedData.map(l => l.student_id));
     try {
-      // Fetch all existing student_ids from leads_database
       let allExistingIds: string[] = [];
       let from = 0;
       const pageSize = 1000;
@@ -352,7 +248,6 @@ export function LeadsImporter() {
 
       const staleIds = allExistingIds.filter(id => !uploadedStudentIds.has(id));
 
-      // Delete stale records in batches
       const deleteBatchSize = 100;
       for (let i = 0; i < staleIds.length; i += deleteBatchSize) {
         const batch = staleIds.slice(i, i + deleteBatchSize);
@@ -370,6 +265,8 @@ export function LeadsImporter() {
       console.error('Stale leads cleanup failed:', err.message);
     }
 
+    setProgress(90);
+
     // Phase 3: Log to data_flow_logs
     const elapsed = Date.now() - startTime;
     try {
@@ -384,14 +281,15 @@ export function LeadsImporter() {
       });
     } catch { /* best effort */ }
 
+    setProgress(100);
     setResult(importResult);
     setIsImporting(false);
     setProgressLabel('');
 
     if (importResult.failed === 0) {
-      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale. Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
+      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale. Customer profiles auto-synced by backend.`);
     } else {
-      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale. Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
+      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale.`);
     }
   };
 
