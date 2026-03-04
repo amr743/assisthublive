@@ -263,6 +263,13 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
     const val = editConsumption.trim() === '' ? null : Number(editConsumption);
     saveField({ class_consumption_pct: val }, () => setIsEditingConsumption(false));
   };
+  const handleSaveAge = () => {
+    const val = editAge.trim() === '' ? 0 : Number(editAge);
+    saveField({ age: val }, () => setIsEditingAge(false));
+  };
+  const handleSavePhone = () => {
+    saveField({ phone: editPhone.trim() || '—' }, () => setIsEditingPhone(false));
+  };
   return (
     <Card>
       <CardHeader className="pb-3">
