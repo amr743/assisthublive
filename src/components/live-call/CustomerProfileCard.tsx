@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp, Snowflake } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp, Snowflake, Gift } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -470,7 +470,58 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
             </p>
           )}
         </div>
+
+        {/* Referral Bank */}
+        <ReferralBankSection customerId={customer.id} />
       </CardContent>
     </Card>
+  );
+}
+
+function ReferralBankSection({ customerId }: { customerId: string }) {
+  const [referrals, setReferrals] = useState<{ referral_student_id: string; referral_student_name: string | null; imported_at: string }[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchReferrals = async () => {
+      setIsLoading(true);
+      const { data, error } = await supabase
+        .from('customer_referrals' as any)
+        .select('referral_student_id, referral_student_name, imported_at')
+        .eq('customer_id', customerId)
+        .order('imported_at', { ascending: false });
+
+      if (!error && data) {
+        setReferrals(data as any[]);
+      }
+      setIsLoading(false);
+    };
+    fetchReferrals();
+  }, [customerId]);
+
+  return (
+    <div className="flex items-start gap-3 p-3 bg-muted/50 rounded-lg">
+      <Gift className="h-5 w-5 text-primary mt-0.5" />
+      <div className="flex-1">
+        <div className="flex items-center justify-between mb-2">
+          <p className="font-medium text-sm">Referral Bank</p>
+          <Badge variant="outline" className="text-xs">{referrals.length}</Badge>
+        </div>
+        {isLoading ? (
+          <p className="text-xs text-muted-foreground">Loading...</p>
+        ) : referrals.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No referrals recorded</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {referrals.map((r, i) => (
+              <Badge key={i} variant="secondary" className="text-xs">
+                {r.referral_student_name || r.referral_student_id}
+                {r.referral_student_name && <span className="ml-1 opacity-60">({r.referral_student_id})</span>}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
