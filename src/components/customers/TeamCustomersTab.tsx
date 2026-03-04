@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { MultiSelectFilter } from '@/components/customers/MultiSelectFilter';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { supabase } from '@/integrations/supabase/client';
@@ -55,8 +56,8 @@ export default function TeamCustomersTab() {
   const [sortField, setSortField] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [cardFilter, setCardFilter] = useState<string | null>(null);
-  const [consumptionFilter, setConsumptionFilter] = useState<string>('all');
-  const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string>('all');
+  const [consumptionFilter, setConsumptionFilter] = useState<string[]>([]);
+  const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string[]>([]);
   const [remarkCache, setRemarkCache] = useState<Record<string, { text: string; date: string } | null>>({});
 
   const handleCardFilter = (filter: string) => {
@@ -163,13 +164,11 @@ export default function TeamCustomersTab() {
         return true;
       });
     }
-    if (consumptionFilter !== 'all') {
-      const val = Number(consumptionFilter);
-      result = result.filter(c => (c.class_consumption_pct ?? -999) === val);
+    if (consumptionFilter.length > 0) {
+      result = result.filter(c => consumptionFilter.includes(String(c.class_consumption_pct ?? -999)));
     }
-    if (consumptionLastMonthFilter !== 'all') {
-      const val = Number(consumptionLastMonthFilter);
-      result = result.filter(c => (c.class_consumption_last_month ?? -999) === val);
+    if (consumptionLastMonthFilter.length > 0) {
+      result = result.filter(c => consumptionLastMonthFilter.includes(String(c.class_consumption_last_month ?? -999)));
     }
     result.sort((a, b) => {
       let aVal: any = a[sortField as keyof CustomerRow];
@@ -224,28 +223,19 @@ export default function TeamCustomersTab() {
                 <SelectItem value="8+">Pool 8+</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={consumptionFilter} onValueChange={setConsumptionFilter}>
-              <SelectTrigger className="w-[200px]">
-                <SelectValue placeholder="Consumption" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Consumption</SelectItem>
-                {consumptionValues.map(v => (
-                  <SelectItem key={v} value={String(v)}>{v}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={consumptionLastMonthFilter} onValueChange={setConsumptionLastMonthFilter}>
-              <SelectTrigger className="w-[220px]">
-                <SelectValue placeholder="Consumption Last Month" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Last Month</SelectItem>
-                {consumptionLastMonthValues.map(v => (
-                  <SelectItem key={v} value={String(v)}>{v}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MultiSelectFilter
+              label="Consumption"
+              values={consumptionValues}
+              selected={consumptionFilter}
+              onSelectionChange={setConsumptionFilter}
+            />
+            <MultiSelectFilter
+              label="Last Month"
+              values={consumptionLastMonthValues}
+              selected={consumptionLastMonthFilter}
+              onSelectionChange={setConsumptionLastMonthFilter}
+              className="w-[220px]"
+            />
           </div>
         </CardContent>
       </Card>
