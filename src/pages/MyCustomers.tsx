@@ -56,6 +56,8 @@ export default function MyCustomers() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [poolFilter, setPoolFilter] = useState<string>('all');
+  const [consumptionFilter, setConsumptionFilter] = useState<string>('all');
+  const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string>('all');
   const [sortField, setSortField] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [cardFilter, setCardFilter] = useState<string | null>(null);
@@ -159,6 +161,16 @@ export default function MyCustomers() {
       });
     }
 
+    if (consumptionFilter !== 'all') {
+      const val = Number(consumptionFilter);
+      result = result.filter(c => (c.class_consumption_pct ?? -999) === val);
+    }
+
+    if (consumptionLastMonthFilter !== 'all') {
+      const val = Number(consumptionLastMonthFilter);
+      result = result.filter(c => (c.class_consumption_last_month ?? -999) === val);
+    }
+
     result.sort((a, b) => {
       let aVal: any = a[sortField as keyof CustomerRow];
       let bVal: any = b[sortField as keyof CustomerRow];
@@ -171,7 +183,10 @@ export default function MyCustomers() {
     });
 
     setFilteredCustomers(result);
-  }, [searchQuery, poolFilter, sortField, sortDir, customers, cardFilter]);
+  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, sortField, sortDir, customers, cardFilter]);
+
+  const consumptionValues = [...new Set(customers.map(c => c.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
+  const consumptionLastMonthValues = [...new Set(customers.map(c => c.class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
 
   const getPoolBadge = (consumption: number | null) => {
     if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
@@ -250,6 +265,28 @@ export default function MyCustomers() {
                 <SelectItem value="0">Zero Pool</SelectItem>
                 <SelectItem value="1-7">Pool 1-7</SelectItem>
                 <SelectItem value="8+">Pool 8+</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={consumptionFilter} onValueChange={setConsumptionFilter}>
+              <SelectTrigger className="w-[200px]">
+                <SelectValue placeholder="Consumption" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Consumption</SelectItem>
+                {consumptionValues.map(v => (
+                  <SelectItem key={v} value={String(v)}>{v}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={consumptionLastMonthFilter} onValueChange={setConsumptionLastMonthFilter}>
+              <SelectTrigger className="w-[220px]">
+                <SelectValue placeholder="Consumption Last Month" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Last Month</SelectItem>
+                {consumptionLastMonthValues.map(v => (
+                  <SelectItem key={v} value={String(v)}>{v}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

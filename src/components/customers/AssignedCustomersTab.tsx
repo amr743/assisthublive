@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -61,6 +62,8 @@ export default function AssignedCustomersTab() {
   const [sortField, setSortField] = useState<string>('student_id');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [cardFilter, setCardFilter] = useState<string | null>(null);
+  const [consumptionFilter, setConsumptionFilter] = useState<string>('all');
+  const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string>('all');
 
   const handleCardFilter = (filter: string) => {
     setCardFilter(prev => prev === filter ? null : filter);
@@ -135,6 +138,17 @@ export default function AssignedCustomersTab() {
         (l.customer_name || '').toLowerCase().includes(q)
       );
     }
+    if (consumptionFilter !== 'all') {
+      const val = Number(consumptionFilter);
+      result = result.filter(l => (l.class_consumption_pct ?? -999) === val);
+    }
+    if (consumptionLastMonthFilter !== 'all') {
+      const val = Number(consumptionLastMonthFilter);
+      result = result.filter(l => {
+        const v = l.class_consumption_last_month ?? l.customer_class_consumption_last_month ?? -999;
+        return v === val;
+      });
+    }
     result.sort((a, b) => {
       let aVal: any = (a as any)[sortField] ?? '';
       let bVal: any = (b as any)[sortField] ?? '';
@@ -143,7 +157,10 @@ export default function AssignedCustomersTab() {
       return sortDir === 'asc' ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1);
     });
     setFiltered(result);
-  }, [searchQuery, leads, sortField, sortDir, cardFilter]);
+  }, [searchQuery, leads, sortField, sortDir, cardFilter, consumptionFilter, consumptionLastMonthFilter]);
+
+  const consumptionValues = [...new Set(leads.map(l => l.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
+  const consumptionLastMonthValues = [...new Set(leads.map(l => l.class_consumption_last_month ?? l.customer_class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
 
   const handleSort = (field: string) => {
     if (sortField === field) setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
@@ -159,14 +176,38 @@ export default function AssignedCustomersTab() {
     <div className="space-y-4">
       <Card>
         <CardContent className="pt-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search by Student ID or Name..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9"
-            />
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search by Student ID or Name..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+            <Select value={consumptionFilter} onValueChange={setConsumptionFilter}>
+              <SelectTrigger className="w-[200px]">
+                <SelectValue placeholder="Consumption" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Consumption</SelectItem>
+                {consumptionValues.map(v => (
+                  <SelectItem key={v} value={String(v)}>{v}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={consumptionLastMonthFilter} onValueChange={setConsumptionLastMonthFilter}>
+              <SelectTrigger className="w-[220px]">
+                <SelectValue placeholder="Consumption Last Month" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Last Month</SelectItem>
+                {consumptionLastMonthValues.map(v => (
+                  <SelectItem key={v} value={String(v)}>{v}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </CardContent>
       </Card>
