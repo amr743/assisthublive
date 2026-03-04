@@ -274,7 +274,7 @@ export default function AssignedCustomersTab() {
                       <TableCell className="text-sm">{lead.cm_name || '—'}</TableCell>
                       <TableCell>{lead.student_level || '—'}</TableCell>
                       <TableCell>{lead.class_consumption_pct ?? '—'}</TableCell>
-                      <TableCell>{lead.customer_class_consumption_last_month ?? '—'}</TableCell>
+                      <TableCell>{lead.class_consumption_last_month ?? lead.customer_class_consumption_last_month ?? '—'}</TableCell>
                       <TableCell>{getPoolBadge(lead.class_consumption_pct)}</TableCell>
                       <TableCell>
                         {lead.iur_unit ? (

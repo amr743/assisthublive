@@ -86,6 +86,21 @@ const isKnownHeader = (header: string) => {
 };
 
 function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
+  // Log first row keys for debugging column matching
+  if (data.length > 0) {
+    const firstRow = data[0];
+    const keys = Object.keys(firstRow);
+    console.log('[LeadsImporter] Raw column headers:', keys);
+    console.log('[LeadsImporter] First row sample:', JSON.stringify(firstRow, null, 2));
+    
+    // Log which key matches "last month"
+    const lastMonthKey = keys.find(k => {
+      const n = normalize(k);
+      return n.includes('last') && n.includes('month');
+    });
+    console.log('[LeadsImporter] Detected "last month" column:', lastMonthKey, '→ value:', lastMonthKey ? firstRow[lastMonthKey] : 'NOT FOUND');
+  }
+
   return data.map(row => {
     const consumption = toNumber(findValue(row, [
       'classconsumptionthismonth',

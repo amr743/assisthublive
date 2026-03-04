@@ -61,7 +61,7 @@ export function useFileParser() {
           // Convert sheet to JSON array with headers
           const sheetData = XLSX.utils.sheet_to_json(sheet, { 
             defval: '',
-            raw: false 
+            raw: true 
           }) as Record<string, any>[];
 
           if (sheetData.length > 0) {
