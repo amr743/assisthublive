@@ -26,6 +26,7 @@ export interface Customer {
   created_by: string;
   created_at: string;
   updated_at: string;
+  class_consumption_last_month?: number | null;
   freeze_months?: string[];
   iur_unit?: string | null;
 }
