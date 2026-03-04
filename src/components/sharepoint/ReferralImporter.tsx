@@ -39,20 +39,20 @@ const findValue = (row: Record<string, any>, keys: string[]) => {
 
 function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
   return data.map(row => ({
-    referral_student_id: String(findValue(row, [
+    referral_student_id: stripIdCommas(String(findValue(row, [
       'studentid', 'student_id', 'Student ID', 'sid', 'referralstudentid', 'referral_student_id',
       'referred_student_id', 'referredstudentid', 'userid', 'user_id', 'User ID',
-    ]) || '').trim(),
+    ]) || '')),
     referral_student_name: String(findValue(row, [
       'studentname', 'student_name', 'Student Name', 'name', 'referralname',
       'referred_name', 'referredname', 'username', 'user_name', 'User Name',
     ]) || '').trim(),
-    referrer_student_id: String(findValue(row, [
+    referrer_student_id: stripIdCommas(String(findValue(row, [
       'referralstudentid', 'referral_student_id', 'Referral Student ID',
       'referrer_id', 'referrerid', 'referrer', 'parent_id', 'parentid',
       'referring_student_id', 'referringstudentid', 'cm_student_id',
       'customer_student_id', 'source_student_id',
-    ]) || '').trim(),
+    ]) || '')),
   })).filter(r => r.referral_student_id && r.referrer_student_id);
 }
 
