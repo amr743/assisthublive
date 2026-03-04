@@ -1,0 +1,16 @@
+DELETE FROM public.customer_sentiment_analysis;
+DELETE FROM public.customer_feedback;
+DELETE FROM public.customer_interactions;
+DELETE FROM public.customer_remarks;
+DELETE FROM public.customer_referrals;
+DELETE FROM public.follow_up_schedules;
+DELETE FROM public.iur_bookings;
+DELETE FROM public.game_plan_tasks WHERE customer_id IS NOT NULL;
+DELETE FROM public.voice_behavior_analysis;
+DELETE FROM public.audit_rule_evaluations;
+DELETE FROM public.audit_scorecard_items;
+DELETE FROM public.audit_sla_flags;
+DELETE FROM public.coaching_tickets;
+DELETE FROM public.call_audits;
+DELETE FROM public.calls;
+DELETE FROM public.customers;
