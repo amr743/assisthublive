@@ -214,6 +214,12 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
   const [isEditingConsumption, setIsEditingConsumption] = useState(false);
   const [editConsumption, setEditConsumption] = useState<string>(customer.class_consumption_pct?.toString() ?? '');
 
+  const [isEditingAge, setIsEditingAge] = useState(false);
+  const [editAge, setEditAge] = useState<string>(customer.age?.toString() ?? '0');
+
+  const [isEditingPhone, setIsEditingPhone] = useState(false);
+  const [editPhone, setEditPhone] = useState(customer.phone || '');
+
   const saveField = async (updates: Record<string, any>, onDone: () => void) => {
     setIsSaving(true);
     try {
