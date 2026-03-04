@@ -113,7 +113,7 @@ export function CustomerProfilePanel() {
       <div className="fixed inset-0 z-50 bg-black/60 animate-in fade-in-0 duration-200" onClick={toggleMinimize} />
 
       {/* Panel */}
-      <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[65vw] bg-background border-l border-border shadow-lg flex flex-col animate-in slide-in-from-right duration-300">
+      <div className="fixed inset-0 z-50 bg-background shadow-lg flex flex-col animate-in fade-in-0 duration-300">
         {/* Sticky Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-card shrink-0">
           <h2 className="text-lg font-semibold text-foreground">
