@@ -40,7 +40,7 @@ interface CustomerRow {
 }
 
 const isIncomplete = (c: CustomerRow) =>
-  c.age === 0 || c.phone === '—' || c.phone === '--' || c.name.startsWith('Student ');
+  c.age === 0 || c.phone === '—' || c.phone === '--' || c.name.startsWith('Student ') || c.name === 'Unknown';
 
 const formatPotential = (p: string | null) => {
   if (!p) return '—';
