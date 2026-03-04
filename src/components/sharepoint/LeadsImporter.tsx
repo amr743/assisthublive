@@ -16,6 +16,7 @@ interface LeadRecord {
   cm_name?: string;
   team_name?: string;
   class_consumption_this_month?: number;
+  class_consumption_last_month?: number;
   class_consumption_total?: number;
   pool_category?: string;
   follow_up_status?: string;
@@ -78,6 +79,7 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
         'teamname', 'team_name', 'team',
       ]),
       class_consumption_this_month: consumption,
+      class_consumption_last_month: consumptionLastMonth,
       class_consumption_total: parseFloat(findValue(row, [
         'totalnumberofcards', 'Total number of cards',
         'classconsumptiontotal', 'class_consumption_total', 'totalconsumption',
