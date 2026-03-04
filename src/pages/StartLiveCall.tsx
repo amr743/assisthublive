@@ -29,7 +29,7 @@ interface Remark {
 
 export default function StartLiveCall() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const { openCustomerProfile } = useCustomerProfile();
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState<Step>('select-type');
   const [selectedCallType, setSelectedCallType] = useState<CallType | null>(null);

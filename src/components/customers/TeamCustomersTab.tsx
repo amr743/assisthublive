@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Users, Search, TrendingUp, Snowflake } from 'lucide-react';
-import { Users, Search, TrendingUp, Snowflake } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -47,7 +46,7 @@ const formatPotential = (p: string | null) => {
 
 export default function TeamCustomersTab() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const { openCustomerProfile } = useCustomerProfile();
   const { logAction } = useAuditLog();
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [filteredCustomers, setFilteredCustomers] = useState<CustomerRow[]>([]);
