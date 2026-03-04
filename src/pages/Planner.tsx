@@ -831,6 +831,17 @@ export default function Planner() {
 
       if (error) throw error;
 
+      // If this is a follow-up task, also mark the follow_up_schedule as completed
+      if (task?.source_type === 'follow_up' && task?.customer_id) {
+        const today = new Date().toISOString().split('T')[0];
+        await supabase
+          .from('follow_up_schedules')
+          .update({ status: 'completed' as any })
+          .eq('customer_id', task.customer_id)
+          .eq('scheduled_date', today)
+          .eq('status', 'pending');
+      }
+
       setTasks(prev => prev.map(t => 
         t.id === taskId ? { ...t, status: 'completed' } : t
       ));
