@@ -32,6 +32,11 @@ export default function AssignedCustomersTab() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState<string>('student_id');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [cardFilter, setCardFilter] = useState<string | null>(null);
+
+  const handleCardFilter = (filter: string) => {
+    setCardFilter(prev => prev === filter ? null : filter);
+  };
 
   useEffect(() => {
     fetchLeads();
