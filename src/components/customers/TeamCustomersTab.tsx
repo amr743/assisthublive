@@ -36,7 +36,7 @@ interface CustomerRow {
 }
 
 const isIncomplete = (c: CustomerRow) =>
-  c.age === 0 || c.phone === '—' || c.phone === '--' || c.name.startsWith('Student ');
+  c.age === 0 || c.phone === '—' || c.phone === '--' || c.name.startsWith('Student ') || c.name === 'Unknown';
 
 const formatPotential = (p: string | null) => {
   if (!p) return '—';
@@ -77,26 +77,14 @@ export default function TeamCustomersTab() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit')
         .order('updated_at', { ascending: false })
         .limit(500);
 
       if (error) throw error;
       const rows = (data || []) as unknown as CustomerRow[];
 
-      // Get all student_ids to fetch leads data
-      const studentIds = rows.map(r => r.student_id);
-      const { data: leadsData } = await supabase
-        .from('leads_database')
-        .select('student_id, class_consumption_this_month, cm_name')
-        .in('student_id', studentIds);
-
-      const leadsMap: Record<string, { consumption: number | null; cmName: string | null }> = {};
-      (leadsData || []).forEach((l: any) => {
-        leadsMap[l.student_id] = { consumption: l.class_consumption_this_month, cmName: l.cm_name };
-      });
-
-      // Get creator profiles to map created_by to crm_name
+      // Get creator profiles to map created_by to crm_name for LP-Name column
       const creatorIds = [...new Set(rows.map(r => r.created_by))];
       const { data: profilesData } = await supabase
         .from('profiles')
@@ -110,8 +98,7 @@ export default function TeamCustomersTab() {
 
       const enrichedRows = rows.map(r => ({
         ...r,
-        class_consumption_last_month: leadsMap[r.student_id]?.consumption ?? null,
-        lp_name: leadsMap[r.student_id]?.cmName || profileMap[r.created_by] || null,
+        lp_name: profileMap[r.created_by] || null,
       }));
 
       setCustomers(enrichedRows);

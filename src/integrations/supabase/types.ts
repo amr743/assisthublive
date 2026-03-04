@@ -1094,6 +1094,7 @@ export type Database = {
         Row: {
           age: number
           behavior_remark: string | null
+          class_consumption_last_month: number | null
           class_consumption_pct: number | null
           created_at: string
           created_by: string
@@ -1118,6 +1119,7 @@ export type Database = {
         Insert: {
           age: number
           behavior_remark?: string | null
+          class_consumption_last_month?: number | null
           class_consumption_pct?: number | null
           created_at?: string
           created_by: string
@@ -1142,6 +1144,7 @@ export type Database = {
         Update: {
           age?: number
           behavior_remark?: string | null
+          class_consumption_last_month?: number | null
           class_consumption_pct?: number | null
           created_at?: string
           created_by?: string

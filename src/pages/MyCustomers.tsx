@@ -40,7 +40,7 @@ interface CustomerRow {
 }
 
 const isIncomplete = (c: CustomerRow) =>
-  c.age === 0 || c.phone === '—' || c.phone === '--' || c.name.startsWith('Student ');
+  c.age === 0 || c.phone === '—' || c.phone === '--' || c.name.startsWith('Student ') || c.name === 'Unknown';
 
 const formatPotential = (p: string | null) => {
   if (!p) return '—';
@@ -85,32 +85,15 @@ export default function MyCustomers() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit')
         .order('updated_at', { ascending: false })
         .limit(500);
 
       if (error) throw error;
       const rows = (data || []) as unknown as CustomerRow[];
 
-      // Fetch class_consumption_this_month from leads_database for all student_ids
-      const studentIds = rows.map(r => r.student_id);
-      const { data: leadsData } = await supabase
-        .from('leads_database')
-        .select('student_id, class_consumption_this_month')
-        .in('student_id', studentIds);
-
-      const leadsMap: Record<string, number | null> = {};
-      (leadsData || []).forEach((l: any) => {
-        leadsMap[l.student_id] = l.class_consumption_this_month;
-      });
-
-      const enrichedRows = rows.map(r => ({
-        ...r,
-        class_consumption_last_month: leadsMap[r.student_id] ?? null,
-      }));
-
-      setCustomers(enrichedRows);
-      setFilteredCustomers(enrichedRows);
+      setCustomers(rows);
+      setFilteredCustomers(rows);
     } catch (error: any) {
       console.error('Error fetching customers:', error);
       toast.error('Failed to load customers');

@@ -1,53 +1,54 @@
 
 
-## Plan: Fix Customer Profile Creation & Consumption Last Month Display
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-### Issues Found
+## What Changes
 
-1. **Customer name defaults to "Student {id}"** — should default to "Unknown"
-2. **"Consumption Last Month" column is blank for non-admin users** — `MyCustomers.tsx` queries `leads_database` directly, but RLS only allows admin access. Agents/TLs get empty results.
-3. **Profiles created with admin as owner** when CRM name doesn't match — agents can't see these profiles due to RLS (`created_by = auth.uid()`)
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-### Solution
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-**1. LeadsImporter.tsx** — Change default customer name from `Student ${id}` to `Unknown`
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-**2. Store "class consumption last month" on the `customers` table itself** — instead of trying to enrich at query time from `leads_database` (which non-admins can't access):
-- Add a new column `class_consumption_last_month` to the `customers` table
-- During import Phase 2, populate this column alongside `class_consumption_pct`
-- This way all users see the value without needing `leads_database` access
-
-**3. MyCustomers.tsx & TeamCustomersTab.tsx** — Remove the `leads_database` enrichment query; read `class_consumption_last_month` directly from the `customers` select
-
-**4. LeadsImporter.tsx Phase 2** — Also parse and store the "Class consumption last month" column from the Excel file into the new `customers.class_consumption_last_month` column
-
-### Database Migration
-
-```sql
-ALTER TABLE public.customers 
-ADD COLUMN IF NOT EXISTS class_consumption_last_month numeric;
-```
-
-### Files to Change
+**Files to change:**
 
 | File | Change |
 |------|--------|
-| **Migration** | Add `class_consumption_last_month` column to `customers` |
-| `src/components/sharepoint/LeadsImporter.tsx` | (1) Default name to "Unknown" instead of "Student {id}". (2) Parse "Class consumption last month" from Excel. (3) Write `class_consumption_last_month` to `customers` during Phase 2. |
-| `src/pages/MyCustomers.tsx` | Remove `leads_database` enrichment query; include `class_consumption_last_month` in the `customers` select |
-| `src/components/customers/TeamCustomersTab.tsx` | Same: remove `leads_database` enrichment for consumption; read from `customers` directly |
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-### LeadsImporter Excel Parsing
+### 2. Detailed changes in Planner.tsx
 
-Add "Class consumption last month" as a separate parsed field:
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-```typescript
-class_consumption_last_month: parseFloat(findValue(row, [
-  'classconsumptionlastmonth',
-  'class_consumption_last_month', 
-  'Class consumption last month',
-]) || '0') || 0,
-```
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-Then in Phase 2, include it in both insert and update payloads for `customers`.
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
