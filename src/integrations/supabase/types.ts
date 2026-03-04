@@ -2118,6 +2118,7 @@ export type Database = {
       }
       leads_database: {
         Row: {
+          class_consumption_last_month: number | null
           class_consumption_this_month: number | null
           class_consumption_total: number | null
           cm_name: string | null
@@ -2135,6 +2136,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          class_consumption_last_month?: number | null
           class_consumption_this_month?: number | null
           class_consumption_total?: number | null
           cm_name?: string | null
@@ -2152,6 +2154,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          class_consumption_last_month?: number | null
           class_consumption_this_month?: number | null
           class_consumption_total?: number | null
           cm_name?: string | null
@@ -3369,6 +3372,7 @@ export type Database = {
       get_leads_by_cm_name: {
         Args: { p_cm_name: string }
         Returns: {
+          class_consumption_last_month: number | null
           class_consumption_this_month: number | null
           class_consumption_total: number | null
           cm_name: string | null
