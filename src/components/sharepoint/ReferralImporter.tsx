@@ -1,0 +1,378 @@
+import { useState, useCallback } from 'react';
+import { Upload, FileSpreadsheet, CheckCircle, AlertCircle, RefreshCw, Info, Gift } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
+import { Badge } from '@/components/ui/badge';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Input } from '@/components/ui/input';
+import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
+import * as XLSX from 'xlsx';
+
+interface ReferralRecord {
+  referral_student_id: string;
+  referral_student_name: string;
+  referrer_student_id: string;
+}
+
+interface ImportResult {
+  total: number;
+  inserted: number;
+  duplicates: number;
+  notFound: number;
+  failed: number;
+  errors: string[];
+}
+
+const normalize = (s: string) => s.toLowerCase().replace(/[_\s()\-\/.,\n\r\t]/g, '');
+
+const findValue = (row: Record<string, any>, keys: string[]) => {
+  for (const key of keys) {
+    const normKey = normalize(key);
+    const found = Object.keys(row).find(k => normalize(k) === normKey);
+    if (found && row[found] !== undefined && row[found] !== null && row[found] !== '') return row[found];
+  }
+  return undefined;
+};
+
+function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
+  return data.map(row => ({
+    referral_student_id: String(findValue(row, [
+      'studentid', 'student_id', 'Student ID', 'sid', 'referralstudentid', 'referral_student_id',
+      'referred_student_id', 'referredstudentid', 'userid', 'user_id', 'User ID',
+    ]) || '').trim(),
+    referral_student_name: String(findValue(row, [
+      'studentname', 'student_name', 'Student Name', 'name', 'referralname',
+      'referred_name', 'referredname', 'username', 'user_name', 'User Name',
+    ]) || '').trim(),
+    referrer_student_id: String(findValue(row, [
+      'referralstudentid', 'referral_student_id', 'Referral Student ID',
+      'referrer_id', 'referrerid', 'referrer', 'parent_id', 'parentid',
+      'referring_student_id', 'referringstudentid', 'cm_student_id',
+      'customer_student_id', 'source_student_id',
+    ]) || '').trim(),
+  })).filter(r => r.referral_student_id && r.referrer_student_id);
+}
+
+export function ReferralImporter() {
+  const [isImporting, setIsImporting] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [progressLabel, setProgressLabel] = useState('');
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [previewData, setPreviewData] = useState<ReferralRecord[]>([]);
+  const [allParsedData, setAllParsedData] = useState<ReferralRecord[]>([]);
+  const [parseError, setParseError] = useState<{ message: string; headers: string[] } | null>(null);
+  const [fileName, setFileName] = useState('');
+  const [isParsing, setIsParsing] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<{ fileName: string; sheetName: string; rowCount: number; rawHeaders: string[] } | null>(null);
+
+  const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setResult(null);
+    setProgress(0);
+    setProgressLabel('');
+    setParseError(null);
+    setPreviewData([]);
+    setAllParsedData([]);
+    setFileName(file.name);
+    setIsParsing(true);
+    setDiagnostics(null);
+
+    try {
+      const isExcel = file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls');
+      let allRows: Record<string, any>[] = [];
+      let rawHeaders: string[] = [];
+      let usedSheetName = '';
+
+      if (isExcel) {
+        const arrayBuffer = await file.arrayBuffer();
+        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+
+        for (const sheetName of workbook.SheetNames) {
+          const sheet = workbook.Sheets[sheetName];
+          if (!sheet) continue;
+          const sheetData: Record<string, any>[] = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+          if (sheetData.length === 0) continue;
+          const headers = Object.keys(sheetData[0]);
+          const records = parseReferralData(sheetData);
+          if (records.length > 0) {
+            allRows = sheetData;
+            rawHeaders = headers;
+            usedSheetName = sheetName;
+            break;
+          }
+        }
+      } else {
+        const text = await file.text();
+        const parsed = await new Promise<{ data: Record<string, any>[]; headers: string[] }>((resolve, reject) => {
+          import('papaparse').then(Papa => {
+            Papa.default.parse(text, {
+              header: true,
+              skipEmptyLines: 'greedy',
+              transformHeader: (h: string) => h.replace(/^\uFEFF/, '').trim(),
+              complete: (results) => resolve({ data: results.data as Record<string, any>[], headers: results.meta.fields || [] }),
+              error: (err: any) => reject(err),
+            });
+          });
+        });
+        allRows = parsed.data;
+        rawHeaders = parsed.headers;
+        usedSheetName = 'CSV';
+      }
+
+      if (allRows.length === 0) {
+        setParseError({ message: 'No data rows found. Ensure the file has "Student ID" and "Referral Student ID" columns.', headers: rawHeaders });
+        toast.error('No referral data found');
+        setIsParsing(false);
+        return;
+      }
+
+      const records = parseReferralData(allRows);
+      if (records.length === 0) {
+        setParseError({ message: `Found ${allRows.length} rows but could not detect referral columns. Need "Student ID" (the referred) and "Referral Student ID" (the referrer/customer).`, headers: rawHeaders });
+        toast.error('No valid referral records found');
+        setIsParsing(false);
+        return;
+      }
+
+      setDiagnostics({ fileName: file.name, sheetName: usedSheetName, rowCount: records.length, rawHeaders });
+      setPreviewData(records.slice(0, 10));
+      setAllParsedData(records);
+      setParseError(null);
+      toast.success(`Parsed ${records.length} referral records. Ready to import.`);
+    } catch (err: any) {
+      setParseError({ message: `Failed to parse file: ${err.message}`, headers: [] });
+      toast.error('Failed to parse file');
+    } finally {
+      setIsParsing(false);
+    }
+  }, []);
+
+  const handleImport = async () => {
+    if (allParsedData.length === 0) return;
+
+    setIsImporting(true);
+    setProgress(0);
+    setResult(null);
+
+    const importResult: ImportResult = { total: allParsedData.length, inserted: 0, duplicates: 0, notFound: 0, failed: 0, errors: [] };
+
+    // Group referrals by referrer_student_id
+    const byReferrer = new Map<string, ReferralRecord[]>();
+    for (const rec of allParsedData) {
+      const list = byReferrer.get(rec.referrer_student_id) || [];
+      list.push(rec);
+      byReferrer.set(rec.referrer_student_id, list);
+    }
+
+    // Batch lookup referrer student_ids → customer_ids
+    const referrerIds = Array.from(byReferrer.keys());
+    const customerMap = new Map<string, string>(); // student_id → customer uuid
+
+    setProgressLabel('Looking up customer profiles...');
+    const lookupBatch = 100;
+    for (let i = 0; i < referrerIds.length; i += lookupBatch) {
+      const batch = referrerIds.slice(i, i + lookupBatch);
+      const { data, error } = await supabase
+        .from('customers')
+        .select('id, student_id')
+        .in('student_id', batch);
+
+      if (!error && data) {
+        for (const c of data) {
+          customerMap.set(c.student_id, c.id);
+        }
+      }
+      setProgress(Math.round(((i + batch.length) / referrerIds.length) * 30));
+    }
+
+    // Insert referrals
+    let processed = 0;
+    const insertBatch = 50;
+    const allInserts: { customer_id: string; referral_student_id: string; referral_student_name: string | null; import_batch: string }[] = [];
+
+    for (const [referrerId, records] of byReferrer.entries()) {
+      const customerId = customerMap.get(referrerId);
+      if (!customerId) {
+        importResult.notFound += records.length;
+        continue;
+      }
+      for (const rec of records) {
+        allInserts.push({
+          customer_id: customerId,
+          referral_student_id: rec.referral_student_id,
+          referral_student_name: rec.referral_student_name || null,
+          import_batch: fileName,
+        });
+      }
+    }
+
+    for (let i = 0; i < allInserts.length; i += insertBatch) {
+      const batch = allInserts.slice(i, i + insertBatch);
+      setProgressLabel(`Importing referrals... (${i + 1}-${Math.min(i + insertBatch, allInserts.length)})`);
+
+      // Use upsert with onConflict to skip duplicates
+      const { data, error } = await supabase
+        .from('customer_referrals' as any)
+        .upsert(batch as any, { onConflict: 'customer_id,referral_student_id', ignoreDuplicates: true })
+        .select();
+
+      if (error) {
+        importResult.failed += batch.length;
+        importResult.errors.push(error.message);
+      } else {
+        const insertedCount = (data as any[])?.length || 0;
+        importResult.inserted += insertedCount;
+        importResult.duplicates += batch.length - insertedCount;
+      }
+
+      setProgress(30 + Math.round(((i + batch.length) / allInserts.length) * 70));
+    }
+
+    // Log
+    try {
+      await supabase.from('data_flow_logs').insert({
+        flow_name: 'referral_report_import',
+        source_endpoint: fileName,
+        destination_table: 'customer_referrals',
+        records_count: importResult.inserted,
+        status: importResult.failed > 0 ? 'partial' : 'completed',
+        error_message: importResult.errors.length > 0 ? importResult.errors.slice(0, 5).join('; ') : null,
+      });
+    } catch { /* best effort */ }
+
+    setResult(importResult);
+    setIsImporting(false);
+    setProgressLabel('');
+
+    if (importResult.failed === 0) {
+      toast.success(`Imported ${importResult.inserted} referrals. ${importResult.duplicates} duplicates skipped. ${importResult.notFound} referrer IDs not found.`);
+    } else {
+      toast.warning(`Imported ${importResult.inserted} referrals (${importResult.failed} failed).`);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Gift className="h-5 w-5" />
+          Referral Report Import
+        </CardTitle>
+        <CardDescription>
+          Upload the daily referral report to link referred students to their referring customer profiles (Referral Bank).
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="border-2 border-dashed rounded-lg p-6 text-center">
+          <FileSpreadsheet className="h-10 w-10 mx-auto mb-4 text-muted-foreground" />
+          <Input id="referral-file" type="file" accept=".csv,.xlsx,.xls" onChange={handleFileUpload} className="hidden" />
+          <Button variant="outline" onClick={() => document.getElementById('referral-file')?.click()} disabled={isImporting || isParsing}>
+            <Upload className="mr-2 h-4 w-4" />
+            {isParsing ? 'Parsing...' : 'Select Referral Report'}
+          </Button>
+          <p className="text-xs text-muted-foreground mt-2">
+            Required columns: Student ID (referred), Referral Student ID (the referrer/customer in the system).
+          </p>
+        </div>
+
+        {diagnostics && !parseError && allParsedData.length > 0 && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded-lg p-2">
+            <Info className="h-3 w-3 shrink-0" />
+            <span>File: {diagnostics.fileName} (Sheet: {diagnostics.sheetName}) • Records: {diagnostics.rowCount} • Columns: {diagnostics.rawHeaders.length}</span>
+          </div>
+        )}
+
+        {parseError && (
+          <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-4 space-y-2">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <div>
+                <p className="font-medium text-destructive text-sm">{parseError.message}</p>
+                {parseError.headers.length > 0 && (
+                  <div className="mt-2">
+                    <p className="text-xs text-muted-foreground mb-1">Headers found:</p>
+                    <div className="flex flex-wrap gap-1">
+                      {parseError.headers.slice(0, 20).map((h, i) => (
+                        <Badge key={i} variant="outline" className="text-xs font-mono">{h}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {previewData.length > 0 && !isImporting && !result && (
+          <div className="space-y-2">
+            <h4 className="text-sm font-medium">Preview (first {Math.min(10, allParsedData.length)} of {allParsedData.length} records)</h4>
+            <ScrollArea className="h-[200px] border rounded-lg">
+              <div className="p-2 space-y-2">
+                {previewData.map((rec, idx) => (
+                  <div key={idx} className="flex items-center justify-between p-2 bg-muted/50 rounded">
+                    <div>
+                      <p className="font-medium text-sm">{rec.referral_student_name || rec.referral_student_id}</p>
+                      <p className="text-xs text-muted-foreground">Referred ID: {rec.referral_student_id}</p>
+                    </div>
+                    <Badge variant="outline">Referrer: {rec.referrer_student_id}</Badge>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+            <Button onClick={handleImport} disabled={isImporting} className="w-full">
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Import {allParsedData.length} Referral Records
+            </Button>
+          </div>
+        )}
+
+        {isImporting && (
+          <div className="space-y-2">
+            <Progress value={progress} />
+            <p className="text-sm text-center text-muted-foreground">{progressLabel} {progress}%</p>
+          </div>
+        )}
+
+        {result && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-primary">{result.inserted}</p>
+                <p className="text-xs text-muted-foreground">Imported</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-muted-foreground">{result.duplicates}</p>
+                <p className="text-xs text-muted-foreground">Duplicates</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-amber-600">{result.notFound}</p>
+                <p className="text-xs text-muted-foreground">Not Found</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-destructive">{result.failed}</p>
+                <p className="text-xs text-muted-foreground">Failed</p>
+              </div>
+            </div>
+            {result.errors.length > 0 && (
+              <div className="bg-destructive/10 rounded-lg p-3">
+                <p className="text-sm font-medium text-destructive mb-2">Errors:</p>
+                <ScrollArea className="h-[100px]">
+                  {result.errors.slice(0, 10).map((err, idx) => (
+                    <p key={idx} className="text-xs text-muted-foreground">{err}</p>
+                  ))}
+                </ScrollArea>
+              </div>
+            )}
+            <Button variant="outline" className="w-full" onClick={() => { setResult(null); setPreviewData([]); setAllParsedData([]); setParseError(null); }}>
+              Upload Another File
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
