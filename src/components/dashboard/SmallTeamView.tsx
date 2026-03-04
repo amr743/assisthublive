@@ -406,6 +406,13 @@ export function SmallTeamView() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <MetricDetailDialog
+        open={dialogType !== null}
+        onOpenChange={(open) => !open && setDialogType(null)}
+        type={dialogType || 'sop'}
+        data={dprData}
+      />
     </div>
   );
 }
