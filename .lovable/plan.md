@@ -1,108 +1,54 @@
 
 
-## Plan: Add `class_consumption_last_month` to Leads DB + Auto-Sync Profiles via Database Trigger
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-### Problem Summary
-1. `leads_database` table lacks `class_consumption_last_month` column — the value is parsed from Excel but not stored in leads
-2. `AssignedCustomersTab` queries `leads_database` via `get_leads_by_cm_name` RPC with exact case-sensitive match — `EGLP-amrwael` (in data) does not match `EGLP-AmrWael` (in profile)
-3. Profile creation (Phase 2 in LeadsImporter) runs in the frontend — should be automated via a database trigger so it happens reliably on every import
+## What Changes
 
-### Solution
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-#### 1. Database Migration
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-**Add column to `leads_database`:**
-```sql
-ALTER TABLE public.leads_database 
-ADD COLUMN IF NOT EXISTS class_consumption_last_month numeric DEFAULT 0;
-```
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-**Fix the `get_leads_by_cm_name` function** to use case-insensitive matching:
-```sql
-CREATE OR REPLACE FUNCTION get_leads_by_cm_name(p_cm_name text)
-RETURNS SETOF leads_database
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = public
-AS $$
-  SELECT * FROM public.leads_database 
-  WHERE LOWER(TRIM(cm_name)) = LOWER(TRIM(p_cm_name)) 
-  ORDER BY student_id;
-$$;
-```
-
-**Create a trigger function** that auto-creates/updates a `customers` row whenever a `leads_database` row is inserted or updated:
-```sql
-CREATE OR REPLACE FUNCTION sync_lead_to_customer()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  matched_user_id uuid;
-  existing_customer_id uuid;
-BEGIN
-  -- Match CRM name to a user (case-insensitive)
-  SELECT p.user_id INTO matched_user_id
-  FROM profiles p
-  WHERE LOWER(TRIM(p.crm_name)) = LOWER(TRIM(NEW.cm_name))
-  LIMIT 1;
-
-  -- If no match, skip (admin will handle via frontend fallback)
-  IF matched_user_id IS NULL THEN
-    RETURN NEW;
-  END IF;
-
-  -- Check if customer already exists
-  SELECT id INTO existing_customer_id
-  FROM customers WHERE student_id = NEW.student_id;
-
-  IF existing_customer_id IS NOT NULL THEN
-    -- Update existing
-    UPDATE customers SET
-      student_level = NEW.student_level,
-      class_consumption_pct = NEW.class_consumption_this_month,
-      class_consumption_last_month = NEW.class_consumption_last_month,
-      pool_category = NEW.pool_category,
-      created_by = matched_user_id,
-      updated_at = NOW()
-    WHERE id = existing_customer_id;
-  ELSE
-    -- Create new
-    INSERT INTO customers (student_id, name, age, phone, student_level,
-      class_consumption_pct, class_consumption_last_month, pool_category,
-      created_by, updated_at)
-    VALUES (NEW.student_id, 'Unknown', 0, '—', NEW.student_level,
-      NEW.class_consumption_this_month, NEW.class_consumption_last_month,
-      NEW.pool_category, matched_user_id, NOW());
-  END IF;
-
-  RETURN NEW;
-END;
-$$;
-
-CREATE TRIGGER trg_sync_lead_to_customer
-AFTER INSERT OR UPDATE ON public.leads_database
-FOR EACH ROW
-EXECUTE FUNCTION sync_lead_to_customer();
-```
-
-#### 2. LeadsImporter.tsx Changes
-
-- **Phase 1**: Include `class_consumption_last_month` in the upsert to `leads_database`
-- **Remove Phase 2** (customer profile sync) entirely — the database trigger now handles this automatically
-- Update the import results to reflect that profile sync is handled by the backend
-
-#### 3. No Changes Needed to Frontend Display
-
-- `AssignedCustomersTab` already works once the RPC is fixed (case-insensitive)
-- `MyCustomers.tsx` and `TeamCustomersTab.tsx` already read from `customers` table with proper RLS
-- The 39 leads for `EGLP-AmrWael` already have customer profiles created; future imports will auto-sync via trigger
-
-### Files to Change
+**Files to change:**
 
 | File | Change |
 |------|--------|
-| **Migration** | Add column, fix RPC, create trigger |
-| `src/components/sharepoint/LeadsImporter.tsx` | Store `class_consumption_last_month` in Phase 1 upsert; remove Phase 2 (customer sync) since trigger handles it |
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+
+### 2. Detailed changes in Planner.tsx
+
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
+
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 

@@ -202,6 +202,7 @@ export function LeadsImporter() {
                 cm_name: lead.cm_name,
                 team_name: lead.team_name,
                 class_consumption_this_month: lead.class_consumption_this_month,
+                class_consumption_last_month: lead.class_consumption_last_month,
                 class_consumption_total: lead.class_consumption_total,
                 pool_category: lead.pool_category,
                 follow_up_status: lead.follow_up_status,
@@ -224,101 +225,13 @@ export function LeadsImporter() {
         }
       }
 
-      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 50));
+      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 70));
     }
 
-    // Phase 2: Smart sync — create/update customer profiles for ALL leads
-    setProgressLabel('Syncing customer profiles...');
-
-    // Get the current admin user id as fallback owner
-    const { data: { user: currentUser } } = await supabase.auth.getUser();
-    const fallbackOwnerId = currentUser?.id;
-
-    // Build CRM name -> user_id map (case-insensitive, trimmed)
-    const crmToUserId = new Map<string, string>();
-    const { data: profileMatches } = await supabase
-      .from('profiles')
-      .select('user_id, crm_name')
-      .not('crm_name', 'is', null);
-
-    if (profileMatches) {
-      for (const p of profileMatches) {
-        if (p.crm_name) {
-          crmToUserId.set(p.crm_name.toLowerCase().trim(), p.user_id);
-        }
-      }
-    }
-
-    for (let i = 0; i < allParsedData.length; i += batchSize) {
-      const batch = allParsedData.slice(i, i + batchSize);
-
-      for (const lead of batch) {
-        // Match CRM name to a user, or fall back to admin
-        const matchedUserId = lead.cm_name
-          ? crmToUserId.get(lead.cm_name.toLowerCase().trim())
-          : undefined;
-        const ownerId = matchedUserId || fallbackOwnerId;
-        if (!ownerId) continue; // skip only if no fallback (shouldn't happen)
-
-        try {
-          // Look up existing customer by student_id only (regardless of created_by)
-          const { data: existing } = await supabase
-            .from('customers')
-            .select('id, created_by')
-            .eq('student_id', lead.student_id)
-            .maybeSingle();
-
-          if (existing) {
-            // Update existing profile with latest data
-            const updatePayload: Record<string, any> = {
-              student_level: lead.student_level || null,
-              class_consumption_pct: lead.class_consumption_this_month ?? null,
-              class_consumption_last_month: lead.class_consumption_last_month ?? null,
-              pool_category: lead.pool_category || null,
-              updated_at: new Date().toISOString(),
-            };
-            // If we now have a matched agent but the profile was previously under admin, reassign
-            if (matchedUserId && existing.created_by !== matchedUserId) {
-              updatePayload.created_by = matchedUserId;
-            }
-
-            const { error } = await supabase
-              .from('customers')
-              .update(updatePayload)
-              .eq('id', existing.id);
-
-            if (!error) importResult.profilesUpdated++;
-          } else {
-            // Create new customer profile
-            const { error } = await supabase
-              .from('customers')
-              .insert({
-                student_id: lead.student_id,
-                name: lead.student_name || 'Unknown',
-                age: 0,
-                phone: '—',
-                student_level: lead.student_level || null,
-                class_consumption_pct: lead.class_consumption_this_month ?? null,
-                class_consumption_last_month: lead.class_consumption_last_month ?? null,
-                pool_category: lead.pool_category || null,
-                created_by: ownerId,
-              });
-
-            if (!error) importResult.profilesCreated++;
-          }
-        } catch (err: any) {
-          console.error('Profile sync error for', lead.student_id, err.message);
-        }
-      }
-
-      setProgress(50 + Math.round(((i + batch.length) / allParsedData.length) * 50));
-    }
-
-    // Phase 2.5: Cleanup stale leads not in today's file
+    // Phase 2: Cleanup stale leads not in today's file
     setProgressLabel('Cleaning up stale leads...');
     const uploadedStudentIds = new Set(allParsedData.map(l => l.student_id));
     try {
-      // Fetch all existing student_ids from leads_database
       let allExistingIds: string[] = [];
       let from = 0;
       const pageSize = 1000;
@@ -335,7 +248,6 @@ export function LeadsImporter() {
 
       const staleIds = allExistingIds.filter(id => !uploadedStudentIds.has(id));
 
-      // Delete stale records in batches
       const deleteBatchSize = 100;
       for (let i = 0; i < staleIds.length; i += deleteBatchSize) {
         const batch = staleIds.slice(i, i + deleteBatchSize);
@@ -353,6 +265,8 @@ export function LeadsImporter() {
       console.error('Stale leads cleanup failed:', err.message);
     }
 
+    setProgress(90);
+
     // Phase 3: Log to data_flow_logs
     const elapsed = Date.now() - startTime;
     try {
@@ -367,14 +281,15 @@ export function LeadsImporter() {
       });
     } catch { /* best effort */ }
 
+    setProgress(100);
     setResult(importResult);
     setIsImporting(false);
     setProgressLabel('');
 
     if (importResult.failed === 0) {
-      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale. Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
+      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale. Customer profiles auto-synced by backend.`);
     } else {
-      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale. Profiles: ${importResult.profilesCreated} created, ${importResult.profilesUpdated} updated.`);
+      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale.`);
     }
   };
 
@@ -495,7 +410,7 @@ export function LeadsImporter() {
               className="w-full"
             >
               <RefreshCw className="mr-2 h-4 w-4" />
-              Import All {allParsedData.length} Leads & Sync Profiles
+              Import All {allParsedData.length} Leads
             </Button>
           </div>
         )}
@@ -513,7 +428,7 @@ export function LeadsImporter() {
         {/* Results */}
         {result && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-primary">{result.imported}</p>
                 <p className="text-xs text-muted-foreground">Leads Imported</p>
@@ -526,15 +441,10 @@ export function LeadsImporter() {
                 <p className="text-2xl font-bold text-accent-foreground">{result.removed}</p>
                 <p className="text-xs text-muted-foreground">Stale Removed</p>
               </div>
-              <div className="bg-muted/50 rounded-lg p-3 text-center">
-                <p className="text-2xl font-bold text-primary">{result.profilesCreated}</p>
-                <p className="text-xs text-muted-foreground">Profiles Created</p>
-              </div>
-              <div className="bg-muted/50 rounded-lg p-3 text-center">
-                <p className="text-2xl font-bold text-muted-foreground">{result.profilesUpdated}</p>
-                <p className="text-xs text-muted-foreground">Profiles Updated</p>
-              </div>
             </div>
+            <p className="text-xs text-muted-foreground text-center">
+              Customer profiles are auto-synced by the backend trigger.
+            </p>
 
             {result.errors.length > 0 && (
               <div className="bg-destructive/10 rounded-lg p-3">
