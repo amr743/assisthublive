@@ -211,6 +211,9 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
   const [isEditingPotential, setIsEditingPotential] = useState(false);
   const [editPotential, setEditPotential] = useState(customer.potential || '');
 
+  const [isEditingConsumption, setIsEditingConsumption] = useState(false);
+  const [editConsumption, setEditConsumption] = useState<string>(customer.class_consumption_pct?.toString() ?? '');
+
   const saveField = async (updates: Record<string, any>, onDone: () => void) => {
     setIsSaving(true);
     try {
@@ -250,7 +253,10 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
     goal_description: editGoalDesc || null,
   }, () => setIsEditingGoal(false));
   const handleSavePotential = () => saveField({ potential: editPotential || null }, () => setIsEditingPotential(false));
-
+  const handleSaveConsumption = () => {
+    const val = editConsumption.trim() === '' ? null : Number(editConsumption);
+    saveField({ class_consumption_pct: val }, () => setIsEditingConsumption(false));
+  };
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -302,10 +308,28 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
             <p className="text-xs text-muted-foreground">Level</p>
             <p className="font-semibold text-sm">{customer.student_level || '—'}</p>
           </div>
-          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
+          <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg cursor-pointer hover:bg-muted/80 transition-colors" onClick={() => setIsEditingConsumption(true)}>
             <BarChart3 className="h-4 w-4 text-primary mb-1" />
             <p className="text-xs text-muted-foreground">Consumption</p>
-            <p className="font-semibold text-sm">{customer.class_consumption_pct ?? '—'}</p>
+            {isEditingConsumption ? (
+              <div className="flex items-center gap-1 mt-1" onClick={e => e.stopPropagation()}>
+                <Input
+                  type="number"
+                  value={editConsumption}
+                  onChange={e => setEditConsumption(e.target.value)}
+                  className="h-6 w-16 text-xs text-center p-1"
+                  autoFocus
+                  onKeyDown={e => { if (e.key === 'Enter') handleSaveConsumption(); if (e.key === 'Escape') { setIsEditingConsumption(false); setEditConsumption(customer.class_consumption_pct?.toString() ?? ''); } }}
+                />
+                <Button size="sm" className="h-6 w-6 p-0" onClick={handleSaveConsumption} disabled={isSaving}><Save className="h-3 w-3" /></Button>
+                <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => { setIsEditingConsumption(false); setEditConsumption(customer.class_consumption_pct?.toString() ?? ''); }}><X className="h-3 w-3" /></Button>
+              </div>
+            ) : (
+              <p className="font-semibold text-sm flex items-center gap-1">
+                {customer.class_consumption_pct ?? '—'}
+                <Edit2 className="h-3 w-3 text-muted-foreground" />
+              </p>
+            )}
           </div>
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <p className="text-xs text-muted-foreground mb-1">Pool</p>
