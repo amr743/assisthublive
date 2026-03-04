@@ -41,7 +41,9 @@ const isIncomplete = (c: CustomerRow) =>
 
 const formatPotential = (p: string | null) => {
   if (!p) return '—';
-  return p === 'class_consumption' ? 'Class Consumption' : 'Referral';
+  if (p === 'class_consumption') return 'Class Consumption';
+  if (p === 'both') return 'Both';
+  return 'Referral';
 };
 
 export default function TeamCustomersTab() {

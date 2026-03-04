@@ -23,7 +23,7 @@ const customerSchema = z.object({
   follow_up_time: z.string().optional(),
   goal_type: z.enum(['work', 'learning_field', 'achievement']).optional(),
   goal_description: z.string().optional(),
-  potential: z.enum(['class_consumption', 'referral']).optional(),
+  potential: z.enum(['class_consumption', 'referral', 'both']).optional(),
   behavior_remark: z.string().optional(),
 });
 
@@ -302,6 +302,7 @@ export function CustomerProfileForm({ initialStudentId, onSuccess, onCancel }: C
                       <SelectContent>
                         <SelectItem value="class_consumption">Class Consumption</SelectItem>
                         <SelectItem value="referral">Referral</SelectItem>
+                        <SelectItem value="both">Both</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormMessage />
