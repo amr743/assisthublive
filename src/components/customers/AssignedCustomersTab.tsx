@@ -32,6 +32,11 @@ export default function AssignedCustomersTab() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState<string>('student_id');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [cardFilter, setCardFilter] = useState<string | null>(null);
+
+  const handleCardFilter = (filter: string) => {
+    setCardFilter(prev => prev === filter ? null : filter);
+  };
 
   useEffect(() => {
     fetchLeads();
@@ -57,6 +62,12 @@ export default function AssignedCustomersTab() {
 
   useEffect(() => {
     let result = [...leads];
+    if (cardFilter) {
+      if (cardFilter === 'zero_consumption') result = result.filter(l => (l.class_consumption_this_month ?? 0) === 0);
+      else if (cardFilter === 'has_consumption') result = result.filter(l => (l.class_consumption_this_month ?? 0) > 0);
+      else if (cardFilter === 'no_contact') result = result.filter(l => !l.last_contact_date);
+      else if (cardFilter === 'has_followup') result = result.filter(l => !!l.follow_up_status);
+    }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       result = result.filter(l =>
@@ -72,7 +83,7 @@ export default function AssignedCustomersTab() {
       return sortDir === 'asc' ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1);
     });
     setFiltered(result);
-  }, [searchQuery, leads, sortField, sortDir]);
+  }, [searchQuery, leads, sortField, sortDir, cardFilter]);
 
   const handleSort = (field: string) => {
     if (sortField === field) setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
@@ -94,6 +105,42 @@ export default function AssignedCustomersTab() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Stats Cards */}
+      <div className="grid gap-4 sm:grid-cols-5">
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === null ? 'ring-2 ring-primary' : ''}`} onClick={() => setCardFilter(null)}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Assigned</CardTitle>
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent><div className="text-2xl font-bold">{leads.length}</div></CardContent>
+        </Card>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'zero_consumption' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('zero_consumption')}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Zero Consumption</CardTitle>
+          </CardHeader>
+          <CardContent><div className="text-2xl font-bold text-destructive">{leads.filter(l => (l.class_consumption_this_month ?? 0) === 0).length}</div></CardContent>
+        </Card>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'has_consumption' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('has_consumption')}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Active Consumption</CardTitle>
+          </CardHeader>
+          <CardContent><div className="text-2xl font-bold text-green-600">{leads.filter(l => (l.class_consumption_this_month ?? 0) > 0).length}</div></CardContent>
+        </Card>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'no_contact' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('no_contact')}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">No Contact</CardTitle>
+          </CardHeader>
+          <CardContent><div className="text-2xl font-bold text-amber-600">{leads.filter(l => !l.last_contact_date).length}</div></CardContent>
+        </Card>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'has_followup' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('has_followup')}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">With Follow-up</CardTitle>
+          </CardHeader>
+          <CardContent><div className="text-2xl font-bold text-primary">{leads.filter(l => !!l.follow_up_status).length}</div></CardContent>
+        </Card>
+      </div>
+
 
       <Card>
         <CardHeader>
