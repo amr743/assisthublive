@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, X, Plus, Repeat, Snowflake, Save, Loader2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { supabase } from '@/integrations/supabase/client';
@@ -38,13 +39,20 @@ const JS_DAY_TO_WEEKDAY: Record<number, string> = {
   4: 'Thursday', 5: 'Friday', 6: 'Saturday',
 };
 
-const TIME_OPTIONS = [
-  '08:00', '08:30', '09:00', '09:30', '10:00', '10:30',
-  '11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
-  '14:00', '14:30', '15:00', '15:30', '16:00', '16:30',
-  '17:00', '17:30', '18:00', '18:30', '19:00', '19:30',
-  '20:00', '20:30', '21:00',
-];
+// 24-hour coverage: 00:00 – 23:30 in 30-min increments
+const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
+  const h = String(Math.floor(i / 2)).padStart(2, '0');
+  const m = i % 2 === 0 ? '00' : '30';
+  return `${h}:${m}`;
+});
+
+function getEndTime(start: string): string {
+  const [h, m] = start.split(':').map(Number);
+  const total = h * 60 + m + 30;
+  const eh = String(Math.floor(total / 60) % 24).padStart(2, '0');
+  const em = total % 60 === 0 ? '00' : '30';
+  return `${eh}:${em}`;
+}
 
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month + 1, 0).getDate();
@@ -68,12 +76,10 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
   const [manualClasses, setManualClasses] = useState<ClassEntry[]>([]);
   const [bookingDay, setBookingDay] = useState<string | null>(null);
   const [selectedTime, setSelectedTime] = useState('');
-  const [selectedEndTime, setSelectedEndTime] = useState('');
 
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
-  const [newRuleDay, setNewRuleDay] = useState('');
+  const [newRuleDays, setNewRuleDays] = useState<string[]>([]);
   const [newRuleStart, setNewRuleStart] = useState('');
-  const [newRuleEnd, setNewRuleEnd] = useState('');
 
   useEffect(() => {
     const load = async () => {
@@ -147,10 +153,11 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
       if (matchingRules.length > 0) {
         const rule = matchingRules[0];
         const dateKey = formatDateKey(year, month, d);
+        const end = getEndTime(rule.startTime);
         entries[dateKey] = {
           date: dateKey,
           time: rule.startTime,
-          label: rule.endTime ? `${rule.startTime} – ${rule.endTime}` : rule.startTime,
+          label: `${rule.startTime} – ${end}`,
           isRecurring: true,
         };
       }
@@ -170,15 +177,15 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
   const handleBookClass = (dateKey: string) => {
     setBookingDay(dateKey);
     setSelectedTime('');
-    setSelectedEndTime('');
   };
 
   const confirmBooking = () => {
     if (!bookingDay || !selectedTime) return;
+    const end = getEndTime(selectedTime);
     const entry: ClassEntry = {
       date: bookingDay,
       time: selectedTime,
-      label: selectedEndTime ? `${selectedTime} – ${selectedEndTime}` : selectedTime,
+      label: `${selectedTime} – ${end}`,
     };
     setManualClasses(prev => [...prev.filter(c => c.date !== bookingDay), entry]);
     setBookingDay(null);
@@ -190,18 +197,41 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
     setHasUnsavedChanges(true);
   };
 
+  const toggleNewRuleDay = (day: string) => {
+    setNewRuleDays(prev =>
+      prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]
+    );
+  };
+
   const addRecurringRule = () => {
-    if (!newRuleDay || !newRuleStart) return;
-    if (recurringRules.some(r => r.day === newRuleDay)) {
-      toast.error(`A recurring schedule for ${newRuleDay} already exists`);
-      return;
+    if (newRuleDays.length === 0 || !newRuleStart) return;
+    const end = getEndTime(newRuleStart);
+    const added: string[] = [];
+    const skipped: string[] = [];
+
+    setRecurringRules(prev => {
+      const next = [...prev];
+      for (const day of newRuleDays) {
+        if (next.some(r => r.day === day)) {
+          skipped.push(day);
+        } else {
+          next.push({ day, startTime: newRuleStart, endTime: end });
+          added.push(day);
+        }
+      }
+      return next;
+    });
+
+    if (added.length > 0) {
+      toast.success(`Recurring schedule added for ${added.join(', ')}`);
     }
-    setRecurringRules(prev => [...prev, { day: newRuleDay, startTime: newRuleStart, endTime: newRuleEnd }]);
-    setNewRuleDay('');
+    if (skipped.length > 0) {
+      toast.error(`Already exists for ${skipped.join(', ')}`);
+    }
+
+    setNewRuleDays([]);
     setNewRuleStart('');
-    setNewRuleEnd('');
     setHasUnsavedChanges(true);
-    toast.success(`Recurring schedule added for every ${newRuleDay}`);
   };
 
   const removeRecurringRule = (day: string) => {
@@ -228,6 +258,8 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
   }
 
   if (isLoading) return null;
+
+  const availableDays = WEEKDAYS.filter(d => !recurringRules.some(r => r.day === d));
 
   return (
     <Card>
@@ -269,7 +301,7 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
               <p className="text-sm font-semibold">Weekly Recurring Schedule</p>
             </div>
             <p className="text-xs text-muted-foreground">
-              Set a recurring day and time — it will auto-fill across the entire month.
+              Select days and a start time — each class is 30 minutes. It will auto-fill across the entire month.
             </p>
 
             {recurringRules.length > 0 && (
@@ -277,7 +309,7 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
                 {recurringRules.map(rule => (
                   <Badge key={rule.day} variant="secondary" className="gap-1 pl-2 pr-1 py-1">
                     <span className="text-xs font-medium">
-                      {rule.day} • {rule.endTime ? `${rule.startTime} – ${rule.endTime}` : rule.startTime}
+                      {rule.day} • {rule.startTime} – {getEndTime(rule.startTime)}
                     </span>
                     <button onClick={() => removeRecurringRule(rule.day)} className="ml-1 hover:text-destructive">
                       <X className="h-3 w-3" />
@@ -287,46 +319,44 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
               </div>
             )}
 
-            <div className="flex items-end gap-2 flex-wrap">
+            <div className="space-y-2">
+              {/* Multi-select weekdays */}
               <div className="space-y-1">
-                <label className="text-[10px] text-muted-foreground">Day</label>
-                <Select value={newRuleDay} onValueChange={setNewRuleDay}>
-                  <SelectTrigger className="h-8 w-[120px] text-xs">
-                    <SelectValue placeholder="Select day" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {WEEKDAYS.filter(d => !recurringRules.some(r => r.day === d)).map(d => (
-                      <SelectItem key={d} value={d}>{d}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <label className="text-[10px] text-muted-foreground">Days</label>
+                <div className="flex flex-wrap gap-2">
+                  {availableDays.map(day => (
+                    <label key={day} className="flex items-center gap-1.5 cursor-pointer">
+                      <Checkbox
+                        checked={newRuleDays.includes(day)}
+                        onCheckedChange={() => toggleNewRuleDay(day)}
+                        className="h-3.5 w-3.5"
+                      />
+                      <span className="text-xs">{day.slice(0, 3)}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-[10px] text-muted-foreground">Start</label>
-                <Select value={newRuleStart} onValueChange={setNewRuleStart}>
-                  <SelectTrigger className="h-8 w-[100px] text-xs">
-                    <SelectValue placeholder="Start" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+
+              <div className="flex items-end gap-2">
+                <div className="space-y-1">
+                  <label className="text-[10px] text-muted-foreground">Start Time</label>
+                  <Select value={newRuleStart} onValueChange={setNewRuleStart}>
+                    <SelectTrigger className="h-8 w-[110px] text-xs">
+                      <SelectValue placeholder="Start" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {newRuleStart && (
+                  <span className="text-xs text-muted-foreground pb-1.5">→ {getEndTime(newRuleStart)}</span>
+                )}
+                <Button size="sm" className="h-8 gap-1 text-xs" disabled={newRuleDays.length === 0 || !newRuleStart} onClick={addRecurringRule}>
+                  <Plus className="h-3 w-3" />
+                  Add
+                </Button>
               </div>
-              <div className="space-y-1">
-                <label className="text-[10px] text-muted-foreground">End</label>
-                <Select value={newRuleEnd} onValueChange={setNewRuleEnd}>
-                  <SelectTrigger className="h-8 w-[100px] text-xs">
-                    <SelectValue placeholder="End" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIME_OPTIONS.filter(t => t > newRuleStart).map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button size="sm" className="h-8 gap-1 text-xs" disabled={!newRuleDay || !newRuleStart} onClick={addRecurringRule}>
-                <Plus className="h-3 w-3" />
-                Add
-              </Button>
             </div>
           </div>
 
@@ -397,23 +427,16 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
                                   Book a class
                                 </button>
                               </PopoverTrigger>
-                              <PopoverContent className="w-56 p-3" align="start">
+                              <PopoverContent className="w-52 p-3" align="start">
                                 <div className="space-y-2">
-                                  <p className="text-xs font-medium">Set class time</p>
-                                  <div className="space-y-1">
-                                    <label className="text-[10px] text-muted-foreground">Start</label>
-                                    <Select value={selectedTime} onValueChange={setSelectedTime}>
-                                      <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Start time" /></SelectTrigger>
-                                      <SelectContent>{TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
-                                    </Select>
-                                  </div>
-                                  <div className="space-y-1">
-                                    <label className="text-[10px] text-muted-foreground">End</label>
-                                    <Select value={selectedEndTime} onValueChange={setSelectedEndTime}>
-                                      <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="End time" /></SelectTrigger>
-                                      <SelectContent>{TIME_OPTIONS.filter(t => t > selectedTime).map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
-                                    </Select>
-                                  </div>
+                                  <p className="text-xs font-medium">Set class time (30 min)</p>
+                                  <Select value={selectedTime} onValueChange={setSelectedTime}>
+                                    <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Start time" /></SelectTrigger>
+                                    <SelectContent>{TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
+                                  </Select>
+                                  {selectedTime && (
+                                    <p className="text-[10px] text-muted-foreground">{selectedTime} → {getEndTime(selectedTime)}</p>
+                                  )}
                                   <Button size="sm" className="w-full h-7 text-xs" disabled={!selectedTime} onClick={confirmBooking}>Confirm</Button>
                                 </div>
                               </PopoverContent>
