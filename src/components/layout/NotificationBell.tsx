@@ -21,11 +21,16 @@ interface Notification {
 
 const TYPE_ICONS: Record<string, string> = {
   task_due: '⏰',
+  task_start: '▶️',
   plan_published: '📋',
   ticket_assigned: '🎫',
+  ticket_submitted: '📨',
+  ticket_update: '🎫',
   coaching_booked: '🎯',
   follow_up_due: '📞',
   chat_message: '💬',
+  lead_imported: '📥',
+  lead_reallocated: '🔄',
   system: '🔔',
 };
 
@@ -35,7 +40,13 @@ export function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const soundEnabledRef = useRef(false);
   const audioContextRef = useRef<AudioContext | null>(null);
+
+  // Keep ref in sync
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
 
   // Load sound preference
   useEffect(() => {
@@ -99,7 +110,7 @@ export function NotificationBell() {
   }, [user?.id]);
 
   const playAlertSound = useCallback(() => {
-    if (!soundEnabled) return;
+    if (!soundEnabledRef.current) return;
     try {
       if (!audioContextRef.current) {
         audioContextRef.current = new AudioContext();
@@ -118,7 +129,7 @@ export function NotificationBell() {
     } catch {
       // Silent fail for browsers that block audio
     }
-  }, [soundEnabled]);
+  }, []);
 
   const markAsRead = async (id: string) => {
     await supabase

@@ -392,6 +392,44 @@ export function LeadsImporter() {
       setProgress(Math.round(((i + batch.length) / allParsedData.length) * 70));
     }
 
+    // Phase 1.5: Send per-user batch notifications for imported leads
+    try {
+      const leadsByCm: Record<string, number> = {};
+      for (const lead of allParsedData) {
+        if (lead.cm_name) {
+          const key = lead.cm_name.trim().toLowerCase();
+          leadsByCm[key] = (leadsByCm[key] || 0) + 1;
+        }
+      }
+
+      const uniqueCmNames = Object.keys(leadsByCm);
+      if (uniqueCmNames.length > 0) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('user_id, crm_name')
+          .not('crm_name', 'is', null);
+
+        if (profiles) {
+          const notifRows: { user_id: string; title: string; message: string; type: string; source_type: string }[] = [];
+          for (const p of profiles) {
+            const normCrm = (p.crm_name || '').trim().toLowerCase();
+            if (leadsByCm[normCrm]) {
+              notifRows.push({
+                user_id: p.user_id,
+                title: 'New Leads Imported',
+                message: `${leadsByCm[normCrm]} leads assigned to you in today's import`,
+                type: 'lead_imported',
+                source_type: 'leads_database',
+              });
+            }
+          }
+          if (notifRows.length > 0) {
+            await supabase.from('notifications').insert(notifRows);
+          }
+        }
+      }
+    } catch { /* best effort */ }
+
     // Phase 2: Cleanup stale leads not in today's file
     setProgressLabel('Cleaning up stale leads...');
     const uploadedStudentIds = new Set(allParsedData.map(l => l.student_id));
