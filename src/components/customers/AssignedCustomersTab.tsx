@@ -10,6 +10,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
+import { PoolBadge } from '@/components/customers/PoolBadge';
 
 
 interface LeadRow {
@@ -283,10 +284,11 @@ export default function AssignedCustomersTab() {
                     <TableHead className="cursor-pointer" onClick={() => handleSort('customer_class_consumption_last_month')}>
                       Consumption Last Month {sortField === 'customer_class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
-                    <TableHead className="cursor-pointer" onClick={() => handleSort('registration_date')}>
-                      Reg. Date {sortField === 'registration_date' && (sortDir === 'asc' ? '↑' : '↓')}
-                    </TableHead>
-                    <TableHead>IUR Unit</TableHead>
+                     <TableHead className="cursor-pointer" onClick={() => handleSort('registration_date')}>
+                       Reg. Date {sortField === 'registration_date' && (sortDir === 'asc' ? '↑' : '↓')}
+                     </TableHead>
+                     <TableHead>Pool</TableHead>
+                     <TableHead>IUR Unit</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
                     <TableHead>Fixed Schedule</TableHead>
@@ -312,9 +314,10 @@ export default function AssignedCustomersTab() {
                       <TableCell>{lead.student_level || '—'}</TableCell>
                       <TableCell>{lead.class_consumption_pct ?? '—'}</TableCell>
                       <TableCell>{lead.class_consumption_last_month ?? lead.customer_class_consumption_last_month ?? '—'}</TableCell>
-                      <TableCell className="text-sm">{formatRegDate(lead.registration_date)}</TableCell>
-                      <TableCell>
-                        {lead.iur_unit ? (
+                       <TableCell className="text-sm">{formatRegDate(lead.registration_date)}</TableCell>
+                       <TableCell><PoolBadge registrationDate={lead.registration_date} /></TableCell>
+                       <TableCell>
+                         {lead.iur_unit ? (
                           <Badge variant="outline" className="text-xs">{lead.iur_unit}</Badge>
                         ) : '—'}
                       </TableCell>
