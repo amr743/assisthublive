@@ -1,54 +1,84 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Plan: Notification Sound Bell + Lead Reallocation System
 
-## What Changes
+This plan covers two connected features: (1) firing notifications with sound for five event types, and (2) automatic customer profile reallocation when the CRM name changes for a student ID during lead import.
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+---
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### Part 1: Database Triggers for Missing Notification Events
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+Currently only **chat messages** have a DB trigger (`notify_chat_message`) that inserts into `notifications`. We need three more DB triggers:
 
-**Files to change:**
+**Migration SQL:**
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+1. **`notify_ticket_event`** -- trigger on `tickets` table:
+   - On INSERT: notify `submitted_by` with "Ticket Created" confirmation, and if `assigned_to` is set, notify assignee with "Ticket Assigned to You"
+   - On UPDATE where `assigned_to` changed: notify new assignee with "Ticket Assigned to You" (type `ticket_assigned`)
+   - On UPDATE where `status` changed: notify `submitted_by` with "Ticket Status Updated" (type `ticket_update`)
 
-### 2. Detailed changes in Planner.tsx
+2. **`notify_task_time`** -- trigger on `game_plan_tasks` table:
+   - On UPDATE where `status` changes to `in_progress`: notify the task's user with "Task Started: {title}" (type `task_start`)
+   - On UPDATE where `status` changes to `completed`: notify the task's user with "Task Completed: {title}" (type `task_due`)
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+3. **`notify_lead_import`** -- trigger on `leads_database` table:
+   - On INSERT: notify the matched user (via CRM name lookup in `profiles`) with "New Lead Assigned: {student_name}" (type `lead_imported`)
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
+4. **`notify_lead_reallocation`** -- handled as part of the reallocation logic (see Part 2)
 
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+---
 
-### 3. PlannerCalendar.tsx
+### Part 2: Lead Reallocation on CRM Name Change
 
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
+When the admin imports a new Excel file and a `student_id` already exists but the `cm_name` has changed, the system must:
+1. Detect the CRM name change
+2. Look up the new user by CRM name
+3. Update `customers.created_by` to the new user
+4. Notify both old and new users
 
-### 4. ActiveTaskCard.tsx
+**Implementation: Modify `sync_lead_to_customer()` DB function**
 
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
+Update the existing trigger function to detect when the `cm_name` for an existing `student_id` differs from the previous value. When it does:
+- Find the old owner via the existing `customers.created_by`
+- Find the new owner via `profiles.crm_name` matching the new `cm_name`
+- Update `customers.created_by` to the new owner
+- Insert two notifications:
+  - Old user: "Student {name} reallocated to {new_user}" (type `lead_reallocated`)
+  - New user: "New student {name} assigned to you" (type `lead_reallocated`)
 
-### Task interface update
+This is done entirely in the DB trigger, so the reallocation happens automatically during upsert.
 
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+---
+
+### Part 3: Update NotificationBell UI
+
+**File: `src/components/layout/NotificationBell.tsx`**
+
+- Add new type icons:
+  - `lead_imported`: '📥'
+  - `lead_reallocated`: '🔄'
+  - `ticket_update`: '🎫'
+  - `task_start`: '▶️'
+  - `ticket_submitted`: '📨'
+
+- Fix the `playAlertSound` dependency: currently `soundEnabled` is referenced but not in the realtime callback's closure properly. Ensure the sound plays correctly on every new notification.
+
+---
+
+### Part 4: Frontend Notification Inserts (for non-trigger events)
+
+The LeadsImporter already runs client-side. After a successful import, insert a batch notification for each unique CRM name user:
+- **File: `src/components/sharepoint/LeadsImporter.tsx`** -- after Phase 1 import completes, group imported leads by `cm_name`, look up the user_id from `profiles`, and insert one notification per user: "X new leads imported for you" (type `lead_imported`).
+
+---
+
+### Summary of Changes
+
+| Change | Location |
+|--------|----------|
+| Add `notify_ticket_event` trigger | DB migration |
+| Add `notify_task_time` trigger | DB migration |
+| Update `sync_lead_to_customer()` for reallocation + notifications | DB migration |
+| Add new notification type icons | `NotificationBell.tsx` |
+| Insert per-user lead import notifications | `LeadsImporter.tsx` |
 
