@@ -306,10 +306,7 @@ export default function TeamCustomersTab() {
                       Consumption {sortField === 'class_consumption_pct' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
                     <TableHead>Consumption Last Month</TableHead>
-                     <TableHead className="cursor-pointer" onClick={() => handleSort('registration_date')}>
-                       Reg. Date {sortField === 'registration_date' && (sortDir === 'asc' ? '↑' : '↓')}
-                     </TableHead>
-                     <TableHead>Pool</TableHead>
+                      <TableHead>Pool</TableHead>
                      <TableHead>IUR Unit</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
@@ -349,8 +346,7 @@ export default function TeamCustomersTab() {
                       <TableCell>{customer.student_level || '—'}</TableCell>
                       <TableCell>{customer.class_consumption_pct ?? '—'}</TableCell>
                       <TableCell>{customer.class_consumption_last_month ?? '—'}</TableCell>
-                       <TableCell className="text-sm">{formatRegDate(customer.registration_date)}</TableCell>
-                       <TableCell><PoolBadge registrationDate={customer.registration_date} /></TableCell>
+                        <TableCell><PoolBadge registrationDate={customer.registration_date} /></TableCell>
                        <TableCell>
                          {customer.iur_unit ? <Badge variant="outline" className="text-xs">{customer.iur_unit}</Badge> : '—'}
                       </TableCell>
