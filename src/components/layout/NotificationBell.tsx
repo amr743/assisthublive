@@ -315,32 +315,23 @@ export function NotificationBell() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="relative" onClick={handleBellClick}>
-              <Bell className="h-5 w-5" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-              {prefsRef.current.sound_alerts && (
-                <span className="absolute -bottom-0.5 -right-0.5">
-                  {soundActive ? (
-                    <Volume2 className="h-3 w-3 text-primary" />
-                  ) : (
-                    <VolumeX className="h-3 w-3 text-muted-foreground animate-pulse" />
-                  )}
-                </span>
-              )}
-            </Button>
-          </TooltipTrigger>
-          {showSoundHint && (
-            <TooltipContent side="bottom" className="text-xs">
-              Click to enable sound alerts
-            </TooltipContent>
+        <Button variant="ghost" size="icon" className="relative" onClick={handleBellClick} title={showSoundHint ? 'Click to enable sound alerts' : undefined}>
+          <Bell className="h-5 w-5" />
+          {unreadCount > 0 && (
+            <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
           )}
-        </Tooltip>
+          {prefsRef.current.sound_alerts && (
+            <span className="absolute -bottom-0.5 -right-0.5">
+              {soundActive ? (
+                <Volume2 className="h-3 w-3 text-primary" />
+              ) : (
+                <VolumeX className="h-3 w-3 text-muted-foreground animate-pulse" />
+              )}
+            </span>
+          )}
+        </Button>
       </PopoverTrigger>
       <PopoverContent className="w-80 p-0" align="end">
         <div className="flex items-center justify-between px-4 py-3 border-b">
