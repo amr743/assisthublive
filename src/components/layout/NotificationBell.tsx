@@ -157,7 +157,7 @@ export function NotificationBell() {
 
   // Unlock AudioContext on user gesture (bell click)
   const handleBellClick = useCallback(() => {
-    if (!gestureUnlockedRef.current) {
+    if (!soundActive && prefsRef.current.sound_alerts) {
       try {
         if (!audioContextRef.current) {
           audioContextRef.current = new AudioContext();
@@ -165,12 +165,12 @@ export function NotificationBell() {
         if (audioContextRef.current.state === 'suspended') {
           audioContextRef.current.resume();
         }
-        gestureUnlockedRef.current = true;
+        setSoundActive(true);
       } catch {
         // AudioContext not available
       }
     }
-  }, []);
+  }, [soundActive]);
 
   const getAudioContext = useCallback(async () => {
     if (!audioContextRef.current) {
