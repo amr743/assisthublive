@@ -18,7 +18,7 @@ import { useAuditLog } from '@/hooks/useAuditLog';
 import AssignedCustomersTab from '@/components/customers/AssignedCustomersTab';
 import TeamCustomersTab from '@/components/customers/TeamCustomersTab';
 import { BulkReassignDialog } from '@/components/customers/BulkReassignDialog';
-import { computePoolCategory } from '@/lib/poolUtils';
+
 
 interface CustomerRow {
   id: string;
@@ -97,10 +97,7 @@ export default function MyCustomers() {
         .limit(500);
 
       if (error) throw error;
-      const rows = ((data || []) as unknown as CustomerRow[]).map(r => ({
-        ...r,
-        pool_category: computePoolCategory(r.registration_date),
-      }));
+      const rows = ((data || []) as unknown as CustomerRow[]);
 
       setCustomers(rows);
       setFilteredCustomers(rows);
@@ -144,7 +141,6 @@ export default function MyCustomers() {
       const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       if (cardFilter === 'no_fixed_schedule') result = result.filter(c => !c.has_fixed_schedule);
       else if (cardFilter === 'iur') result = result.filter(c => c.iur_unit != null && c.iur_unit !== '');
-      else if (cardFilter === 'M0') result = result.filter(c => c.pool_category === 'M0');
       else if (cardFilter === 'freeze') result = result.filter(c => (c.freeze_months || []).includes(currentMonth));
     }
 
@@ -159,8 +155,6 @@ export default function MyCustomers() {
 
     if (poolFilter === 'incomplete') {
       result = result.filter(isIncomplete);
-    } else if (poolFilter !== 'all') {
-      result = result.filter(c => c.pool_category === poolFilter);
     }
 
     if (consumptionFilter.length > 0) {
@@ -188,14 +182,13 @@ export default function MyCustomers() {
   const consumptionValues = [...new Set(customers.map(c => c.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(customers.map(c => c.class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
 
-  const getPoolBadge = (pool: string | null) => {
-    switch (pool) {
-      case 'M0': return <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/30">M0</Badge>;
-      case 'M1': return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">M1</Badge>;
-      case 'UPGRADE': return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Upgrade</Badge>;
-      case 'PERIOD': return <Badge className="bg-purple-500/10 text-purple-600 border-purple-500/30">Period</Badge>;
-      default: return <Badge variant="outline">N/A</Badge>;
-    }
+  const formatRegDate = (d: string | null | undefined) => {
+    if (!d) return '—';
+    try {
+      const date = new Date(d);
+      if (isNaN(date.getTime())) return '—';
+      return date.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    } catch { return '—'; }
   };
 
 
@@ -258,18 +251,6 @@ export default function MyCustomers() {
                 className="pl-9"
               />
             </div>
-            <Select value={poolFilter} onValueChange={setPoolFilter}>
-              <SelectTrigger className="w-[200px]">
-                <SelectValue placeholder="Filter by Pool" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Pools</SelectItem>
-                <SelectItem value="M0">M0</SelectItem>
-                <SelectItem value="M1">M1</SelectItem>
-                <SelectItem value="UPGRADE">Upgrade</SelectItem>
-                <SelectItem value="PERIOD">Period</SelectItem>
-              </SelectContent>
-            </Select>
             <MultiSelectFilter
               label="Consumption"
               values={consumptionValues}
@@ -324,19 +305,6 @@ export default function MyCustomers() {
           <CardContent>
             <div className="text-2xl font-bold text-amber-600">
               {customers.filter(c => c.iur_unit != null && c.iur_unit !== '').length}
-            </div>
-          </CardContent>
-        </Card>
-        <Card
-          className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'M0' ? 'ring-2 ring-primary' : ''}`}
-          onClick={() => handleCardFilter('M0')}
-        >
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">M0 (New)</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-600">
-              {customers.filter(c => c.pool_category === 'M0').length}
             </div>
           </CardContent>
         </Card>
@@ -396,7 +364,9 @@ export default function MyCustomers() {
                     <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_last_month')}>
                       Consumption Last Month {sortField === 'class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
-                    <TableHead>Pool</TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('registration_date')}>
+                      Reg. Date {sortField === 'registration_date' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
                     <TableHead>IUR Unit</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
@@ -433,7 +403,7 @@ export default function MyCustomers() {
                       <TableCell>{customer.student_level || '—'}</TableCell>
                       <TableCell>{customer.class_consumption_pct ?? '—'}</TableCell>
                       <TableCell>{customer.class_consumption_last_month ?? '—'}</TableCell>
-                      <TableCell>{getPoolBadge(customer.pool_category)}</TableCell>
+                      <TableCell className="text-sm">{formatRegDate(customer.registration_date)}</TableCell>
                       <TableCell>
                         {customer.iur_unit ? (
                           <Badge variant="outline" className="text-xs">{customer.iur_unit}</Badge>
