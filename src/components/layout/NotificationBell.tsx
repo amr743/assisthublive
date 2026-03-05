@@ -138,7 +138,11 @@ export function NotificationBell() {
 
           setNotifications(prev => [newNotif, ...prev].slice(0, 20));
           setUnreadCount(prev => prev + 1);
-          playAlertSound();
+          if (newNotif.type === 'task_start' || newNotif.type === 'task_due') {
+            playTaskAlertSound();
+          } else {
+            playAlertSound();
+          }
         }
       )
       .subscribe();
