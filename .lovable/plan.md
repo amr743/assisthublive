@@ -1,54 +1,49 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Plan: Make Pool Categories Auto-Update Without Re-Import
 
-## What Changes
+### Problem
+The current `compute_pool_category` SQL function already uses calendar-month difference (changes on the 1st of each month), which is correct. However, `pool_category` is only recalculated when leads are re-imported. Between imports, the stored value becomes stale.
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+### Solution
+Instead of relying on the stored `pool_category`, compute it dynamically at query time using the `registration_date` column. This ensures pools always reflect the current month without needing re-imports or cron jobs.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### Changes
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+**1. Database: Create a view or update the RPC** 
+- Update `get_leads_by_cm_name` RPC to return `compute_pool_category(registration_date)` as `pool_category` instead of the stored column
+- Create a new SQL migration that:
+  - Backfills `registration_date` on existing `leads_database` and `customers` rows where it's NULL (set to `created_at` date as fallback)
+  - Updates all existing `pool_category` values using `compute_pool_category(registration_date)`
 
-**Files to change:**
+**2. Frontend: Compute pool dynamically for direct queries**
+- In `TeamCustomersTab.tsx` and `MyCustomers.tsx`, after fetching customers, recompute pool from `registration_date` client-side before display (same month-diff logic already exists in LeadsImporter)
+- Extract the `computePool` helper into a shared utility (`src/lib/poolUtils.ts`) used by all customer views
+- In `AssignedCustomersTab.tsx`, same approach: override `pool_category` with computed value from `registration_date`
 
+**3. Shared utility: `src/lib/poolUtils.ts`**
+```typescript
+export function computePoolCategory(registrationDate: string | null): string {
+  if (!registrationDate) return 'UNKNOWN';
+  const now = new Date();
+  const reg = new Date(registrationDate);
+  const monthsDiff = (now.getFullYear() * 12 + now.getMonth()) - (reg.getFullYear() * 12 + reg.getMonth());
+  if (monthsDiff <= 0) return 'M0';
+  if (monthsDiff === 1) return 'M1';
+  if (monthsDiff === 2) return 'UPGRADE';
+  return 'PERIOD';
+}
+```
+
+**4. Files to modify:**
 | File | Change |
 |------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+| `src/lib/poolUtils.ts` | New shared utility for pool computation |
+| `src/components/customers/AssignedCustomersTab.tsx` | Import `computePoolCategory`, override `pool_category` from `registration_date` after fetch |
+| `src/components/customers/TeamCustomersTab.tsx` | Same: fetch `registration_date`, recompute pool |
+| `src/pages/MyCustomers.tsx` | Same: fetch `registration_date`, recompute pool |
+| `src/components/live-call/CustomerProfileCard.tsx` | Compute pool from `registration_date` if available |
+| SQL migration | Backfill existing data + update `get_leads_by_cm_name` RPC to return computed pool |
 
-### 2. Detailed changes in Planner.tsx
-
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
-
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
-
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
-
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+This ensures pools are always current regardless of when the last import happened.
 
