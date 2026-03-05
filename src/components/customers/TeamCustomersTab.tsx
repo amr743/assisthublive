@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
 import { useAuditLog } from '@/hooks/useAuditLog';
+import { computePoolCategory } from '@/lib/poolUtils';
 
 interface CustomerRow {
   id: string;
@@ -34,6 +35,7 @@ interface CustomerRow {
   freeze_months?: string[];
   iur_unit?: string | null;
   lp_name?: string | null;
+  registration_date?: string | null;
 }
 
 const isIncomplete = (c: CustomerRow) =>
@@ -82,7 +84,7 @@ export default function TeamCustomersTab() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, registration_date')
         .order('updated_at', { ascending: false })
         .limit(500);
 
@@ -104,6 +106,7 @@ export default function TeamCustomersTab() {
       const enrichedRows = rows.map(r => ({
         ...r,
         lp_name: profileMap[r.created_by] || null,
+        pool_category: computePoolCategory(r.registration_date),
       }));
 
       setCustomers(enrichedRows);
