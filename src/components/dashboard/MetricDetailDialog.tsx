@@ -22,6 +22,8 @@ export interface DPRRecord {
   sop_class_interruption_total: number;
   sop_class_interruption_pct: number;
   sop_total_score: number;
+  iur_achievement_pct?: number;
+  quality_score?: number;
 }
 
 type MetricType = 'sop' | 'class_consumption' | 'referrals';

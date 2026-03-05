@@ -5,7 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 
-export type ImportType = 'class_consumption' | 'sop' | 'referrals' | 'unknown';
+export type ImportType = 'class_consumption' | 'sop' | 'referrals' | 'iur' | 'unknown';
 
 export interface ParsedRow {
   crmName: string;
@@ -28,6 +28,7 @@ export interface ParsedRow {
   referralLeadsAchieved?: number;
   referralPaidTarget?: number;
   referralPaidAchieved?: number;
+  iurAchievementPct?: number;
 }
 
 interface Profile {
@@ -77,6 +78,7 @@ export function useMetricsImport() {
 
   const detectImportType = useCallback((headers: string[]): ImportType => {
     const headerStr = headers.join(',').toLowerCase();
+    if (headerStr.includes('iur') && (headerStr.includes('achievement') || headerStr.includes('%'))) return 'iur';
     if (headerStr.includes('total leads') && headerStr.includes('>=12')) return 'class_consumption';
     if (headerStr.includes('first call') && headerStr.includes('service warning')) return 'sop';
     if (headerStr.includes('leads target') || headerStr.includes('paid ach')) return 'referrals';
@@ -156,6 +158,9 @@ export function useMetricsImport() {
         } else if (detectedType === 'referrals') {
           crmName = row['CM Name'] || row['cm name'] || row['CM'] || '';
           teamName = row['Team'] || row['team'] || '';
+        } else if (detectedType === 'iur') {
+          crmName = row['CM Name'] || row['CM'] || row['Agent Name'] || row['cm name'] || '';
+          teamName = row['Team'] || row['team'] || row['Group'] || '';
         }
 
         const matchedProfile = matchCrmName(crmName, profileList);
@@ -187,6 +192,10 @@ export function useMetricsImport() {
           parsedRow.referralLeadsAchieved = parseNumeric(row['Leads Ach.'] || row['leads ach'] || row['Leads Achieved']);
           parsedRow.referralPaidTarget = parseNumeric(row['Paid target'] || row['paid target']);
           parsedRow.referralPaidAchieved = parseNumeric(row['Paid Ach.'] || row['paid ach'] || row['Paid Achieved']);
+        } else if (detectedType === 'iur') {
+          parsedRow.iurAchievementPct = parseNumeric(
+            row['IUR Achievement %'] || row['IUR %'] || row['iur achievement'] || row['iur %'] || row['IUR Achievement']
+          );
         }
 
         return parsedRow;
@@ -262,6 +271,8 @@ export function useMetricsImport() {
           baseData.referral_leads_achieved = row.referralLeadsAchieved || 0;
           baseData.referral_paid_target = row.referralPaidTarget || 0;
           baseData.referral_paid_achieved = row.referralPaidAchieved || 0;
+        } else if (importType === 'iur') {
+          baseData.iur_achievement_pct = row.iurAchievementPct || 0;
         }
 
         return baseData;
