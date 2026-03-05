@@ -334,9 +334,10 @@ export function LeadsImporter() {
                 class_consumption_pct: lead.class_consumption_this_month ?? 0,
                 class_consumption_last_month: lead.class_consumption_last_month ?? 0,
                 pool_category: lead.pool_category ?? null,
+                registration_date: lead.registration_date || null,
                 student_level: lead.student_level ?? null,
                 updated_at: new Date().toISOString(),
-              })
+              } as any)
               .eq('student_id', lead.student_id);
           }
         } catch (err: any) {
