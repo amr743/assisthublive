@@ -29,6 +29,7 @@ export interface Customer {
   class_consumption_last_month?: number | null;
   freeze_months?: string[];
   iur_unit?: string | null;
+  registration_date?: string | null;
 }
 
 interface LeadResult {

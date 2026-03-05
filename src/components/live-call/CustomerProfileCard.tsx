@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp, Snowflake, Gift } from 'lucide-react';
+import { computePoolCategory } from '@/lib/poolUtils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -399,7 +400,7 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
           </div>
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <p className="text-xs text-muted-foreground mb-1">Pool</p>
-            {getPoolBadge(customer.pool_category ?? null)}
+            {getPoolBadge(computePoolCategory(customer.registration_date) ?? customer.pool_category ?? null)}
           </div>
           <FreezeCard customer={customer} onUpdate={onUpdate} />
         </div>
