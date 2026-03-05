@@ -16,6 +16,10 @@ export interface UserSettings {
   compact_view: boolean;
   tts_enabled: boolean;
   auto_read_ai: boolean;
+  notify_chat: boolean;
+  notify_tickets: boolean;
+  notify_tasks: boolean;
+  notify_leads: boolean;
 }
 
 const defaultSettings: UserSettings = {
