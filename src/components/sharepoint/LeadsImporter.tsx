@@ -146,11 +146,22 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
     if (regDateRaw) {
       let d: Date | null = null;
       const rawStr = String(regDateRaw).trim();
+      console.log('[LeadsImporter] Registration date raw value:', rawStr, 'type:', typeof regDateRaw);
 
       // Try Excel serial number (numeric value)
       if (!isNaN(Number(rawStr)) && Number(rawStr) > 1000) {
         const serial = Number(rawStr);
         d = new Date(Math.round((serial - 25569) * 86400 * 1000));
+        console.log('[LeadsImporter] Parsed as Excel serial:', d?.toISOString());
+      }
+
+      if (!d || isNaN(d.getTime())) {
+        // Try YYYY/MM/DD or YYYY-MM-DD format
+        const ymdMatch = rawStr.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+        if (ymdMatch) {
+          d = new Date(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3]));
+          console.log('[LeadsImporter] Parsed as YYYY/MM/DD:', d?.toISOString());
+        }
       }
 
       if (!d || isNaN(d.getTime())) {
@@ -162,11 +173,11 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       }
 
       if (!d || isNaN(d.getTime())) {
-        // Try M/DD/YY or MM/DD/YY (2-digit year) — common US Excel format
+        // Try M/DD/YY or MM/DD/YY (2-digit year)
         const mdyyMatch = rawStr.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{2})$/);
         if (mdyyMatch) {
           let year = Number(mdyyMatch[3]);
-          year = year >= 50 ? 1900 + year : 2000 + year; // 50-99 → 19xx, 00-49 → 20xx
+          year = year >= 50 ? 1900 + year : 2000 + year;
           d = new Date(year, Number(mdyyMatch[1]) - 1, Number(mdyyMatch[2]));
         }
       }
@@ -179,6 +190,7 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       if (d && !isNaN(d.getTime()) && d.getFullYear() > 1970) {
         registrationDate = d.toISOString().split('T')[0];
       }
+      console.log('[LeadsImporter] Final registration_date:', registrationDate);
     }
 
     // Compute pool from registration_date
