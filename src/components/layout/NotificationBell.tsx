@@ -110,7 +110,7 @@ export function NotificationBell() {
   }, [user?.id]);
 
   const playAlertSound = useCallback(() => {
-    if (!soundEnabled) return;
+    if (!soundEnabledRef.current) return;
     try {
       if (!audioContextRef.current) {
         audioContextRef.current = new AudioContext();
@@ -129,7 +129,7 @@ export function NotificationBell() {
     } catch {
       // Silent fail for browsers that block audio
     }
-  }, [soundEnabled]);
+  }, []);
 
   const markAsRead = async (id: string) => {
     await supabase
