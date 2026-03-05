@@ -31,6 +31,11 @@ const importTypeLabels: Record<ImportType, { label: string; description: string;
     description: 'Leads and paid referral targets and achievements',
     color: 'bg-green-500/10 text-green-500' 
   },
+  iur: {
+    label: 'IUR Achievement',
+    description: 'Intensive Unit Review achievement percentages',
+    color: 'bg-purple-500/10 text-purple-500'
+  },
   unknown: { 
     label: 'Unknown Format', 
     description: 'Could not detect report type',
