@@ -18,6 +18,7 @@ import { useAuditLog } from '@/hooks/useAuditLog';
 import AssignedCustomersTab from '@/components/customers/AssignedCustomersTab';
 import TeamCustomersTab from '@/components/customers/TeamCustomersTab';
 import { BulkReassignDialog } from '@/components/customers/BulkReassignDialog';
+import { PoolBadge } from '@/components/customers/PoolBadge';
 
 
 interface CustomerRow {
@@ -378,10 +379,11 @@ export default function MyCustomers() {
                     <TableHead className="cursor-pointer" onClick={() => handleSort('class_consumption_last_month')}>
                       Consumption Last Month {sortField === 'class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
-                    <TableHead className="cursor-pointer" onClick={() => handleSort('registration_date')}>
-                      Reg. Date {sortField === 'registration_date' && (sortDir === 'asc' ? '↑' : '↓')}
-                    </TableHead>
-                    <TableHead>IUR Unit</TableHead>
+                     <TableHead className="cursor-pointer" onClick={() => handleSort('registration_date')}>
+                       Reg. Date {sortField === 'registration_date' && (sortDir === 'asc' ? '↑' : '↓')}
+                     </TableHead>
+                     <TableHead>Pool</TableHead>
+                     <TableHead>IUR Unit</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
                     <TableHead>Fixed Schedule</TableHead>
@@ -417,9 +419,10 @@ export default function MyCustomers() {
                       <TableCell>{customer.student_level || '—'}</TableCell>
                       <TableCell>{customer.class_consumption_pct ?? '—'}</TableCell>
                       <TableCell>{customer.class_consumption_last_month ?? '—'}</TableCell>
-                      <TableCell className="text-sm">{formatRegDate(customer.registration_date)}</TableCell>
-                      <TableCell>
-                        {customer.iur_unit ? (
+                       <TableCell className="text-sm">{formatRegDate(customer.registration_date)}</TableCell>
+                       <TableCell><PoolBadge registrationDate={customer.registration_date} /></TableCell>
+                       <TableCell>
+                         {customer.iur_unit ? (
                           <Badge variant="outline" className="text-xs">{customer.iur_unit}</Badge>
                         ) : '—'}
                       </TableCell>
