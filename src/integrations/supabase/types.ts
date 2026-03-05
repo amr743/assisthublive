@@ -3070,6 +3070,10 @@ export type Database = {
           email_notifications: boolean
           first_day_of_week: string | null
           language: string
+          notify_chat: boolean | null
+          notify_leads: boolean | null
+          notify_tasks: boolean | null
+          notify_tickets: boolean | null
           push_notifications: boolean
           session_timeout_enabled: boolean
           sound_alerts: boolean
@@ -3090,6 +3094,10 @@ export type Database = {
           email_notifications?: boolean
           first_day_of_week?: string | null
           language?: string
+          notify_chat?: boolean | null
+          notify_leads?: boolean | null
+          notify_tasks?: boolean | null
+          notify_tickets?: boolean | null
           push_notifications?: boolean
           session_timeout_enabled?: boolean
           sound_alerts?: boolean
@@ -3110,6 +3118,10 @@ export type Database = {
           email_notifications?: boolean
           first_day_of_week?: string | null
           language?: string
+          notify_chat?: boolean | null
+          notify_leads?: boolean | null
+          notify_tasks?: boolean | null
+          notify_tickets?: boolean | null
           push_notifications?: boolean
           session_timeout_enabled?: boolean
           sound_alerts?: boolean

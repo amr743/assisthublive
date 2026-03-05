@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Bell, Shield, Database, Volume2 } from 'lucide-react';
+import { Bell, Shield, Database, Volume2, MessageSquare, Ticket, ListChecks, Users } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -222,6 +222,79 @@ export default function SystemSettings() {
                   checked={settings.sound_alerts}
                   onCheckedChange={(checked) => handleSettingChange('sound_alerts', checked)}
                   disabled={isLoading}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Per-Type Notification Preferences */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Bell className="h-5 w-5" />
+                Notification Types
+              </CardTitle>
+              <CardDescription>Choose which notification types appear in your bell and trigger sound alerts</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="h-4 w-4 text-muted-foreground" />
+                  <div>
+                    <Label htmlFor="notify-chat">Chat Messages</Label>
+                    <p className="text-sm text-muted-foreground">New messages in team conversations</p>
+                  </div>
+                </div>
+                <Switch
+                  id="notify-chat"
+                  checked={userSettings.notify_chat}
+                  onCheckedChange={(checked) => updateSingleSetting('notify_chat', checked)}
+                  disabled={userSettingsLoading}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Ticket className="h-4 w-4 text-muted-foreground" />
+                  <div>
+                    <Label htmlFor="notify-tickets">Ticket Updates</Label>
+                    <p className="text-sm text-muted-foreground">Ticket creation, assignment, and status changes</p>
+                  </div>
+                </div>
+                <Switch
+                  id="notify-tickets"
+                  checked={userSettings.notify_tickets}
+                  onCheckedChange={(checked) => updateSingleSetting('notify_tickets', checked)}
+                  disabled={userSettingsLoading}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <ListChecks className="h-4 w-4 text-muted-foreground" />
+                  <div>
+                    <Label htmlFor="notify-tasks">Task Alerts</Label>
+                    <p className="text-sm text-muted-foreground">Task started and completed notifications</p>
+                  </div>
+                </div>
+                <Switch
+                  id="notify-tasks"
+                  checked={userSettings.notify_tasks}
+                  onCheckedChange={(checked) => updateSingleSetting('notify_tasks', checked)}
+                  disabled={userSettingsLoading}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-muted-foreground" />
+                  <div>
+                    <Label htmlFor="notify-leads">Lead Imports & Reallocations</Label>
+                    <p className="text-sm text-muted-foreground">New leads assigned and student reallocations</p>
+                  </div>
+                </div>
+                <Switch
+                  id="notify-leads"
+                  checked={userSettings.notify_leads}
+                  onCheckedChange={(checked) => updateSingleSetting('notify_leads', checked)}
+                  disabled={userSettingsLoading}
                 />
               </div>
             </CardContent>

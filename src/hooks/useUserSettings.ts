@@ -16,6 +16,10 @@ export interface UserSettings {
   compact_view: boolean;
   tts_enabled: boolean;
   auto_read_ai: boolean;
+  notify_chat: boolean;
+  notify_tickets: boolean;
+  notify_tasks: boolean;
+  notify_leads: boolean;
 }
 
 const defaultSettings: UserSettings = {
@@ -31,6 +35,10 @@ const defaultSettings: UserSettings = {
   compact_view: false,
   tts_enabled: true,
   auto_read_ai: false,
+  notify_chat: true,
+  notify_tickets: true,
+  notify_tasks: true,
+  notify_leads: true,
 };
 
 export function useUserSettings() {
@@ -70,6 +78,10 @@ export function useUserSettings() {
           compact_view: data.compact_view ?? defaultSettings.compact_view,
           tts_enabled: data.tts_enabled ?? defaultSettings.tts_enabled,
           auto_read_ai: data.auto_read_ai ?? defaultSettings.auto_read_ai,
+          notify_chat: (data as any).notify_chat ?? defaultSettings.notify_chat,
+          notify_tickets: (data as any).notify_tickets ?? defaultSettings.notify_tickets,
+          notify_tasks: (data as any).notify_tasks ?? defaultSettings.notify_tasks,
+          notify_leads: (data as any).notify_leads ?? defaultSettings.notify_leads,
         });
       }
     } catch (error) {

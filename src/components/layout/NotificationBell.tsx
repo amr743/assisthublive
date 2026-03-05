@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Bell, Check, CheckCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { supabase } from '@/integrations/supabase/client';
@@ -19,6 +18,22 @@ interface Notification {
   created_at: string;
 }
 
+interface NotifPrefs {
+  sound_alerts: boolean;
+  notify_chat: boolean;
+  notify_tickets: boolean;
+  notify_tasks: boolean;
+  notify_leads: boolean;
+}
+
+const DEFAULT_PREFS: NotifPrefs = {
+  sound_alerts: false,
+  notify_chat: true,
+  notify_tickets: true,
+  notify_tasks: true,
+  notify_leads: true,
+};
+
 const TYPE_ICONS: Record<string, string> = {
   task_due: '⏰',
   task_start: '▶️',
@@ -34,34 +49,54 @@ const TYPE_ICONS: Record<string, string> = {
   system: '🔔',
 };
 
+const TYPE_TO_PREF: Record<string, keyof NotifPrefs> = {
+  chat_message: 'notify_chat',
+  ticket_assigned: 'notify_tickets',
+  ticket_submitted: 'notify_tickets',
+  ticket_update: 'notify_tickets',
+  task_start: 'notify_tasks',
+  task_due: 'notify_tasks',
+  lead_imported: 'notify_leads',
+  lead_reallocated: 'notify_leads',
+};
+
+function isTypeEnabled(type: string, prefs: NotifPrefs): boolean {
+  const prefKey = TYPE_TO_PREF[type];
+  if (!prefKey) return true; // system/unknown types always shown
+  return prefs[prefKey] as boolean;
+}
+
 export function NotificationBell() {
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(false);
-  const soundEnabledRef = useRef(false);
+  const prefsRef = useRef<NotifPrefs>(DEFAULT_PREFS);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const gestureUnlockedRef = useRef(false);
 
-  // Keep ref in sync
-  useEffect(() => {
-    soundEnabledRef.current = soundEnabled;
-  }, [soundEnabled]);
-
-  // Load sound preference
+  // Load preferences
   useEffect(() => {
     if (!user?.id) return;
     supabase
       .from('user_settings')
-      .select('sound_alerts')
+      .select('sound_alerts, notify_chat, notify_tickets, notify_tasks, notify_leads')
       .eq('user_id', user.id)
       .maybeSingle()
       .then(({ data }) => {
-        if (data) setSoundEnabled(data.sound_alerts ?? false);
+        if (data) {
+          prefsRef.current = {
+            sound_alerts: data.sound_alerts ?? DEFAULT_PREFS.sound_alerts,
+            notify_chat: (data as any).notify_chat ?? DEFAULT_PREFS.notify_chat,
+            notify_tickets: (data as any).notify_tickets ?? DEFAULT_PREFS.notify_tickets,
+            notify_tasks: (data as any).notify_tasks ?? DEFAULT_PREFS.notify_tasks,
+            notify_leads: (data as any).notify_leads ?? DEFAULT_PREFS.notify_leads,
+          };
+        }
       });
   }, [user?.id]);
 
-  // Fetch notifications
+  // Fetch notifications (filtered by prefs)
   const fetchNotifications = useCallback(async () => {
     if (!user?.id) return;
     const { data } = await supabase
@@ -69,11 +104,12 @@ export function NotificationBell() {
       .select('*')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
-      .limit(20);
+      .limit(30);
 
     if (data) {
-      setNotifications(data as Notification[]);
-      setUnreadCount(data.filter((n: any) => !n.is_read).length);
+      const filtered = (data as Notification[]).filter(n => isTypeEnabled(n.type, prefsRef.current));
+      setNotifications(filtered.slice(0, 20));
+      setUnreadCount(filtered.filter(n => !n.is_read).length);
     }
   }, [user?.id]);
 
@@ -97,6 +133,9 @@ export function NotificationBell() {
         },
         (payload) => {
           const newNotif = payload.new as Notification;
+          // Check if this type is enabled
+          if (!isTypeEnabled(newNotif.type, prefsRef.current)) return;
+
           setNotifications(prev => [newNotif, ...prev].slice(0, 20));
           setUnreadCount(prev => prev + 1);
           playAlertSound();
@@ -109,13 +148,34 @@ export function NotificationBell() {
     };
   }, [user?.id]);
 
-  const playAlertSound = useCallback(() => {
-    if (!soundEnabledRef.current) return;
+  // Unlock AudioContext on user gesture (bell click)
+  const handleBellClick = useCallback(() => {
+    if (!gestureUnlockedRef.current) {
+      try {
+        if (!audioContextRef.current) {
+          audioContextRef.current = new AudioContext();
+        }
+        if (audioContextRef.current.state === 'suspended') {
+          audioContextRef.current.resume();
+        }
+        gestureUnlockedRef.current = true;
+      } catch {
+        // AudioContext not available
+      }
+    }
+  }, []);
+
+  const playAlertSound = useCallback(async () => {
+    if (!prefsRef.current.sound_alerts) return;
     try {
       if (!audioContextRef.current) {
         audioContextRef.current = new AudioContext();
       }
       const ctx = audioContextRef.current;
+      // Resume if suspended (may fail without gesture, but we try)
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
       const oscillator = ctx.createOscillator();
       const gainNode = ctx.createGain();
       oscillator.connect(gainNode);
@@ -126,8 +186,8 @@ export function NotificationBell() {
       gainNode.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
       oscillator.start(ctx.currentTime);
       oscillator.stop(ctx.currentTime + 0.3);
-    } catch {
-      // Silent fail for browsers that block audio
+    } catch (e) {
+      console.warn('NotificationBell: Could not play alert sound', e);
     }
   }, []);
 
@@ -158,7 +218,7 @@ export function NotificationBell() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative">
+        <Button variant="ghost" size="icon" className="relative" onClick={handleBellClick}>
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (
             <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
