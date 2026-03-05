@@ -1309,9 +1309,19 @@ export type Database = {
         Row: {
           agent_crm_name: string | null
           agent_id: string
+          class_0_pct: number | null
           class_1_plus_pct: number | null
+          class_10_plus_pct: number | null
+          class_11_plus_pct: number | null
           class_12_plus_pct: number | null
+          class_2_plus_pct: number | null
+          class_3_plus_pct: number | null
+          class_4_plus_pct: number | null
+          class_5_plus_pct: number | null
+          class_6_plus_pct: number | null
+          class_7_plus_pct: number | null
           class_8_plus_pct: number | null
+          class_9_plus_pct: number | null
           created_at: string
           id: string
           import_batch_id: string | null
@@ -1319,21 +1329,49 @@ export type Database = {
             | Database["public"]["Enums"]["metrics_import_type"]
             | null
           imported_at: string | null
+          iur_absent_classes: number | null
           iur_achievement_pct: number | null
+          iur_attended_classes: number | null
+          iur_attended_rate: number | null
+          iur_attended_students: number | null
+          iur_booked_classes: number | null
+          iur_booked_rate: number | null
+          iur_booked_students: number | null
+          iur_class_attended_rate: number | null
+          iur_class_booked_rate: number | null
+          iur_class_coverage_rate: number | null
+          iur_coverage_rate: number | null
           iur_target_pct: number | null
+          iur_total_classes: number | null
+          iur_total_students: number | null
           quality_score: number | null
           referral_leads_achieved: number | null
+          referral_leads_gap: number | null
           referral_leads_target: number | null
           referral_paid_achieved: number | null
+          referral_paid_gap: number | null
           referral_paid_target: number | null
           report_date: string
           sop_absence_pct: number | null
           sop_absence_total: number | null
           sop_average_pct: number | null
+          sop_avg_ontime_pct: number | null
           sop_class_interruption_pct: number | null
           sop_class_interruption_total: number | null
           sop_first_call_pct: number | null
           sop_first_call_total: number | null
+          sop_iur_feedback_pct: number | null
+          sop_iur_feedback_total: number | null
+          sop_iur_invitation_pct: number | null
+          sop_iur_invitation_total: number | null
+          sop_monthly_1_7_pct: number | null
+          sop_monthly_1_7_total: number | null
+          sop_monthly_12_plus_pct: number | null
+          sop_monthly_12_plus_total: number | null
+          sop_monthly_8_11_pct: number | null
+          sop_monthly_8_11_total: number | null
+          sop_rank_in_team: number | null
+          sop_total_count: number | null
           sop_total_score: number | null
           team_name: string | null
           total_audits: number | null
@@ -1344,9 +1382,19 @@ export type Database = {
         Insert: {
           agent_crm_name?: string | null
           agent_id: string
+          class_0_pct?: number | null
           class_1_plus_pct?: number | null
+          class_10_plus_pct?: number | null
+          class_11_plus_pct?: number | null
           class_12_plus_pct?: number | null
+          class_2_plus_pct?: number | null
+          class_3_plus_pct?: number | null
+          class_4_plus_pct?: number | null
+          class_5_plus_pct?: number | null
+          class_6_plus_pct?: number | null
+          class_7_plus_pct?: number | null
           class_8_plus_pct?: number | null
+          class_9_plus_pct?: number | null
           created_at?: string
           id?: string
           import_batch_id?: string | null
@@ -1354,21 +1402,49 @@ export type Database = {
             | Database["public"]["Enums"]["metrics_import_type"]
             | null
           imported_at?: string | null
+          iur_absent_classes?: number | null
           iur_achievement_pct?: number | null
+          iur_attended_classes?: number | null
+          iur_attended_rate?: number | null
+          iur_attended_students?: number | null
+          iur_booked_classes?: number | null
+          iur_booked_rate?: number | null
+          iur_booked_students?: number | null
+          iur_class_attended_rate?: number | null
+          iur_class_booked_rate?: number | null
+          iur_class_coverage_rate?: number | null
+          iur_coverage_rate?: number | null
           iur_target_pct?: number | null
+          iur_total_classes?: number | null
+          iur_total_students?: number | null
           quality_score?: number | null
           referral_leads_achieved?: number | null
+          referral_leads_gap?: number | null
           referral_leads_target?: number | null
           referral_paid_achieved?: number | null
+          referral_paid_gap?: number | null
           referral_paid_target?: number | null
           report_date?: string
           sop_absence_pct?: number | null
           sop_absence_total?: number | null
           sop_average_pct?: number | null
+          sop_avg_ontime_pct?: number | null
           sop_class_interruption_pct?: number | null
           sop_class_interruption_total?: number | null
           sop_first_call_pct?: number | null
           sop_first_call_total?: number | null
+          sop_iur_feedback_pct?: number | null
+          sop_iur_feedback_total?: number | null
+          sop_iur_invitation_pct?: number | null
+          sop_iur_invitation_total?: number | null
+          sop_monthly_1_7_pct?: number | null
+          sop_monthly_1_7_total?: number | null
+          sop_monthly_12_plus_pct?: number | null
+          sop_monthly_12_plus_total?: number | null
+          sop_monthly_8_11_pct?: number | null
+          sop_monthly_8_11_total?: number | null
+          sop_rank_in_team?: number | null
+          sop_total_count?: number | null
           sop_total_score?: number | null
           team_name?: string | null
           total_audits?: number | null
@@ -1379,9 +1455,19 @@ export type Database = {
         Update: {
           agent_crm_name?: string | null
           agent_id?: string
+          class_0_pct?: number | null
           class_1_plus_pct?: number | null
+          class_10_plus_pct?: number | null
+          class_11_plus_pct?: number | null
           class_12_plus_pct?: number | null
+          class_2_plus_pct?: number | null
+          class_3_plus_pct?: number | null
+          class_4_plus_pct?: number | null
+          class_5_plus_pct?: number | null
+          class_6_plus_pct?: number | null
+          class_7_plus_pct?: number | null
           class_8_plus_pct?: number | null
+          class_9_plus_pct?: number | null
           created_at?: string
           id?: string
           import_batch_id?: string | null
@@ -1389,21 +1475,49 @@ export type Database = {
             | Database["public"]["Enums"]["metrics_import_type"]
             | null
           imported_at?: string | null
+          iur_absent_classes?: number | null
           iur_achievement_pct?: number | null
+          iur_attended_classes?: number | null
+          iur_attended_rate?: number | null
+          iur_attended_students?: number | null
+          iur_booked_classes?: number | null
+          iur_booked_rate?: number | null
+          iur_booked_students?: number | null
+          iur_class_attended_rate?: number | null
+          iur_class_booked_rate?: number | null
+          iur_class_coverage_rate?: number | null
+          iur_coverage_rate?: number | null
           iur_target_pct?: number | null
+          iur_total_classes?: number | null
+          iur_total_students?: number | null
           quality_score?: number | null
           referral_leads_achieved?: number | null
+          referral_leads_gap?: number | null
           referral_leads_target?: number | null
           referral_paid_achieved?: number | null
+          referral_paid_gap?: number | null
           referral_paid_target?: number | null
           report_date?: string
           sop_absence_pct?: number | null
           sop_absence_total?: number | null
           sop_average_pct?: number | null
+          sop_avg_ontime_pct?: number | null
           sop_class_interruption_pct?: number | null
           sop_class_interruption_total?: number | null
           sop_first_call_pct?: number | null
           sop_first_call_total?: number | null
+          sop_iur_feedback_pct?: number | null
+          sop_iur_feedback_total?: number | null
+          sop_iur_invitation_pct?: number | null
+          sop_iur_invitation_total?: number | null
+          sop_monthly_1_7_pct?: number | null
+          sop_monthly_1_7_total?: number | null
+          sop_monthly_12_plus_pct?: number | null
+          sop_monthly_12_plus_total?: number | null
+          sop_monthly_8_11_pct?: number | null
+          sop_monthly_8_11_total?: number | null
+          sop_rank_in_team?: number | null
+          sop_total_count?: number | null
           sop_total_score?: number | null
           team_name?: string | null
           total_audits?: number | null
