@@ -231,7 +231,7 @@ export function useMetricsImport() {
       const { data: batchRecord, error: batchError } = await supabase
         .from('metrics_import_history')
         .insert({
-          import_type: importType,
+          import_type: importType as any,
           imported_by: user.id,
           record_count: matchedRows.length,
           file_name: fileName,
