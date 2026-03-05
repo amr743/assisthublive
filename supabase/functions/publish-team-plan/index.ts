@@ -58,15 +58,8 @@ async function getPoolLeadBreakdown(
   let query = supabaseAdmin
     .from('leads_database')
     .select('student_id, student_name, student_level, class_consumption_this_month, last_contact_date')
-    .eq('cm_name', crmName);
-
-  if (pool === '0') {
-    query = query.eq('class_consumption_this_month', 0);
-  } else if (pool === '1-7') {
-    query = query.gte('class_consumption_this_month', 1).lte('class_consumption_this_month', 7);
-  } else if (pool === '8+') {
-    query = query.gte('class_consumption_this_month', 8);
-  }
+    .eq('cm_name', crmName)
+    .eq('pool_category', pool);
 
   query = query.order('last_contact_date', { ascending: true, nullsFirst: true });
 
@@ -218,7 +211,7 @@ async function buildTasksForUser(
     for (const dist of poolDistributions) {
       if (dist.percentage > 0) {
         const { actionItems, totalInPool } = await getPoolLeadBreakdown(supabaseAdmin, crmName, dist.pool, dist.percentage);
-        const poolLabel = dist.pool === '0' ? 'Zero Pool' : dist.pool === '1-7' ? 'Pool 1-7' : `Pool ${dist.pool}`;
+        const poolLabel = dist.pool;
         
         const studentList = actionItems.length > 0
           ? `\nStudents to contact (${actionItems.length} of ${totalInPool}):\n` +

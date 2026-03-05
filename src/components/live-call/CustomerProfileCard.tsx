@@ -41,12 +41,14 @@ const formatPotential = (potential: string | null) => {
   return 'Referral';
 };
 
-const getPoolBadge = (consumption: number | null) => {
-  if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
-  if (consumption === 0) return <Badge variant="destructive">Zero Pool</Badge>;
-  if (consumption >= 1 && consumption <= 7) return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Pool 1-7</Badge>;
-  if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
-  return <Badge variant="outline">{consumption}</Badge>;
+const getPoolBadge = (pool: string | null) => {
+  switch (pool) {
+    case 'M0': return <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/30">M0</Badge>;
+    case 'M1': return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">M1</Badge>;
+    case 'UPGRADE': return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Upgrade</Badge>;
+    case 'PERIOD': return <Badge className="bg-purple-500/10 text-purple-600 border-purple-500/30">Period</Badge>;
+    default: return <Badge variant="outline">N/A</Badge>;
+  }
 };
 
 const getSupabaseErrorMessage = (error: unknown, fallback: string) => {
@@ -397,7 +399,7 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
           </div>
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
             <p className="text-xs text-muted-foreground mb-1">Pool</p>
-            {getPoolBadge(customer.class_consumption_pct)}
+            {getPoolBadge(customer.pool_category ?? null)}
           </div>
           <FreezeCard customer={customer} onUpdate={onUpdate} />
         </div>

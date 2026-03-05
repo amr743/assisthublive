@@ -302,7 +302,7 @@ export const VALID_CALL_TYPES = [
 /**
  * Pool categories for game plans
  */
-export const VALID_POOL_CATEGORIES = ['0', '1-7', '8+'];
+export const VALID_POOL_CATEGORIES = ['M0', 'M1', 'UPGRADE', 'PERIOD'];
 
 /**
  * Valid sync types for n8n data sync

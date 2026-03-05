@@ -143,7 +143,7 @@ export default function TeamCustomersTab() {
       const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       if (cardFilter === 'no_fixed_schedule') result = result.filter(c => !c.has_fixed_schedule);
       else if (cardFilter === 'iur') result = result.filter(c => c.iur_unit != null && c.iur_unit !== '');
-      else if (cardFilter === 'zero_pool') result = result.filter(c => (c.class_consumption_pct ?? -1) === 0);
+      else if (cardFilter === 'M0') result = result.filter(c => c.pool_category === 'M0');
       else if (cardFilter === 'freeze') result = result.filter(c => (c.freeze_months || []).includes(currentMonth));
     }
     if (searchQuery.trim()) {
@@ -158,13 +158,7 @@ export default function TeamCustomersTab() {
     if (poolFilter === 'incomplete') {
       result = result.filter(isIncomplete);
     } else if (poolFilter !== 'all') {
-      result = result.filter(c => {
-        const consumption = c.class_consumption_pct ?? 0;
-        if (poolFilter === '0') return consumption === 0;
-        if (poolFilter === '1-7') return consumption >= 1 && consumption <= 7;
-        if (poolFilter === '8+') return consumption >= 8;
-        return true;
-      });
+      result = result.filter(c => c.pool_category === poolFilter);
     }
     if (consumptionFilter.length > 0) {
       result = result.filter(c => consumptionFilter.includes(String(c.class_consumption_pct ?? -999)));
@@ -187,12 +181,14 @@ export default function TeamCustomersTab() {
   const consumptionValues = [...new Set(customers.map(c => c.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(customers.map(c => c.class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
 
-  const getPoolBadge = (consumption: number | null) => {
-    if (consumption === null || consumption === undefined) return <Badge variant="outline">N/A</Badge>;
-    if (consumption === 0) return <Badge variant="destructive">Zero Pool</Badge>;
-    if (consumption >= 1 && consumption <= 7) return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Pool 1-7</Badge>;
-    if (consumption >= 8) return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Pool 8+</Badge>;
-    return <Badge variant="outline">{consumption}</Badge>;
+  const getPoolBadge = (pool: string | null) => {
+    switch (pool) {
+      case 'M0': return <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/30">M0</Badge>;
+      case 'M1': return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">M1</Badge>;
+      case 'UPGRADE': return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Upgrade</Badge>;
+      case 'PERIOD': return <Badge className="bg-purple-500/10 text-purple-600 border-purple-500/30">Period</Badge>;
+      default: return <Badge variant="outline">N/A</Badge>;
+    }
   };
 
   const handleSort = (field: string) => {
@@ -220,9 +216,10 @@ export default function TeamCustomersTab() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Pools</SelectItem>
-                <SelectItem value="0">Zero Pool</SelectItem>
-                <SelectItem value="1-7">Pool 1-7</SelectItem>
-                <SelectItem value="8+">Pool 8+</SelectItem>
+                <SelectItem value="M0">M0</SelectItem>
+                <SelectItem value="M1">M1</SelectItem>
+                <SelectItem value="UPGRADE">Upgrade</SelectItem>
+                <SelectItem value="PERIOD">Period</SelectItem>
               </SelectContent>
             </Select>
             <MultiSelectFilter
@@ -263,11 +260,11 @@ export default function TeamCustomersTab() {
           </CardHeader>
           <CardContent><div className="text-2xl font-bold text-amber-600">{customers.filter(c => c.iur_unit != null && c.iur_unit !== '').length}</div></CardContent>
         </Card>
-        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'zero_pool' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('zero_pool')}>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'M0' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('M0')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Zero Pool</CardTitle>
+            <CardTitle className="text-sm font-medium">M0 (New)</CardTitle>
           </CardHeader>
-          <CardContent><div className="text-2xl font-bold text-destructive">{customers.filter(c => (c.class_consumption_pct ?? -1) === 0).length}</div></CardContent>
+          <CardContent><div className="text-2xl font-bold text-blue-600">{customers.filter(c => c.pool_category === 'M0').length}</div></CardContent>
         </Card>
         <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'freeze' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('freeze')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -361,7 +358,7 @@ export default function TeamCustomersTab() {
                       <TableCell>{customer.student_level || '—'}</TableCell>
                       <TableCell>{customer.class_consumption_pct ?? '—'}</TableCell>
                       <TableCell>{customer.class_consumption_last_month ?? '—'}</TableCell>
-                      <TableCell>{getPoolBadge(customer.class_consumption_pct)}</TableCell>
+                      <TableCell>{getPoolBadge(customer.pool_category)}</TableCell>
                       <TableCell>
                         {customer.iur_unit ? <Badge variant="outline" className="text-xs">{customer.iur_unit}</Badge> : '—'}
                       </TableCell>

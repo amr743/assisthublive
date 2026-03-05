@@ -34,8 +34,8 @@ interface AIPlannerChatProps {
 }
 
 const EXAMPLE_PROMPTS = [
-  "10 leads from pool 0, 5 follow-ups for pool 8+, coaching at 2pm",
-  "Morning: 15 new leads. Afternoon: callback pool. Break at 11am",
+  "10 leads from M0 pool, 5 follow-ups for Period pool, coaching at 2pm",
+  "Morning: 15 M0 leads. Afternoon: Upgrade pool callbacks. Break at 11am",
   "Focus on referrals today, 3 pending tickets, lunch at 12:30",
 ];
 
