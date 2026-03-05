@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+
 import { MultiSelectFilter } from '@/components/customers/MultiSelectFilter';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -13,7 +13,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
 import { useAuditLog } from '@/hooks/useAuditLog';
-import { computePoolCategory } from '@/lib/poolUtils';
+
 
 interface CustomerRow {
   id: string;
