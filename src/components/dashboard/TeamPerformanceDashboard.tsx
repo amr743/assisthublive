@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
-import { BookOpen, Users, Award, ClipboardCheck, TrendingUp, BarChart3, Target } from 'lucide-react';
+import { BookOpen, Users, Award, ClipboardCheck, TrendingUp, BarChart3, Target, ArrowLeft } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { DPRReportTable } from './DPRReportTable';
 import { AgentPerformanceTable } from './AgentPerformanceTable';
 import { calculateSOPTotalScore } from './SOPBreakdownCard';
-import { MetricDetailDialog, DPRRecord } from './MetricDetailDialog';
+import { DPRRecord, MetricType, ClassConsumptionTable, SOPTable, ReferralsTable, IURTable } from './MetricDetailDialog';
 
 interface TeamMetrics {
   totalAgents: number;
@@ -18,17 +19,18 @@ interface TeamMetrics {
   totalLeads: number;
   totalReferralsAchieved: number;
   totalAudits: number;
+  avgIUR: number;
 }
 
 export function TeamPerformanceDashboard() {
   const { user, role, profile } = useAuth();
   const [metrics, setMetrics] = useState<TeamMetrics>({
     totalAgents: 0, avgClassConsumption: 0, avgReferrals: 0, avgQualityScore: 0,
-    avgSOPScore: 0, totalLeads: 0, totalReferralsAchieved: 0, totalAudits: 0,
+    avgSOPScore: 0, totalLeads: 0, totalReferralsAchieved: 0, totalAudits: 0, avgIUR: 0,
   });
   const [agentData, setAgentData] = useState<any[]>([]);
   const [teamAgentIds, setTeamAgentIds] = useState<string[]>([]);
-  const [dialogType, setDialogType] = useState<'sop' | 'class_consumption' | 'referrals' | null>(null);
+  const [activeView, setActiveView] = useState<'dpr' | MetricType>('dpr');
   const [dprData, setDprData] = useState<DPRRecord[]>([]);
 
   const isTeamLeader = role === 'team_leader';
@@ -46,11 +48,11 @@ export function TeamPerformanceDashboard() {
     await Promise.all([
       fetchTeamMetrics(memberIds),
       fetchAgentPerformance(memberIds),
-      fetchDPRForDialog(memberIds),
+      fetchDPRForViews(memberIds),
     ]);
   };
 
-  const fetchDPRForDialog = async (memberIds: string[] | null) => {
+  const fetchDPRForViews = async (memberIds: string[] | null) => {
     let query = supabase.from('dpr_reports').select('*').order('report_date', { ascending: false });
     if (memberIds && memberIds.length > 0) query = query.in('agent_id', memberIds);
     const { data } = await query;
@@ -61,13 +63,25 @@ export function TeamPerformanceDashboard() {
           seen.set(d.agent_id, {
             agent_crm_name: d.agent_crm_name || 'Unknown',
             total_leads: d.total_leads || 0,
+            class_0_pct: Number(d.class_0_pct) || 0,
             class_1_plus_pct: Number(d.class_1_plus_pct) || 0,
+            class_2_plus_pct: Number(d.class_2_plus_pct) || 0,
+            class_3_plus_pct: Number(d.class_3_plus_pct) || 0,
+            class_4_plus_pct: Number(d.class_4_plus_pct) || 0,
+            class_5_plus_pct: Number(d.class_5_plus_pct) || 0,
+            class_6_plus_pct: Number(d.class_6_plus_pct) || 0,
+            class_7_plus_pct: Number(d.class_7_plus_pct) || 0,
             class_8_plus_pct: Number(d.class_8_plus_pct) || 0,
+            class_9_plus_pct: Number(d.class_9_plus_pct) || 0,
+            class_10_plus_pct: Number(d.class_10_plus_pct) || 0,
+            class_11_plus_pct: Number(d.class_11_plus_pct) || 0,
             class_12_plus_pct: Number(d.class_12_plus_pct) || 0,
             referral_leads_target: d.referral_leads_target || 0,
             referral_leads_achieved: d.referral_leads_achieved || 0,
             referral_paid_target: d.referral_paid_target || 0,
             referral_paid_achieved: d.referral_paid_achieved || 0,
+            referral_leads_gap: d.referral_leads_gap || 0,
+            referral_paid_gap: d.referral_paid_gap || 0,
             sop_first_call_total: d.sop_first_call_total || 0,
             sop_first_call_pct: Number(d.sop_first_call_pct) || 0,
             sop_absence_total: d.sop_absence_total || 0,
@@ -75,7 +89,33 @@ export function TeamPerformanceDashboard() {
             sop_class_interruption_total: d.sop_class_interruption_total || 0,
             sop_class_interruption_pct: Number(d.sop_class_interruption_pct) || 0,
             sop_total_score: Number(d.sop_total_score) || 0,
+            sop_iur_feedback_total: d.sop_iur_feedback_total || 0,
+            sop_iur_feedback_pct: Number(d.sop_iur_feedback_pct) || 0,
+            sop_iur_invitation_total: d.sop_iur_invitation_total || 0,
+            sop_iur_invitation_pct: Number(d.sop_iur_invitation_pct) || 0,
+            sop_monthly_1_7_total: d.sop_monthly_1_7_total || 0,
+            sop_monthly_1_7_pct: Number(d.sop_monthly_1_7_pct) || 0,
+            sop_monthly_8_11_total: d.sop_monthly_8_11_total || 0,
+            sop_monthly_8_11_pct: Number(d.sop_monthly_8_11_pct) || 0,
+            sop_monthly_12_plus_total: d.sop_monthly_12_plus_total || 0,
+            sop_monthly_12_plus_pct: Number(d.sop_monthly_12_plus_pct) || 0,
+            sop_total_count: d.sop_total_count || 0,
+            sop_avg_ontime_pct: Number(d.sop_avg_ontime_pct) || 0,
+            sop_rank_in_team: d.sop_rank_in_team || 0,
             iur_achievement_pct: Number(d.iur_achievement_pct) || 0,
+            iur_total_students: d.iur_total_students || 0,
+            iur_booked_students: d.iur_booked_students || 0,
+            iur_booked_rate: Number(d.iur_booked_rate) || 0,
+            iur_attended_students: d.iur_attended_students || 0,
+            iur_attended_rate: Number(d.iur_attended_rate) || 0,
+            iur_coverage_rate: Number(d.iur_coverage_rate) || 0,
+            iur_total_classes: d.iur_total_classes || 0,
+            iur_booked_classes: d.iur_booked_classes || 0,
+            iur_class_booked_rate: Number(d.iur_class_booked_rate) || 0,
+            iur_attended_classes: d.iur_attended_classes || 0,
+            iur_class_attended_rate: Number(d.iur_class_attended_rate) || 0,
+            iur_absent_classes: d.iur_absent_classes || 0,
+            iur_class_coverage_rate: Number(d.iur_class_coverage_rate) || 0,
             quality_score: Number(d.quality_score) || 0,
           });
         }
@@ -102,6 +142,7 @@ export function TeamPerformanceDashboard() {
       }, 0) / total;
       const totalLeads = metricsData.reduce((sum, m) => sum + (m.total_leads || 0), 0);
       const totalReferrals = metricsData.reduce((sum, m) => sum + (m.referral_leads_achieved || 0), 0);
+      const avgIUR = metricsData.reduce((sum, m) => sum + Number((m as any).iur_achievement_pct || 0), 0) / total;
 
       let auditsQuery = supabase.from('call_audits').select('overall_score, agent_id').not('overall_score', 'is', null);
       if (memberIds && memberIds.length > 0) auditsQuery = auditsQuery.in('agent_id', memberIds);
@@ -114,10 +155,9 @@ export function TeamPerformanceDashboard() {
         totalAgents: total, avgClassConsumption: Math.round(avgClass), avgReferrals: Math.round(avgReferrals),
         avgQualityScore: Math.round(avgQuality), avgSOPScore: Math.round(avgSOP),
         totalLeads, totalReferralsAchieved: totalReferrals, totalAudits: audits?.length || 0,
+        avgIUR: Math.round(avgIUR),
       });
       setTeamAgentIds(metricsData.map(m => m.user_id));
-    } else {
-      setMetrics({ totalAgents: 0, avgClassConsumption: 0, avgReferrals: 0, avgQualityScore: 0, avgSOPScore: 0, totalLeads: 0, totalReferralsAchieved: 0, totalAudits: 0 });
     }
   };
 
@@ -166,16 +206,23 @@ export function TeamPerformanceDashboard() {
     return 'text-destructive';
   };
 
+  const viewLabels: Record<MetricType, string> = {
+    class_consumption: 'Class Consumption Report',
+    sop: 'SOP Report',
+    referrals: 'Referral Report',
+    iur: 'IUR Achievement Report',
+  };
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-semibold mb-4">Team Performance</h2>
         <p className="text-muted-foreground text-sm mb-6">
-          {isTeamLeader ? 'Performance metrics for your team members' : 'Overall team metrics for class consumption, referrals, SOP, and quality'}
+          {isTeamLeader ? 'Performance metrics for your team members' : 'Overall team metrics'}
         </p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-6">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Team Size</CardTitle>
@@ -187,32 +234,30 @@ export function TeamPerformanceDashboard() {
           </CardContent>
         </Card>
 
-        <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => setDialogType('class_consumption')}>
+        <Card className={cn("cursor-pointer hover:bg-muted/50 transition-colors", activeView === 'iur' && "ring-2 ring-amber-500")} onClick={() => setActiveView(activeView === 'iur' ? 'dpr' : 'iur')}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">IUR</CardTitle>
+            <BarChart3 className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className={`text-2xl font-bold ${getScoreColor(metrics.avgIUR, 40)}`}>{metrics.avgIUR}%</div>
+            <p className="text-xs text-muted-foreground mt-1">Click for breakdown</p>
+          </CardContent>
+        </Card>
+
+        <Card className={cn("cursor-pointer hover:bg-muted/50 transition-colors", activeView === 'class_consumption' && "ring-2 ring-amber-500")} onClick={() => setActiveView(activeView === 'class_consumption' ? 'dpr' : 'class_consumption')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Class Consumption</CardTitle>
             <BookOpen className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${getScoreColor(metrics.avgClassConsumption, 50)}`}>{metrics.avgClassConsumption}%</div>
+            <div className={`text-2xl font-bold ${getScoreColor(metrics.avgClassConsumption, 73)}`}>{metrics.avgClassConsumption}%</div>
             <Progress value={metrics.avgClassConsumption} className="h-2 mt-2" />
             <p className="text-xs text-muted-foreground mt-1">Click for breakdown</p>
           </CardContent>
         </Card>
 
-        <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => setDialogType('referrals')}>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Referrals</CardTitle>
-            <Target className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{metrics.totalReferralsAchieved}</div>
-            <p className="text-xs text-muted-foreground">
-              <TrendingUp className="h-3 w-3 inline text-emerald-500" /> Click for breakdown
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="cursor-pointer hover:bg-muted/50 transition-colors" onClick={() => setDialogType('sop')}>
+        <Card className={cn("cursor-pointer hover:bg-muted/50 transition-colors", activeView === 'sop' && "ring-2 ring-amber-500")} onClick={() => setActiveView(activeView === 'sop' ? 'dpr' : 'sop')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">SOP Total Score</CardTitle>
             <ClipboardCheck className="h-4 w-4 text-muted-foreground" />
@@ -224,25 +269,58 @@ export function TeamPerformanceDashboard() {
           </CardContent>
         </Card>
 
+        <Card className={cn("cursor-pointer hover:bg-muted/50 transition-colors", activeView === 'referrals' && "ring-2 ring-amber-500")} onClick={() => setActiveView(activeView === 'referrals' ? 'dpr' : 'referrals')}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Referrals</CardTitle>
+            <Target className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{metrics.totalReferralsAchieved}</div>
+            <p className="text-xs text-muted-foreground">Click for breakdown</p>
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Quality Score</CardTitle>
             <Award className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${getScoreColor(metrics.avgQualityScore, 80)}`}>{metrics.avgQualityScore}%</div>
-            <Progress value={metrics.avgQualityScore} className="h-2 mt-2" />
-            <p className="text-xs text-muted-foreground mt-1">{metrics.totalAudits} audits completed</p>
+            <div className={`text-2xl font-bold ${getScoreColor(metrics.avgQualityScore, 85)}`}>{metrics.avgQualityScore}%</div>
+            <p className="text-xs text-muted-foreground mt-1">{metrics.totalAudits} audits</p>
           </CardContent>
         </Card>
       </div>
 
-      <DPRReportTable 
-        title="Team DPR Report"
-        description="Live performance data for all team members"
-        showExport={true}
-        agentIds={teamAgentIds.length > 0 ? teamAgentIds : undefined}
-      />
+      {/* Inline Report View or DPR Table */}
+      {activeView !== 'dpr' ? (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle>{viewLabels[activeView]}</CardTitle>
+                <CardDescription>Full team report breakdown</CardDescription>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setActiveView('dpr')}>
+                <ArrowLeft className="h-4 w-4 mr-1" /> Back to DPR
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {activeView === 'class_consumption' && <ClassConsumptionTable data={dprData} />}
+            {activeView === 'sop' && <SOPTable data={dprData} />}
+            {activeView === 'referrals' && <ReferralsTable data={dprData} />}
+            {activeView === 'iur' && <IURTable data={dprData} />}
+          </CardContent>
+        </Card>
+      ) : (
+        <DPRReportTable 
+          title="Team DPR Report"
+          description="Live performance data for all team members"
+          showExport={true}
+          agentIds={teamAgentIds.length > 0 ? teamAgentIds : undefined}
+        />
+      )}
 
       {agentData.length > 0 && (
         <Card>
@@ -255,13 +333,6 @@ export function TeamPerformanceDashboard() {
           </CardContent>
         </Card>
       )}
-
-      <MetricDetailDialog
-        open={dialogType !== null}
-        onOpenChange={(open) => !open && setDialogType(null)}
-        type={dialogType || 'sop'}
-        data={dprData}
-      />
     </div>
   );
 }
