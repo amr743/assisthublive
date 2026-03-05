@@ -1,54 +1,55 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Plan: Fix Registration Date Parsing & Pool Display
 
-## What Changes
+### Root Cause
+All existing `registration_date` values were set to `2026-03-05` (today) by the backfill migration that used `created_at::date` as a fallback. The real registration dates from the Excel file were never stored because the column didn't exist during previous imports.
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+The pool calculation logic itself is correct. The data just needs to be re-imported.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### Issue: Date Format Parsing
+There's also a risk with date parsing. If Excel stores registration dates as strings in `DD-MM-YYYY` format (e.g., `17-08-2024`), JavaScript's `new Date("17-08-2024")` may misinterpret or reject it. SheetJS typically converts Excel date cells to JS Date objects automatically, but text-formatted date cells need explicit DD-MM-YYYY parsing.
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+### Changes
 
-**Files to change:**
+**1. Fix date parsing in LeadsImporter (`src/components/sharepoint/LeadsImporter.tsx`)**
+- Add explicit DD-MM-YYYY and DD/MM/YYYY parsing fallback when `new Date(regDateRaw)` fails or when the raw value matches a DD-MM-YYYY pattern
+- Handle SheetJS serial number dates (already works via `raw: true`)
 
+```typescript
+// Enhanced date parsing with DD-MM-YYYY support
+if (regDateRaw) {
+  let d: Date | null = null;
+  const raw = String(regDateRaw).trim();
+  // Try DD-MM-YYYY or DD/MM/YYYY
+  const ddmmMatch = raw.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+  if (ddmmMatch) {
+    d = new Date(Number(ddmmMatch[3]), Number(ddmmMatch[2]) - 1, Number(ddmmMatch[1]));
+  } else {
+    d = new Date(regDateRaw);
+  }
+  if (d && !isNaN(d.getTime())) {
+    registrationDate = d.toISOString().split('T')[0];
+  }
+}
+```
+
+**2. Fix `computePoolCategory` in `src/lib/poolUtils.ts`**
+- Handle negative monthsDiff (future dates) — already handled with `<= 0` returning M0, which is correct.
+
+**3. No database migration needed** — the SQL function and trigger are correct. The user will re-import the Excel file to populate correct registration dates.
+
+### Files to modify
 | File | Change |
 |------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+| `src/components/sharepoint/LeadsImporter.tsx` | Add DD-MM-YYYY date parsing fallback |
 
-### 2. Detailed changes in Planner.tsx
+### After implementation
+Re-import the leads Excel file from the SharePoint Database page. The correct registration dates will be stored, and pools will display as:
+- `59011667` (reg: 17-08-2024) → **PERIOD** (7+ months ago)
+- `62425431` (reg: 01-02-2026) → **M1** (1 month ago)  
+- `62404245` (reg: 29-01-2026) → **M1** (1 month ago from March — Jan is 2 months back = UPGRADE)
+- `62603493` (reg: 01-03-2026) → **M0** (current month)
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
-
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
-
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
-
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+Wait — per your examples: `62404245` with reg date `29-01-2026` should be **UPGRADE** (2 months ago: Jan → Mar). And `62425431` with reg date `01-02-2026` should be **M1** (1 month ago: Feb → Mar). The current formula handles this correctly since it uses calendar month difference, not day-based.
 
