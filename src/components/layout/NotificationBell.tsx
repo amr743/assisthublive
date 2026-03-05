@@ -167,6 +167,10 @@ export function NotificationBell() {
           audioContextRef.current.resume();
         }
         setSoundActive(true);
+        toast.success('🔊 Sound alerts activated', {
+          description: 'You will now hear notification sounds.',
+          duration: 3000,
+        });
       } catch {
         // AudioContext not available
       }
