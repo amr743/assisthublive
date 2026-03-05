@@ -15,20 +15,64 @@ export interface ParsedRow {
   matchStatus: 'matched' | 'unmatched' | 'error';
   rawData: Record<string, any>;
   totalLeads?: number;
+  // Class consumption brackets
+  class0Pct?: number;
+  class1PlusPct?: number;
+  class2PlusPct?: number;
+  class3PlusPct?: number;
+  class4PlusPct?: number;
+  class5PlusPct?: number;
+  class6PlusPct?: number;
+  class7PlusPct?: number;
+  class8PlusPct?: number;
+  class9PlusPct?: number;
+  class10PlusPct?: number;
+  class11PlusPct?: number;
   class12PlusPct?: number;
+  // SOP fields
   sopFirstCallTotal?: number;
   sopFirstCallPct?: number;
+  sopIurFeedbackTotal?: number;
+  sopIurFeedbackPct?: number;
+  sopIurInvitationTotal?: number;
+  sopIurInvitationPct?: number;
+  sopMonthly1_7Total?: number;
+  sopMonthly1_7Pct?: number;
+  sopMonthly8_11Total?: number;
+  sopMonthly8_11Pct?: number;
+  sopMonthly12PlusTotal?: number;
+  sopMonthly12PlusPct?: number;
   sopAbsenceTotal?: number;
   sopAbsencePct?: number;
   sopClassInterruptionTotal?: number;
   sopClassInterruptionPct?: number;
+  sopTotalCount?: number;
+  sopAvgOntimePct?: number;
+  sopRankInTeam?: number;
   sopTotalScore?: number;
   sopAveragePct?: number;
+  // Referral fields
   referralLeadsTarget?: number;
   referralLeadsAchieved?: number;
   referralPaidTarget?: number;
   referralPaidAchieved?: number;
+  referralLeadsGap?: number;
+  referralPaidGap?: number;
+  // IUR fields
   iurAchievementPct?: number;
+  iurTotalStudents?: number;
+  iurBookedStudents?: number;
+  iurBookedRate?: number;
+  iurAttendedStudents?: number;
+  iurAttendedRate?: number;
+  iurCoverageRate?: number;
+  iurTotalClasses?: number;
+  iurBookedClasses?: number;
+  iurClassBookedRate?: number;
+  iurAttendedClasses?: number;
+  iurClassAttendedRate?: number;
+  iurAbsentClasses?: number;
+  iurClassCoverageRate?: number;
 }
 
 interface Profile {
@@ -37,22 +81,21 @@ interface Profile {
   crm_name: string | null;
 }
 
-// Parse file to JSON array (supports both XLSX and CSV)
-async function parseFileToJson(file: File): Promise<{ data: Record<string, any>[]; headers: string[] }> {
+async function parseFileToJson(file: File, sheetIndex: number = 0): Promise<{ data: Record<string, any>[]; headers: string[] }> {
   const isExcel = file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls');
 
   if (isExcel) {
     const arrayBuffer = await file.arrayBuffer();
     const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-    if (!firstSheet) return { data: [], headers: [] };
+    const sheetName = workbook.SheetNames[sheetIndex] || workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) return { data: [], headers: [] };
 
-    const data = XLSX.utils.sheet_to_json<Record<string, any>>(firstSheet, { defval: '', raw: false });
+    const data = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '', raw: false });
     const headers = data.length > 0 ? Object.keys(data[0]) : [];
     return { data, headers };
   }
 
-  // CSV path
   return new Promise((resolve, reject) => {
     Papa.parse(file, {
       header: true,
@@ -69,6 +112,16 @@ async function parseFileToJson(file: File): Promise<{ data: Record<string, any>[
   });
 }
 
+function findHeader(row: Record<string, any>, ...candidates: string[]): any {
+  for (const c of candidates) {
+    const lc = c.toLowerCase();
+    for (const key of Object.keys(row)) {
+      if (key.toLowerCase().includes(lc)) return row[key];
+    }
+  }
+  return undefined;
+}
+
 export function useMetricsImport() {
   const { user } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
@@ -78,10 +131,10 @@ export function useMetricsImport() {
 
   const detectImportType = useCallback((headers: string[]): ImportType => {
     const headerStr = headers.join(',').toLowerCase();
-    if (headerStr.includes('iur') && (headerStr.includes('achievement') || headerStr.includes('%'))) return 'iur';
-    if (headerStr.includes('total leads') && headerStr.includes('>=12')) return 'class_consumption';
-    if (headerStr.includes('first call') && headerStr.includes('service warning')) return 'sop';
-    if (headerStr.includes('leads target') || headerStr.includes('paid ach')) return 'referrals';
+    if (headerStr.includes('coverage rate') || headerStr.includes('booked student') || headerStr.includes('attended student')) return 'iur';
+    if (headerStr.includes('total leads') && (headerStr.includes('>=12') || headerStr.includes('>=1'))) return 'class_consumption';
+    if (headerStr.includes('first call') && (headerStr.includes('service warning') || headerStr.includes('on-time'))) return 'sop';
+    if (headerStr.includes('leads target') || headerStr.includes('paid ach') || headerStr.includes('paid target')) return 'referrals';
     return 'unknown';
   }, []);
 
@@ -123,12 +176,11 @@ export function useMetricsImport() {
     return (fcScore * 0.5) + (avgWarning * 0.5);
   };
 
-  // Parse Excel/CSV file — now supports XLSX via SheetJS
   const parseFile = useCallback(async (file: File) => {
     setIsLoading(true);
     try {
       const profileList = await fetchProfiles();
-      const { data: rows, headers } = await parseFileToJson(file);
+      const { data: rows, headers } = await parseFileToJson(file, 0);
 
       if (rows.length === 0) {
         toast.error('No data rows found in the file');
@@ -150,17 +202,17 @@ export function useMetricsImport() {
         let teamName = '';
 
         if (detectedType === 'class_consumption') {
-          crmName = row['CM'] || row['cm'] || '';
+          crmName = row['CM'] || row['cm'] || findHeader(row, 'cm') || '';
           teamName = row['Team'] || row['team'] || '';
         } else if (detectedType === 'sop') {
-          crmName = row['Agent Name'] || row['agent name'] || '';
+          crmName = row['Agent Name'] || row['agent name'] || findHeader(row, 'agent name') || '';
           teamName = row['Group'] || row['group'] || '';
         } else if (detectedType === 'referrals') {
-          crmName = row['CM Name'] || row['cm name'] || row['CM'] || '';
+          crmName = row['CM Name'] || row['cm name'] || row['CM'] || findHeader(row, 'cm name', 'cm') || '';
           teamName = row['Team'] || row['team'] || '';
         } else if (detectedType === 'iur') {
-          crmName = row['CM Name'] || row['CM'] || row['Agent Name'] || row['cm name'] || '';
-          teamName = row['Team'] || row['team'] || row['Group'] || '';
+          crmName = findHeader(row, 'useraccount', 'user_name', 'CM Name', 'CM') || '';
+          teamName = findHeader(row, 'org_name', 'group_name', 'team') || '';
         }
 
         const matchedProfile = matchCrmName(crmName, profileList);
@@ -175,27 +227,66 @@ export function useMetricsImport() {
         };
 
         if (detectedType === 'class_consumption') {
-          parsedRow.totalLeads = parseNumeric(row['Total Leads'] || row['total leads']);
-          parsedRow.class12PlusPct = parseNumeric(row['>=12 %'] || row['>=12%'] || row['class 12+']);
+          parsedRow.totalLeads = parseNumeric(findHeader(row, 'total leads'));
+          parsedRow.class0Pct = parseNumeric(findHeader(row, '0'));
+          parsedRow.class1PlusPct = parseNumeric(findHeader(row, '>=1'));
+          parsedRow.class2PlusPct = parseNumeric(findHeader(row, '>=2'));
+          parsedRow.class3PlusPct = parseNumeric(findHeader(row, '>=3'));
+          parsedRow.class4PlusPct = parseNumeric(findHeader(row, '>=4'));
+          parsedRow.class5PlusPct = parseNumeric(findHeader(row, '>=5'));
+          parsedRow.class6PlusPct = parseNumeric(findHeader(row, '>=6'));
+          parsedRow.class7PlusPct = parseNumeric(findHeader(row, '>=7'));
+          parsedRow.class8PlusPct = parseNumeric(findHeader(row, '>=8'));
+          parsedRow.class9PlusPct = parseNumeric(findHeader(row, '>=9'));
+          parsedRow.class10PlusPct = parseNumeric(findHeader(row, '>=10'));
+          parsedRow.class11PlusPct = parseNumeric(findHeader(row, '>=11'));
+          parsedRow.class12PlusPct = parseNumeric(findHeader(row, '>=12'));
         } else if (detectedType === 'sop') {
-          parsedRow.sopFirstCallTotal = parseNumeric(row['First call Total'] || row['first call total']);
-          parsedRow.sopFirstCallPct = parseNumeric(row['First call On-Time %'] || row['first call on-time %']);
-          parsedRow.sopAbsenceTotal = parseNumeric(row['Service warning - absence Total'] || row['absence total']);
-          parsedRow.sopAbsencePct = parseNumeric(row['Service warning - absence On-Time %'] || row['absence on-time %']);
-          parsedRow.sopClassInterruptionTotal = parseNumeric(row['Service warning - class interruption Total'] || row['ci total']);
-          parsedRow.sopClassInterruptionPct = parseNumeric(row['Service warning - class interruption On-Time %'] || row['ci on-time %']);
+          parsedRow.sopFirstCallTotal = parseNumeric(findHeader(row, 'first call total'));
+          parsedRow.sopFirstCallPct = parseNumeric(findHeader(row, 'first call on-time'));
+          parsedRow.sopIurFeedbackTotal = parseNumeric(findHeader(row, 'iur feedback total'));
+          parsedRow.sopIurFeedbackPct = parseNumeric(findHeader(row, 'iur feedback on-time'));
+          parsedRow.sopIurInvitationTotal = parseNumeric(findHeader(row, 'iur invitation total'));
+          parsedRow.sopIurInvitationPct = parseNumeric(findHeader(row, 'iur invitation on-time'));
+          parsedRow.sopMonthly1_7Total = parseNumeric(findHeader(row, 'monthly service 1-7 total', '1-7 total'));
+          parsedRow.sopMonthly1_7Pct = parseNumeric(findHeader(row, 'monthly service 1-7 on-time', '1-7 on-time'));
+          parsedRow.sopMonthly8_11Total = parseNumeric(findHeader(row, 'monthly service 8-11 total', '8-11 total'));
+          parsedRow.sopMonthly8_11Pct = parseNumeric(findHeader(row, 'monthly service 8-11 on-time', '8-11 on-time'));
+          parsedRow.sopMonthly12PlusTotal = parseNumeric(findHeader(row, 'monthly service 12+ total', '12+ total'));
+          parsedRow.sopMonthly12PlusPct = parseNumeric(findHeader(row, 'monthly service 12+ on-time', '12+ on-time'));
+          parsedRow.sopAbsenceTotal = parseNumeric(findHeader(row, 'absence total', 'service warning - absence total'));
+          parsedRow.sopAbsencePct = parseNumeric(findHeader(row, 'absence on-time', 'service warning - absence on-time'));
+          parsedRow.sopClassInterruptionTotal = parseNumeric(findHeader(row, 'class interruption total', 'service warning - class interruption total'));
+          parsedRow.sopClassInterruptionPct = parseNumeric(findHeader(row, 'class interruption on-time', 'service warning - class interruption on-time'));
+          parsedRow.sopTotalCount = parseNumeric(findHeader(row, 'total sop'));
+          parsedRow.sopAvgOntimePct = parseNumeric(findHeader(row, 'average on-time'));
+          parsedRow.sopRankInTeam = parseNumeric(findHeader(row, 'rank in team'));
           parsedRow.sopTotalScore = calculateSOPTotalScore(parsedRow.sopFirstCallPct, parsedRow.sopAbsencePct, parsedRow.sopClassInterruptionPct);
           const validPcts = [parsedRow.sopFirstCallPct, parsedRow.sopAbsencePct, parsedRow.sopClassInterruptionPct].filter(p => p !== undefined) as number[];
           parsedRow.sopAveragePct = validPcts.length > 0 ? validPcts.reduce((a, b) => a + b, 0) / validPcts.length : undefined;
         } else if (detectedType === 'referrals') {
-          parsedRow.referralLeadsTarget = parseNumeric(row['Leads Target'] || row['leads target']);
-          parsedRow.referralLeadsAchieved = parseNumeric(row['Leads Ach.'] || row['leads ach'] || row['Leads Achieved']);
-          parsedRow.referralPaidTarget = parseNumeric(row['Paid target'] || row['paid target']);
-          parsedRow.referralPaidAchieved = parseNumeric(row['Paid Ach.'] || row['paid ach'] || row['Paid Achieved']);
+          parsedRow.referralLeadsTarget = parseNumeric(findHeader(row, 'leads target'));
+          parsedRow.referralLeadsAchieved = parseNumeric(findHeader(row, 'leads ach'));
+          parsedRow.referralPaidTarget = parseNumeric(findHeader(row, 'paid target'));
+          parsedRow.referralPaidAchieved = parseNumeric(findHeader(row, 'paid ach'));
+          parsedRow.referralLeadsGap = parseNumeric(findHeader(row, 'leads gap'));
+          parsedRow.referralPaidGap = parseNumeric(findHeader(row, 'paid gap'));
         } else if (detectedType === 'iur') {
-          parsedRow.iurAchievementPct = parseNumeric(
-            row['IUR Achievement %'] || row['IUR %'] || row['iur achievement'] || row['iur %'] || row['IUR Achievement']
-          );
+          parsedRow.iurTotalStudents = parseNumeric(findHeader(row, 'total student'));
+          parsedRow.iurBookedStudents = parseNumeric(findHeader(row, 'booked student'));
+          parsedRow.iurBookedRate = parseNumeric(findHeader(row, 'booked rate'));
+          parsedRow.iurAttendedStudents = parseNumeric(findHeader(row, 'attended student'));
+          parsedRow.iurAttendedRate = parseNumeric(findHeader(row, 'attended rate'));
+          parsedRow.iurCoverageRate = parseNumeric(findHeader(row, 'coverage rate'));
+          parsedRow.iurTotalClasses = parseNumeric(findHeader(row, 'total class'));
+          parsedRow.iurBookedClasses = parseNumeric(findHeader(row, 'booked class'));
+          parsedRow.iurClassBookedRate = parseNumeric(findHeader(row, 'class booked rate'));
+          parsedRow.iurAttendedClasses = parseNumeric(findHeader(row, 'attended class'));
+          parsedRow.iurClassAttendedRate = parseNumeric(findHeader(row, 'class attended rate'));
+          parsedRow.iurAbsentClasses = parseNumeric(findHeader(row, 'absent class'));
+          parsedRow.iurClassCoverageRate = parseNumeric(findHeader(row, 'class coverage rate'));
+          // The Class Coverage Rate is the IUR % for DPR
+          parsedRow.iurAchievementPct = parsedRow.iurClassCoverageRate;
         }
 
         return parsedRow;
@@ -212,7 +303,6 @@ export function useMetricsImport() {
     }
   }, [fetchProfiles, detectImportType, matchCrmName]);
 
-  // Import data to database (unchanged logic)
   const importToDatabase = useCallback(async (fileName: string): Promise<boolean> => {
     if (!user?.id || parsedData.length === 0 || importType === 'unknown') {
       toast.error('No valid data to import');
@@ -256,14 +346,39 @@ export function useMetricsImport() {
 
         if (importType === 'class_consumption') {
           baseData.total_leads = row.totalLeads || 0;
+          baseData.class_0_pct = row.class0Pct || 0;
+          baseData.class_1_plus_pct = row.class1PlusPct || 0;
+          baseData.class_2_plus_pct = row.class2PlusPct || 0;
+          baseData.class_3_plus_pct = row.class3PlusPct || 0;
+          baseData.class_4_plus_pct = row.class4PlusPct || 0;
+          baseData.class_5_plus_pct = row.class5PlusPct || 0;
+          baseData.class_6_plus_pct = row.class6PlusPct || 0;
+          baseData.class_7_plus_pct = row.class7PlusPct || 0;
+          baseData.class_8_plus_pct = row.class8PlusPct || 0;
+          baseData.class_9_plus_pct = row.class9PlusPct || 0;
+          baseData.class_10_plus_pct = row.class10PlusPct || 0;
+          baseData.class_11_plus_pct = row.class11PlusPct || 0;
           baseData.class_12_plus_pct = row.class12PlusPct || 0;
         } else if (importType === 'sop') {
           baseData.sop_first_call_total = row.sopFirstCallTotal || 0;
           baseData.sop_first_call_pct = row.sopFirstCallPct || 0;
+          baseData.sop_iur_feedback_total = row.sopIurFeedbackTotal || 0;
+          baseData.sop_iur_feedback_pct = row.sopIurFeedbackPct || 0;
+          baseData.sop_iur_invitation_total = row.sopIurInvitationTotal || 0;
+          baseData.sop_iur_invitation_pct = row.sopIurInvitationPct || 0;
+          baseData.sop_monthly_1_7_total = row.sopMonthly1_7Total || 0;
+          baseData.sop_monthly_1_7_pct = row.sopMonthly1_7Pct || 0;
+          baseData.sop_monthly_8_11_total = row.sopMonthly8_11Total || 0;
+          baseData.sop_monthly_8_11_pct = row.sopMonthly8_11Pct || 0;
+          baseData.sop_monthly_12_plus_total = row.sopMonthly12PlusTotal || 0;
+          baseData.sop_monthly_12_plus_pct = row.sopMonthly12PlusPct || 0;
           baseData.sop_absence_total = row.sopAbsenceTotal || 0;
           baseData.sop_absence_pct = row.sopAbsencePct || 0;
           baseData.sop_class_interruption_total = row.sopClassInterruptionTotal || 0;
           baseData.sop_class_interruption_pct = row.sopClassInterruptionPct || 0;
+          baseData.sop_total_count = row.sopTotalCount || 0;
+          baseData.sop_avg_ontime_pct = row.sopAvgOntimePct || 0;
+          baseData.sop_rank_in_team = row.sopRankInTeam || 0;
           baseData.sop_total_score = row.sopTotalScore || 0;
           baseData.sop_average_pct = row.sopAveragePct || 0;
         } else if (importType === 'referrals') {
@@ -271,8 +386,23 @@ export function useMetricsImport() {
           baseData.referral_leads_achieved = row.referralLeadsAchieved || 0;
           baseData.referral_paid_target = row.referralPaidTarget || 0;
           baseData.referral_paid_achieved = row.referralPaidAchieved || 0;
+          baseData.referral_leads_gap = row.referralLeadsGap || 0;
+          baseData.referral_paid_gap = row.referralPaidGap || 0;
         } else if (importType === 'iur') {
           baseData.iur_achievement_pct = row.iurAchievementPct || 0;
+          baseData.iur_total_students = row.iurTotalStudents || 0;
+          baseData.iur_booked_students = row.iurBookedStudents || 0;
+          baseData.iur_booked_rate = row.iurBookedRate || 0;
+          baseData.iur_attended_students = row.iurAttendedStudents || 0;
+          baseData.iur_attended_rate = row.iurAttendedRate || 0;
+          baseData.iur_coverage_rate = row.iurCoverageRate || 0;
+          baseData.iur_total_classes = row.iurTotalClasses || 0;
+          baseData.iur_booked_classes = row.iurBookedClasses || 0;
+          baseData.iur_class_booked_rate = row.iurClassBookedRate || 0;
+          baseData.iur_attended_classes = row.iurAttendedClasses || 0;
+          baseData.iur_class_attended_rate = row.iurClassAttendedRate || 0;
+          baseData.iur_absent_classes = row.iurAbsentClasses || 0;
+          baseData.iur_class_coverage_rate = row.iurClassCoverageRate || 0;
         }
 
         return baseData;

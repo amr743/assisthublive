@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { BookOpen, Users, Award, ClipboardCheck, Target, AlertCircle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -12,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { DPRReportTable } from './DPRReportTable';
 import { SOPBreakdownCard } from './SOPBreakdownCard';
 import { ExportReportsPanel } from './ExportReportsPanel';
-import { MetricDetailDialog, DPRRecord } from './MetricDetailDialog';
+import { DPRRecord, MetricType, ClassConsumptionTable, SOPTable, ReferralsTable, IURTable } from './MetricDetailDialog';
 
 interface TeamMemberMetrics {
   user_id: string;
@@ -409,12 +410,21 @@ export function SmallTeamView() {
         </TabsContent>
       </Tabs>
 
-      <MetricDetailDialog
-        open={dialogType !== null}
-        onOpenChange={(open) => !open && setDialogType(null)}
-        type={dialogType || 'sop'}
-        data={dprData}
-      />
+      {dialogType && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>{dialogType === 'class_consumption' ? 'Class Consumption Report' : dialogType === 'sop' ? 'SOP Report' : dialogType === 'referrals' ? 'Referral Report' : 'IUR Report'}</CardTitle>
+              <Button variant="outline" size="sm" onClick={() => setDialogType(null)}>Close</Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {dialogType === 'class_consumption' && <ClassConsumptionTable data={dprData} />}
+            {dialogType === 'sop' && <SOPTable data={dprData} />}
+            {dialogType === 'referrals' && <ReferralsTable data={dprData} />}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

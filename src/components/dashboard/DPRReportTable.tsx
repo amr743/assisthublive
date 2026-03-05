@@ -22,13 +22,13 @@ interface DPRData {
   referral_leads_target: number;
   referral_paid_achieved: number;
   referral_paid_target: number;
-  sop_first_call_total: number;
-  sop_first_call_pct: number;
-  sop_absence_total: number;
-  sop_absence_pct: number;
-  sop_class_interruption_total: number;
-  sop_class_interruption_pct: number;
   sop_total_score: number;
+  sop_first_call_pct: number;
+  sop_absence_pct: number;
+  sop_class_interruption_pct: number;
+  sop_first_call_total: number;
+  sop_absence_total: number;
+  sop_class_interruption_total: number;
   quality_score: number;
   total_audits: number;
   iur_achievement_pct: number;
@@ -42,6 +42,12 @@ interface DPRReportTableProps {
   dateRange?: { start: Date; end: Date };
 }
 
+function getOrdinal(n: number): string {
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
 export function DPRReportTable({ 
   title = "Daily Performance Review", 
   description = "Live database view of agent performance metrics",
@@ -49,11 +55,11 @@ export function DPRReportTable({
   agentIds,
   dateRange
 }: DPRReportTableProps) {
-  const { user, role } = useAuth();
+  const { user } = useAuth();
   const [data, setData] = useState<DPRData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [sortField, setSortField] = useState<string>('weighted_kpi');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
+  const [sortField, setSortField] = useState<string>('rank');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
   useEffect(() => {
     fetchDPRData();
@@ -101,13 +107,13 @@ export function DPRReportTable({
               referral_leads_target: row.referral_leads_target || 0,
               referral_paid_achieved: row.referral_paid_achieved || 0,
               referral_paid_target: row.referral_paid_target || 0,
-              sop_first_call_total: row.sop_first_call_total || 0,
-              sop_first_call_pct: Number(row.sop_first_call_pct) || 0,
-              sop_absence_total: row.sop_absence_total || 0,
-              sop_absence_pct: Number(row.sop_absence_pct) || 0,
-              sop_class_interruption_total: row.sop_class_interruption_total || 0,
-              sop_class_interruption_pct: Number(row.sop_class_interruption_pct) || 0,
               sop_total_score: Number(row.sop_total_score) || 0,
+              sop_first_call_pct: Number(row.sop_first_call_pct) || 0,
+              sop_absence_pct: Number(row.sop_absence_pct) || 0,
+              sop_class_interruption_pct: Number(row.sop_class_interruption_pct) || 0,
+              sop_first_call_total: row.sop_first_call_total || 0,
+              sop_absence_total: row.sop_absence_total || 0,
+              sop_class_interruption_total: row.sop_class_interruption_total || 0,
               quality_score: Number(row.quality_score) || 0,
               total_audits: row.total_audits || 0,
               iur_achievement_pct: Number(row.iur_achievement_pct) || 0,
@@ -156,13 +162,13 @@ export function DPRReportTable({
         referral_leads_target: m.referral_leads_target || 0,
         referral_paid_achieved: m.referral_paid_achieved || 0,
         referral_paid_target: m.referral_paid_target || 0,
-        sop_first_call_total: m.sop_first_call_total || 0,
-        sop_first_call_pct: Number(m.sop_first_call_ontime_pct) || 0,
-        sop_absence_total: m.sop_absence_total || 0,
-        sop_absence_pct: Number(m.sop_absence_ontime_pct) || 0,
-        sop_class_interruption_total: m.sop_class_interruption_total || 0,
-        sop_class_interruption_pct: Number(m.sop_class_interruption_ontime_pct) || 0,
         sop_total_score: sopTotal,
+        sop_first_call_pct: Number(m.sop_first_call_ontime_pct) || 0,
+        sop_absence_pct: Number(m.sop_absence_ontime_pct) || 0,
+        sop_class_interruption_pct: Number(m.sop_class_interruption_ontime_pct) || 0,
+        sop_first_call_total: m.sop_first_call_total || 0,
+        sop_absence_total: m.sop_absence_total || 0,
+        sop_class_interruption_total: m.sop_class_interruption_total || 0,
         quality_score: Number(m.quality_score_avg) || 0,
         total_audits: m.total_audits || 0,
         iur_achievement_pct: Number((m as any).iur_achievement_pct) || 0,
@@ -193,20 +199,30 @@ export function DPRReportTable({
     );
   };
 
+  // Compute ranks based on weighted KPI (descending)
+  const rankedData = (() => {
+    const withKPI = data.map(row => ({ ...row, kpiScore: getWeightedKPI(row).finalScore }));
+    withKPI.sort((a, b) => b.kpiScore - a.kpiScore);
+    return withKPI.map((row, idx) => ({ ...row, rank: idx + 1 }));
+  })();
+
   const handleSort = (field: string) => {
     if (sortField === field) {
       setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
     } else {
       setSortField(field);
-      setSortDirection('desc');
+      setSortDirection(field === 'rank' ? 'asc' : 'desc');
     }
   };
 
-  const sortedData = [...data].sort((a, b) => {
+  const sortedData = [...rankedData].sort((a, b) => {
     let aVal: number, bVal: number;
-    if (sortField === 'weighted_kpi') {
-      aVal = getWeightedKPI(a).finalScore;
-      bVal = getWeightedKPI(b).finalScore;
+    if (sortField === 'rank') {
+      aVal = a.rank;
+      bVal = b.rank;
+    } else if (sortField === 'conv_rate') {
+      aVal = a.total_leads > 0 ? (a.referral_paid_achieved / a.total_leads) * 100 : 0;
+      bVal = b.total_leads > 0 ? (b.referral_paid_achieved / b.total_leads) * 100 : 0;
     } else {
       aVal = (a as any)[sortField] ?? 0;
       bVal = (b as any)[sortField] ?? 0;
@@ -220,9 +236,16 @@ export function DPRReportTable({
     return 'text-destructive';
   };
 
-  const getRefConversionRate = (paidAchieved: number, totalLeads: number) => {
+  const getConvRate = (paidAchieved: number, totalLeads: number) => {
     if (totalLeads === 0) return 0;
     return Math.round((paidAchieved / totalLeads) * 100);
+  };
+
+  const getRankColor = (rank: number) => {
+    if (rank === 1) return 'text-amber-400 font-black';
+    if (rank === 2) return 'text-slate-400 font-bold';
+    if (rank === 3) return 'text-orange-600 font-bold';
+    return 'text-foreground font-semibold';
   };
 
   const SortIndicator = ({ field }: { field: string }) => (
@@ -231,17 +254,15 @@ export function DPRReportTable({
 
   const exportToCSV = () => {
     const headers = [
-      'Agent', 'Team', 'IUR %', 'Class 12+%', 'Total Leads', 'Ref Achieved', 'Ref Target',
-      'Ref Conv%', 'SOP FC%', 'SOP Abs%', 'SOP CI%', 'SOP Total', 'Quality', 'Weighted KPI'
+      'Rank', 'Agent', 'Team', 'IUR %', 'Class 12+%', 'Conv. Rate', 'Referrals',
+      'SOP Total', 'Quality'
     ];
     const rows = sortedData.map(d => {
-      const kpi = getWeightedKPI(d);
       return [
-        d.agent_crm_name, d.team_name, d.iur_achievement_pct,
-        d.class_12_plus_pct, d.total_leads, d.referral_leads_achieved, d.referral_leads_target,
-        getRefConversionRate(d.referral_paid_achieved, d.total_leads),
-        d.sop_first_call_pct, d.sop_absence_pct, d.sop_class_interruption_pct,
-        d.sop_total_score, d.quality_score, kpi.finalScore.toFixed(1)
+        getOrdinal(d.rank), d.agent_crm_name, d.team_name, d.iur_achievement_pct,
+        d.class_12_plus_pct, getConvRate(d.referral_paid_achieved, d.total_leads),
+        `${d.referral_leads_achieved}/${d.referral_leads_target}`,
+        d.sop_total_score, d.quality_score
       ];
     });
     const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -294,31 +315,26 @@ export function DPRReportTable({
                   <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('class_12_plus_pct')}>
                     Class 12+%<SortIndicator field="class_12_plus_pct" />
                   </TableHead>
-                  <TableHead className="text-center">Conv. Rate</TableHead>
+                  <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('conv_rate')}>
+                    Conv. Rate<SortIndicator field="conv_rate" />
+                  </TableHead>
                   <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('referral_leads_achieved')}>
                     Referrals<SortIndicator field="referral_leads_achieved" />
                   </TableHead>
-                  <TableHead className="text-center">SOP FC</TableHead>
-                  <TableHead className="text-center">SOP ABS</TableHead>
-                  <TableHead className="text-center">SOP CI</TableHead>
                   <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('sop_total_score')}>
-                    SOP Score<SortIndicator field="sop_total_score" />
+                    SOP Total<SortIndicator field="sop_total_score" />
                   </TableHead>
                   <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('quality_score')}>
                     Quality<SortIndicator field="quality_score" />
                   </TableHead>
-                  <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('weighted_kpi')}>
-                    Weighted KPI<SortIndicator field="weighted_kpi" />
+                  <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('rank')}>
+                    Rank<SortIndicator field="rank" />
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {sortedData.map((row) => {
-                  const refConv = getRefConversionRate(row.referral_paid_achieved, row.total_leads);
-                  const sopFCOnTime = Math.round(row.sop_first_call_total * (row.sop_first_call_pct / 100));
-                  const sopAbsOnTime = Math.round(row.sop_absence_total * (row.sop_absence_pct / 100));
-                  const sopCIOnTime = Math.round(row.sop_class_interruption_total * (row.sop_class_interruption_pct / 100));
-                  const kpi = getWeightedKPI(row);
+                  const convRate = getConvRate(row.referral_paid_achieved, row.total_leads);
 
                   return (
                     <TableRow key={row.id}>
@@ -336,25 +352,12 @@ export function DPRReportTable({
                         </span>
                       </TableCell>
                       <TableCell className="text-center">
-                        <span className={cn("font-medium", refConv >= 50 ? 'text-foreground' : 'text-muted-foreground')}>
-                          {refConv}%
+                        <span className={cn("font-medium", convRate >= 50 ? 'text-foreground' : 'text-muted-foreground')}>
+                          {convRate}%
                         </span>
                       </TableCell>
-                      <TableCell className="text-center font-medium">{row.referral_leads_achieved}</TableCell>
-                      <TableCell className="text-center">
-                        <span className={cn("font-mono text-sm", getScoreColor(row.sop_first_call_pct, 85))}>
-                          {sopFCOnTime}/{row.sop_first_call_total}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <span className={cn("font-mono text-sm", getScoreColor(row.sop_absence_pct, 85))}>
-                          {sopAbsOnTime}/{row.sop_absence_total}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <span className={cn("font-mono text-sm", getScoreColor(row.sop_class_interruption_pct, 85))}>
-                          {sopCIOnTime}/{row.sop_class_interruption_total}
-                        </span>
+                      <TableCell className="text-center font-medium">
+                        {row.referral_leads_achieved}/{row.referral_leads_target}
                       </TableCell>
                       <TableCell className="text-center">
                         <span className={cn("font-bold", getScoreColor(row.sop_total_score, 85))}>
@@ -365,17 +368,11 @@ export function DPRReportTable({
                         <span className={cn("font-medium", getScoreColor(row.quality_score, 85))}>
                           {row.quality_score > 0 ? `${row.quality_score.toFixed(0)}%` : '-'}
                         </span>
-                        {row.total_audits > 0 && (
-                          <div className="text-xs text-muted-foreground">{row.total_audits} audits</div>
-                        )}
                       </TableCell>
                       <TableCell className="text-center">
-                        <div className={cn("font-bold text-base", getScoreColor(kpi.finalScore, 70))}>
-                          {kpi.finalScore.toFixed(1)}%
-                        </div>
-                        {!kpi.qualityGatewayPassed && row.quality_score > 0 && (
-                          <div className="text-[10px] text-destructive">🔒 Capped</div>
-                        )}
+                        <span className={cn("text-lg", getRankColor(row.rank))}>
+                          {getOrdinal(row.rank)}
+                        </span>
                       </TableCell>
                     </TableRow>
                   );
@@ -386,7 +383,7 @@ export function DPRReportTable({
           </ScrollArea>
         )}
         <div className="mt-3 p-3 rounded-lg bg-muted/50 text-xs text-muted-foreground">
-          <strong>Weighted KPI:</strong> IUR (30%, target 40%) + SOPs (35%, target 100%) + Class 12+ (20%, target 73%) + Referrals (15%, target 100%). Quality ≥85% = gateway to full score.
+          <strong>Rank:</strong> Based on Weighted KPI — IUR (30%, target 40%) + SOPs (35%, target 100%) + Class 12+ (20%, target 73%) + Referrals (15%, target 100%). Quality ≥85% = gateway to full score.
         </div>
       </CardContent>
     </Card>
