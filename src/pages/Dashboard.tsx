@@ -245,14 +245,7 @@ export default function Dashboard() {
         {/* Left Column */}
         <div className="space-y-6">
           <TeamPlanProgressCard />
-          <RankingCard
-            floorRank={rankings.floorRank}
-            bigTeamRank={rankings.bigTeamRank}
-            smallTeamRank={rankings.smallTeamRank}
-            totalFloor={rankings.totalFloor}
-            totalBigTeam={rankings.totalBigTeam}
-            totalSmallTeam={rankings.totalSmallTeam}
-          />
+          <RankingCard />
           <ActiveTaskCard 
             task={activeTask} 
             onMarkComplete={handleMarkTaskComplete}
