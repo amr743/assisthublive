@@ -144,8 +144,16 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
     ]);
     let registrationDate: string | undefined;
     if (regDateRaw) {
-      const d = new Date(regDateRaw);
-      if (!isNaN(d.getTime())) {
+      let d: Date | null = null;
+      const rawStr = String(regDateRaw).trim();
+      // Try DD-MM-YYYY or DD/MM/YYYY format first
+      const ddmmMatch = rawStr.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+      if (ddmmMatch) {
+        d = new Date(Number(ddmmMatch[3]), Number(ddmmMatch[2]) - 1, Number(ddmmMatch[1]));
+      } else {
+        d = new Date(regDateRaw);
+      }
+      if (d && !isNaN(d.getTime())) {
         registrationDate = d.toISOString().split('T')[0];
       }
     }
