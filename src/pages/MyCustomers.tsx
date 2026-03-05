@@ -142,6 +142,7 @@ export default function MyCustomers() {
       if (cardFilter === 'no_fixed_schedule') result = result.filter(c => !c.has_fixed_schedule);
       else if (cardFilter === 'iur') result = result.filter(c => c.iur_unit != null && c.iur_unit !== '');
       else if (cardFilter === 'freeze') result = result.filter(c => (c.freeze_months || []).includes(currentMonth));
+      else if (cardFilter === 'zero_pool') result = result.filter(c => c.class_consumption_pct === 0);
     }
 
     if (searchQuery.trim()) {
@@ -269,7 +270,7 @@ export default function MyCustomers() {
       </Card>
 
       {/* Stats - Clickable Filters */}
-      <div className="grid gap-4 sm:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <Card
           className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === null ? 'ring-2 ring-primary' : ''}`}
           onClick={() => setCardFilter(null)}
@@ -280,6 +281,19 @@ export default function MyCustomers() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{customers.length}</div>
+          </CardContent>
+        </Card>
+        <Card
+          className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'zero_pool' ? 'ring-2 ring-primary' : ''}`}
+          onClick={() => handleCardFilter('zero_pool')}
+        >
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Zero Pool</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-destructive">
+              {customers.filter(c => c.class_consumption_pct === 0).length}
+            </div>
           </CardContent>
         </Card>
         <Card

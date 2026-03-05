@@ -133,6 +133,7 @@ export default function AssignedCustomersTab() {
       if (cardFilter === 'no_fixed_schedule') result = result.filter(l => !l.has_fixed_schedule);
       else if (cardFilter === 'iur') result = result.filter(l => l.iur_unit != null && l.iur_unit !== '');
       else if (cardFilter === 'freeze') result = result.filter(l => (l.freeze_months || []).includes(currentMonth));
+      else if (cardFilter === 'zero_pool') result = result.filter(l => l.class_consumption_pct === 0);
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -206,13 +207,19 @@ export default function AssignedCustomersTab() {
       </Card>
 
       {/* Stats Cards */}
-      <div className="grid gap-4 sm:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === null ? 'ring-2 ring-primary' : ''}`} onClick={() => setCardFilter(null)}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent><div className="text-2xl font-bold">{leads.length}</div></CardContent>
+        </Card>
+        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'zero_pool' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('zero_pool')}>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Zero Pool</CardTitle>
+          </CardHeader>
+          <CardContent><div className="text-2xl font-bold text-destructive">{leads.filter(l => l.class_consumption_pct === 0).length}</div></CardContent>
         </Card>
         <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'no_fixed_schedule' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('no_fixed_schedule')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
