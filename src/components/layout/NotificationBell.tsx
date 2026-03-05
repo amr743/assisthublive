@@ -305,17 +305,37 @@ export function NotificationBell() {
     }
   };
 
+  const showSoundHint = prefsRef.current.sound_alerts && !soundActive;
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" onClick={handleBellClick}>
-          <Bell className="h-5 w-5" />
-          {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
-              {unreadCount > 9 ? '9+' : unreadCount}
-            </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon" className="relative" onClick={handleBellClick}>
+              <Bell className="h-5 w-5" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 h-4 w-4 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+              {prefsRef.current.sound_alerts && (
+                <span className="absolute -bottom-0.5 -right-0.5">
+                  {soundActive ? (
+                    <Volume2 className="h-3 w-3 text-primary" />
+                  ) : (
+                    <VolumeX className="h-3 w-3 text-muted-foreground animate-pulse" />
+                  )}
+                </span>
+              )}
+            </Button>
+          </TooltipTrigger>
+          {showSoundHint && (
+            <TooltipContent side="bottom" className="text-xs">
+              Click to enable sound alerts
+            </TooltipContent>
           )}
-        </Button>
+        </Tooltip>
       </PopoverTrigger>
       <PopoverContent className="w-80 p-0" align="end">
         <div className="flex items-center justify-between px-4 py-3 border-b">
@@ -337,7 +357,8 @@ export function NotificationBell() {
               {notifications.map((n) => (
                 <div
                   key={n.id}
-                  className={`px-4 py-3 hover:bg-accent/50 transition-colors ${!n.is_read ? 'bg-primary/5' : ''}`}
+                  className={`px-4 py-3 hover:bg-accent/50 transition-colors cursor-pointer group ${!n.is_read ? 'bg-primary/5' : ''}`}
+                  onClick={() => handleNotificationClick(n)}
                 >
                   <div className="flex items-start gap-2">
                     <span className="text-base mt-0.5">{TYPE_ICONS[n.type] || '🔔'}</span>
@@ -346,16 +367,21 @@ export function NotificationBell() {
                         <span className={`text-sm font-medium truncate ${!n.is_read ? 'text-foreground' : 'text-muted-foreground'}`}>
                           {n.title}
                         </span>
-                        {!n.is_read && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-5 w-5 p-0 shrink-0"
-                            onClick={() => markAsRead(n.id)}
-                          >
-                            <Check className="h-3 w-3" />
-                          </Button>
-                        )}
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          {!n.is_read && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-5 w-5 p-0"
+                              onClick={(e) => { e.stopPropagation(); markAsRead(n.id); }}
+                            >
+                              <Check className="h-3 w-3" />
+                            </Button>
+                          )}
+                          {getNavigationTarget(n) && (
+                            <ChevronRight className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                          )}
+                        </div>
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{n.message}</p>
                       <span className="text-[10px] text-muted-foreground/60 mt-1 block">
