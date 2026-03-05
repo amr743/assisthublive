@@ -1430,15 +1430,15 @@ export default function Planner() {
 
         {/* MY PLAN TAB */}
         <TabsContent value="my-plan" className="space-y-4">
-          {!planExists && tasks.length === 0 ? (
+          {tasks.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
                 <CalendarIcon className="h-12 w-12 text-muted-foreground mb-4" />
-                <h3 className="text-lg font-semibold mb-2">No Plan for Today</h3>
+                <h3 className="text-lg font-semibold mb-2">No Tasks for Today</h3>
                 <p className="text-muted-foreground text-center mb-4 max-w-md">
                   {isBasicAgent 
                     ? "Your team leader can publish a plan for you, or you can add your own tasks."
-                    : "Use 'AI Generate' for natural language or 'Manual Plan' for detailed configuration."}
+                    : "Use 'AI Generate' for natural language, 'Manual Plan' for detailed configuration, or add individual tasks."}
                 </p>
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => setShowAddTaskDialog(true)}>
@@ -1446,10 +1446,16 @@ export default function Planner() {
                     Add My Own Task
                   </Button>
                   {canGeneratePlans && (
-                    <Button onClick={() => setShowAIChat(true)}>
-                      <Sparkles className="mr-2 h-4 w-4" />
-                      Generate with AI
-                    </Button>
+                    <>
+                      <Button variant="outline" onClick={() => setShowManualDialog(true)}>
+                        <Plus className="mr-2 h-4 w-4" />
+                        Manual Plan
+                      </Button>
+                      <Button onClick={() => setShowAIChat(true)}>
+                        <Sparkles className="mr-2 h-4 w-4" />
+                        Generate with AI
+                      </Button>
+                    </>
                   )}
                 </div>
               </CardContent>
