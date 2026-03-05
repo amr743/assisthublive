@@ -146,14 +146,37 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
     if (regDateRaw) {
       let d: Date | null = null;
       const rawStr = String(regDateRaw).trim();
-      // Try DD-MM-YYYY or DD/MM/YYYY format first
-      const ddmmMatch = rawStr.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
-      if (ddmmMatch) {
-        d = new Date(Number(ddmmMatch[3]), Number(ddmmMatch[2]) - 1, Number(ddmmMatch[1]));
-      } else {
+
+      // Try Excel serial number (numeric value)
+      if (!isNaN(Number(rawStr)) && Number(rawStr) > 1000) {
+        const serial = Number(rawStr);
+        d = new Date(Math.round((serial - 25569) * 86400 * 1000));
+      }
+
+      if (!d || isNaN(d.getTime())) {
+        // Try DD-MM-YYYY or DD/MM/YYYY (4-digit year)
+        const ddmmMatch = rawStr.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+        if (ddmmMatch) {
+          d = new Date(Number(ddmmMatch[3]), Number(ddmmMatch[2]) - 1, Number(ddmmMatch[1]));
+        }
+      }
+
+      if (!d || isNaN(d.getTime())) {
+        // Try M/DD/YY or MM/DD/YY (2-digit year) — common US Excel format
+        const mdyyMatch = rawStr.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{2})$/);
+        if (mdyyMatch) {
+          let year = Number(mdyyMatch[3]);
+          year = year >= 50 ? 1900 + year : 2000 + year; // 50-99 → 19xx, 00-49 → 20xx
+          d = new Date(year, Number(mdyyMatch[1]) - 1, Number(mdyyMatch[2]));
+        }
+      }
+
+      if (!d || isNaN(d.getTime())) {
+        // Fallback: native Date parse
         d = new Date(regDateRaw);
       }
-      if (d && !isNaN(d.getTime())) {
+
+      if (d && !isNaN(d.getTime()) && d.getFullYear() > 1970) {
         registrationDate = d.toISOString().split('T')[0];
       }
     }
