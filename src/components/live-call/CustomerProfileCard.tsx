@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { User, Calendar, Target, Edit2, Save, X, Phone, Clock, GraduationCap, BarChart3, AlertTriangle, TrendingUp, Snowflake, Gift } from 'lucide-react';
-import { computePoolCategory } from '@/lib/poolUtils';
+
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -42,14 +42,13 @@ const formatPotential = (potential: string | null) => {
   return 'Referral';
 };
 
-const getPoolBadge = (pool: string | null) => {
-  switch (pool) {
-    case 'M0': return <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/30">M0</Badge>;
-    case 'M1': return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">M1</Badge>;
-    case 'UPGRADE': return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Upgrade</Badge>;
-    case 'PERIOD': return <Badge className="bg-purple-500/10 text-purple-600 border-purple-500/30">Period</Badge>;
-    default: return <Badge variant="outline">N/A</Badge>;
-  }
+const formatRegDate = (d: string | null | undefined) => {
+  if (!d) return '—';
+  try {
+    const date = new Date(d);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch { return '—'; }
 };
 
 const getSupabaseErrorMessage = (error: unknown, fallback: string) => {
@@ -399,8 +398,8 @@ export function CustomerProfileCard({ customer, onUpdate }: CustomerProfileCardP
             <p className="font-semibold text-sm">{customer.class_consumption_last_month ?? '—'}</p>
           </div>
           <div className="flex flex-col items-center p-3 bg-muted/50 rounded-lg">
-            <p className="text-xs text-muted-foreground mb-1">Pool</p>
-            {getPoolBadge(computePoolCategory(customer.registration_date) ?? customer.pool_category ?? null)}
+            <p className="text-xs text-muted-foreground mb-1">Reg. Date</p>
+            <span className="text-sm font-medium">{formatRegDate(customer.registration_date)}</span>
           </div>
           <FreezeCard customer={customer} onUpdate={onUpdate} />
         </div>
