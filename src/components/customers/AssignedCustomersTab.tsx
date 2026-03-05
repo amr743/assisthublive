@@ -10,7 +10,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
-import { computePoolCategory } from '@/lib/poolUtils';
+
 
 interface LeadRow {
   id: string;
@@ -41,14 +41,13 @@ interface LeadRow {
   customer_name?: string | null;
 }
 
-const getPoolBadge = (pool: string | null) => {
-  switch (pool) {
-    case 'M0': return <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/30">M0</Badge>;
-    case 'M1': return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">M1</Badge>;
-    case 'UPGRADE': return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Upgrade</Badge>;
-    case 'PERIOD': return <Badge className="bg-purple-500/10 text-purple-600 border-purple-500/30">Period</Badge>;
-    default: return <Badge variant="outline">N/A</Badge>;
-  }
+const formatRegDate = (d: string | null | undefined) => {
+  if (!d) return '—';
+  try {
+    const date = new Date(d);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch { return '—'; }
 };
 
 const formatPotential = (p: string | null) => {
@@ -133,7 +132,6 @@ export default function AssignedCustomersTab() {
       const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       if (cardFilter === 'no_fixed_schedule') result = result.filter(l => !l.has_fixed_schedule);
       else if (cardFilter === 'iur') result = result.filter(l => l.iur_unit != null && l.iur_unit !== '');
-      else if (cardFilter === 'M0') result = result.filter(l => l.pool_category === 'M0');
       else if (cardFilter === 'freeze') result = result.filter(l => (l.freeze_months || []).includes(currentMonth));
     }
     if (searchQuery.trim()) {
@@ -228,12 +226,6 @@ export default function AssignedCustomersTab() {
           </CardHeader>
           <CardContent><div className="text-2xl font-bold text-amber-600">{leads.filter(l => l.iur_unit != null && l.iur_unit !== '').length}</div></CardContent>
         </Card>
-        <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'M0' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('M0')}>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">M0 (New)</CardTitle>
-          </CardHeader>
-          <CardContent><div className="text-2xl font-bold text-blue-600">{leads.filter(l => l.pool_category === 'M0').length}</div></CardContent>
-        </Card>
         <Card className={`cursor-pointer transition-all hover:shadow-md ${cardFilter === 'freeze' ? 'ring-2 ring-primary' : ''}`} onClick={() => handleCardFilter('freeze')}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Freeze</CardTitle>
@@ -284,7 +276,9 @@ export default function AssignedCustomersTab() {
                     <TableHead className="cursor-pointer" onClick={() => handleSort('customer_class_consumption_last_month')}>
                       Consumption Last Month {sortField === 'customer_class_consumption_last_month' && (sortDir === 'asc' ? '↑' : '↓')}
                     </TableHead>
-                    <TableHead>Pool</TableHead>
+                    <TableHead className="cursor-pointer" onClick={() => handleSort('registration_date')}>
+                      Reg. Date {sortField === 'registration_date' && (sortDir === 'asc' ? '↑' : '↓')}
+                    </TableHead>
                     <TableHead>IUR Unit</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
@@ -311,7 +305,7 @@ export default function AssignedCustomersTab() {
                       <TableCell>{lead.student_level || '—'}</TableCell>
                       <TableCell>{lead.class_consumption_pct ?? '—'}</TableCell>
                       <TableCell>{lead.class_consumption_last_month ?? lead.customer_class_consumption_last_month ?? '—'}</TableCell>
-                      <TableCell>{getPoolBadge(lead.pool_category)}</TableCell>
+                      <TableCell className="text-sm">{formatRegDate(lead.registration_date)}</TableCell>
                       <TableCell>
                         {lead.iur_unit ? (
                           <Badge variant="outline" className="text-xs">{lead.iur_unit}</Badge>
