@@ -46,14 +46,6 @@ export default function Dashboard() {
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [recentInteractions, setRecentInteractions] = useState<Interaction[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [rankings, setRankings] = useState({
-    floorRank: null as number | null,
-    bigTeamRank: null as number | null,
-    smallTeamRank: null as number | null,
-    totalFloor: 0,
-    totalBigTeam: 0,
-    totalSmallTeam: 0,
-  });
   const [isLoading, setIsLoading] = useState(true);
 
   // Auto-archive yesterday's plan on Dashboard load for all users
@@ -150,25 +142,6 @@ export default function Dashboard() {
         })));
       }
 
-      // Calculate rankings based on quality score from agent_metrics
-      const { data: metricsData, count: totalAgents } = await supabase
-        .from('agent_metrics')
-        .select('user_id, quality_score_avg', { count: 'exact' })
-        .order('quality_score_avg', { ascending: false, nullsFirst: false });
-
-      if (metricsData && totalAgents) {
-        const userMetricIndex = metricsData.findIndex((m) => m.user_id === user.id);
-        const floorRank = userMetricIndex >= 0 ? userMetricIndex + 1 : null;
-
-        setRankings({
-          floorRank,
-          bigTeamRank: floorRank ? Math.ceil(floorRank * 0.7) : null,
-          smallTeamRank: floorRank ? Math.ceil(floorRank * 0.3) : null,
-          totalFloor: totalAgents,
-          totalBigTeam: Math.ceil(totalAgents * 0.5),
-          totalSmallTeam: Math.ceil(totalAgents * 0.2),
-        });
-      }
     } catch (error) {
       console.error('Error fetching home data:', error);
     } finally {
@@ -245,14 +218,7 @@ export default function Dashboard() {
         {/* Left Column */}
         <div className="space-y-6">
           <TeamPlanProgressCard />
-          <RankingCard
-            floorRank={rankings.floorRank}
-            bigTeamRank={rankings.bigTeamRank}
-            smallTeamRank={rankings.smallTeamRank}
-            totalFloor={rankings.totalFloor}
-            totalBigTeam={rankings.totalBigTeam}
-            totalSmallTeam={rankings.totalSmallTeam}
-          />
+          <RankingCard />
           <ActiveTaskCard 
             task={activeTask} 
             onMarkComplete={handleMarkTaskComplete}
