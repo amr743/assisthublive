@@ -138,7 +138,11 @@ export function NotificationBell() {
 
           setNotifications(prev => [newNotif, ...prev].slice(0, 20));
           setUnreadCount(prev => prev + 1);
-          playAlertSound();
+          if (newNotif.type === 'task_start' || newNotif.type === 'task_due') {
+            playTaskAlertSound();
+          } else {
+            playAlertSound();
+          }
         }
       )
       .subscribe();
@@ -165,17 +169,21 @@ export function NotificationBell() {
     }
   }, []);
 
+  const getAudioContext = useCallback(async () => {
+    if (!audioContextRef.current) {
+      audioContextRef.current = new AudioContext();
+    }
+    const ctx = audioContextRef.current;
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    return ctx;
+  }, []);
+
   const playAlertSound = useCallback(async () => {
     if (!prefsRef.current.sound_alerts) return;
     try {
-      if (!audioContextRef.current) {
-        audioContextRef.current = new AudioContext();
-      }
-      const ctx = audioContextRef.current;
-      // Resume if suspended (may fail without gesture, but we try)
-      if (ctx.state === 'suspended') {
-        await ctx.resume();
-      }
+      const ctx = await getAudioContext();
       const oscillator = ctx.createOscillator();
       const gainNode = ctx.createGain();
       oscillator.connect(gainNode);
@@ -189,7 +197,51 @@ export function NotificationBell() {
     } catch (e) {
       console.warn('NotificationBell: Could not play alert sound', e);
     }
-  }, []);
+  }, [getAudioContext]);
+
+  // Louder, 5-second repeating ring for task start/end notifications
+  const playTaskAlertSound = useCallback(async () => {
+    if (!prefsRef.current.sound_alerts) return;
+    try {
+      const ctx = await getAudioContext();
+      const totalDuration = 5;
+      const ringInterval = 0.6; // each ring cycle
+      const rings = Math.floor(totalDuration / ringInterval);
+
+      for (let i = 0; i < rings; i++) {
+        const t = ctx.currentTime + i * ringInterval;
+
+        // High tone
+        const osc1 = ctx.createOscillator();
+        const gain1 = ctx.createGain();
+        osc1.connect(gain1);
+        gain1.connect(ctx.destination);
+        osc1.type = 'square';
+        osc1.frequency.setValueAtTime(1200, t);
+        osc1.frequency.setValueAtTime(900, t + 0.15);
+        gain1.gain.setValueAtTime(0.7, t);
+        gain1.gain.exponentialRampToValueAtTime(0.5, t + 0.15);
+        gain1.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+        osc1.start(t);
+        osc1.stop(t + 0.35);
+
+        // Harmonic overlay for richer tone
+        const osc2 = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc2.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(1800, t);
+        osc2.frequency.setValueAtTime(1350, t + 0.15);
+        gain2.gain.setValueAtTime(0.35, t);
+        gain2.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+        osc2.start(t);
+        osc2.stop(t + 0.3);
+      }
+    } catch (e) {
+      console.warn('NotificationBell: Could not play task alert sound', e);
+    }
+  }, [getAudioContext]);
 
   const markAsRead = async (id: string) => {
     await supabase
