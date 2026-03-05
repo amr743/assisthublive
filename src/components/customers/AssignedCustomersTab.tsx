@@ -10,6 +10,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
+import { computePoolCategory } from '@/lib/poolUtils';
 
 interface LeadRow {
   id: string;
@@ -25,6 +26,7 @@ interface LeadRow {
   class_consumption_total: number | null;
   last_contact_date: string | null;
   import_date: string;
+  registration_date?: string | null;
   // Enriched from customers table
   customer_id?: string | null;
   has_fixed_schedule?: boolean;

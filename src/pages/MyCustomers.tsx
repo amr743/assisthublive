@@ -18,6 +18,7 @@ import { useAuditLog } from '@/hooks/useAuditLog';
 import AssignedCustomersTab from '@/components/customers/AssignedCustomersTab';
 import TeamCustomersTab from '@/components/customers/TeamCustomersTab';
 import { BulkReassignDialog } from '@/components/customers/BulkReassignDialog';
+import { computePoolCategory } from '@/lib/poolUtils';
 
 interface CustomerRow {
   id: string;
@@ -34,6 +35,7 @@ interface CustomerRow {
   potential: string | null;
   created_by: string;
   updated_at: string;
+  registration_date?: string | null;
   class_consumption_last_month?: number | null;
   has_fixed_schedule?: boolean;
   freeze_months?: string[];
@@ -90,12 +92,15 @@ export default function MyCustomers() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, registration_date')
         .order('updated_at', { ascending: false })
         .limit(500);
 
       if (error) throw error;
-      const rows = (data || []) as unknown as CustomerRow[];
+      const rows = ((data || []) as unknown as CustomerRow[]).map(r => ({
+        ...r,
+        pool_category: computePoolCategory(r.registration_date),
+      }));
 
       setCustomers(rows);
       setFilteredCustomers(rows);
