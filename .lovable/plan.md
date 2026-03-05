@@ -1,54 +1,96 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Root Cause Analysis: Notification Sound Alerts Not Working
 
-## What Changes
+### Issues Found
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+**Issue 1: Missing Database Triggers (Critical)**
+The previous migration that was supposed to create `notify_ticket_event` and `notify_task_time` triggers **was never applied**. Querying `pg_trigger` confirms:
+- `tickets` table: only has `update_tickets_updated_at` -- NO notification trigger
+- `game_plan_tasks` table: NO triggers at all
+- `leads_database` table: only has `trg_sync_lead_to_customer` -- NO notification trigger
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+Only `chat_messages` has the `on_chat_message_notify` trigger. This means **ticket assignments, task status changes, and lead reallocations never generate notification rows**, so the bell has nothing to ring for.
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+**Issue 2: `sound_alerts` defaults to `false` for new settings rows**
+The `user_settings` table defaults `sound_alerts` to `false` when no row exists yet. The NotificationBell loads it with `setSoundEnabled(data.sound_alerts ?? false)` -- so for users without a settings row, sound is always off. However, the logged-in user **does** have `sound_alerts: true` per network response, so this isn't the main blocker for them.
 
-**Files to change:**
+**Issue 3: AudioContext requires user gesture**
+The `AudioContext` is created lazily inside `playAlertSound()`, which is called from a Realtime callback (no user gesture). Browsers suspend `AudioContext` created without a user gesture. The current `try/catch` silently swallows the error, so the sound fails without any indication.
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+**Issue 4: Lead reallocation logic not in `sync_lead_to_customer`**
+The current `sync_lead_to_customer` function always overwrites `created_by` to the matched user but never checks if the CRM name changed from a previous owner, and never inserts `lead_reallocated` notifications.
 
-### 2. Detailed changes in Planner.tsx
+---
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+### Plan
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
+#### 1. Database Migration: Create Missing Notification Triggers
 
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+Create three trigger functions and attach them:
 
-### 3. PlannerCalendar.tsx
+**a) `notify_ticket_event()`** on `tickets` table (AFTER INSERT OR UPDATE):
+- On INSERT: insert notification for `submitted_by` ("Ticket Created") 
+- On INSERT with `assigned_to` set: also notify assignee ("Ticket Assigned")
+- On UPDATE where `assigned_to` changed: notify new assignee ("Ticket Assigned to You")
+- On UPDATE where `status` changed: notify `submitted_by` ("Ticket Status Updated")
 
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
+**b) `notify_task_time()`** on `game_plan_tasks` table (AFTER UPDATE):
+- When `status` changes to `in_progress`: notify `user_id` ("Task Started: {title}")
+- When `status` changes to `completed`: notify `user_id` ("Task Completed: {title}")
 
-### 4. ActiveTaskCard.tsx
+**c) Update `sync_lead_to_customer()`** to detect CRM name changes:
+- Before updating `created_by`, check if old `created_by` differs from new matched user
+- If different, insert two `lead_reallocated` notifications (old user + new user)
 
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
+#### 2. Fix AudioContext User Gesture Requirement
 
-### Task interface update
+**File: `NotificationBell.tsx`**
 
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+- Resume suspended AudioContext before playing: add `if (ctx.state === 'suspended') await ctx.resume();`
+- Add a one-time user gesture unlock: on first click of the bell button, create/resume the AudioContext so subsequent realtime sounds work
+- Add `console.warn` instead of silent catch so issues are debuggable
+
+#### 3. Add Notification Preferences Panel
+
+**File: `SystemSettings.tsx`** (Notifications tab)
+
+Add per-type toggle switches below the existing sound/email/push toggles:
+- Chat Messages (type: `chat_message`)
+- Ticket Updates (types: `ticket_assigned`, `ticket_update`, `ticket_submitted`)
+- Task Alerts (types: `task_start`, `task_due`)
+- Lead Imports & Reallocations (types: `lead_imported`, `lead_reallocated`)
+
+**Database: Add columns to `user_settings`**
+```sql
+ALTER TABLE user_settings 
+  ADD COLUMN IF NOT EXISTS notify_chat boolean DEFAULT true,
+  ADD COLUMN IF NOT EXISTS notify_tickets boolean DEFAULT true,
+  ADD COLUMN IF NOT EXISTS notify_tasks boolean DEFAULT true,
+  ADD COLUMN IF NOT EXISTS notify_leads boolean DEFAULT true;
+```
+
+**File: `NotificationBell.tsx`**
+
+- Load these preference columns alongside `sound_alerts`
+- Filter incoming realtime notifications: if a notification type is disabled, skip adding it to the visible list and skip playing sound
+- Still store the notification in DB (per user's preference for "filter in UI only")
+
+#### 4. Update `useUserSettings` Hook
+
+Add the four new fields (`notify_chat`, `notify_tickets`, `notify_tasks`, `notify_leads`) to the settings interface and load/save logic.
+
+---
+
+### Summary of Changes
+
+| Change | Location |
+|--------|----------|
+| Create `notify_ticket_event` trigger function + trigger | DB migration |
+| Create `notify_task_time` trigger function + trigger | DB migration |
+| Update `sync_lead_to_customer` with reallocation notifications | DB migration |
+| Add `notify_chat/tickets/tasks/leads` columns | DB migration |
+| Fix AudioContext suspension + user gesture unlock | `NotificationBell.tsx` |
+| Add per-type notification preference toggles | `SystemSettings.tsx` |
+| Add new settings fields | `useUserSettings.ts` |
 
