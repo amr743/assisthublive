@@ -409,12 +409,21 @@ export function SmallTeamView() {
         </TabsContent>
       </Tabs>
 
-      <MetricDetailDialog
-        open={dialogType !== null}
-        onOpenChange={(open) => !open && setDialogType(null)}
-        type={dialogType || 'sop'}
-        data={dprData}
-      />
+      {dialogType && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>{dialogType === 'class_consumption' ? 'Class Consumption Report' : dialogType === 'sop' ? 'SOP Report' : dialogType === 'referrals' ? 'Referral Report' : 'IUR Report'}</CardTitle>
+              <Button variant="outline" size="sm" onClick={() => setDialogType(null)}>Close</Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {dialogType === 'class_consumption' && <ClassConsumptionTable data={dprData} />}
+            {dialogType === 'sop' && <SOPTable data={dprData} />}
+            {dialogType === 'referrals' && <ReferralsTable data={dprData} />}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
