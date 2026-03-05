@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { DPRReportTable } from './DPRReportTable';
 import { SOPBreakdownCard } from './SOPBreakdownCard';
 import { ExportReportsPanel } from './ExportReportsPanel';
-import { MetricDetailDialog, DPRRecord } from './MetricDetailDialog';
+import { DPRRecord, MetricType, ClassConsumptionTable, SOPTable, ReferralsTable, IURTable } from './MetricDetailDialog';
 
 interface TeamMemberMetrics {
   user_id: string;
