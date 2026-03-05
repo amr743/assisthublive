@@ -21,11 +21,16 @@ interface Notification {
 
 const TYPE_ICONS: Record<string, string> = {
   task_due: '⏰',
+  task_start: '▶️',
   plan_published: '📋',
   ticket_assigned: '🎫',
+  ticket_submitted: '📨',
+  ticket_update: '🎫',
   coaching_booked: '🎯',
   follow_up_due: '📞',
   chat_message: '💬',
+  lead_imported: '📥',
+  lead_reallocated: '🔄',
   system: '🔔',
 };
 
