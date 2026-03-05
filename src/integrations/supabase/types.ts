@@ -1112,6 +1112,7 @@ export type Database = {
           phone: string
           pool_category: string | null
           potential: string | null
+          registration_date: string | null
           student_id: string
           student_level: string | null
           updated_at: string
@@ -1137,6 +1138,7 @@ export type Database = {
           phone: string
           pool_category?: string | null
           potential?: string | null
+          registration_date?: string | null
           student_id: string
           student_level?: string | null
           updated_at?: string
@@ -1162,6 +1164,7 @@ export type Database = {
           phone?: string
           pool_category?: string | null
           potential?: string | null
+          registration_date?: string | null
           student_id?: string
           student_level?: string | null
           updated_at?: string
@@ -2129,6 +2132,7 @@ export type Database = {
           import_date: string
           last_contact_date: string | null
           pool_category: string | null
+          registration_date: string | null
           student_id: string
           student_level: string | null
           student_name: string | null
@@ -2147,6 +2151,7 @@ export type Database = {
           import_date?: string
           last_contact_date?: string | null
           pool_category?: string | null
+          registration_date?: string | null
           student_id: string
           student_level?: string | null
           student_name?: string | null
@@ -2165,6 +2170,7 @@ export type Database = {
           import_date?: string
           last_contact_date?: string | null
           pool_category?: string | null
+          registration_date?: string | null
           student_id?: string
           student_level?: string | null
           student_name?: string | null
@@ -3350,6 +3356,7 @@ export type Database = {
           scope_type: string
         }[]
       }
+      compute_pool_category: { Args: { reg_date: string }; Returns: string }
       get_hierarchy_members: { Args: { _user_id: string }; Returns: string[] }
       get_hierarchy_profiles: {
         Args: { _user_id: string }
@@ -3383,6 +3390,7 @@ export type Database = {
           import_date: string
           last_contact_date: string | null
           pool_category: string | null
+          registration_date: string | null
           student_id: string
           student_level: string | null
           student_name: string | null

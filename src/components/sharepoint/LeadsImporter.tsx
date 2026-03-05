@@ -23,6 +23,7 @@ interface LeadRecord {
   follow_up_status?: string;
   last_contact_date?: string;
   student_level?: string;
+  registration_date?: string;
 }
 
 interface ImportResult {
@@ -77,7 +78,7 @@ const findValue = (row: Record<string, any>, keys: string[]) => {
 const KNOWN_FIELD_PATTERNS = [
   'studentid', 'studentname', 'studentlevel', 'classconsumption', 'totalnumberofcards',
   'cmname', 'crmname', 'lpemployee', 'teamname', 'followup', 'lastcontact', 'lplastnotetime',
-  'poolcategory', 'lastmonth', 'thismonth',
+  'poolcategory', 'lastmonth', 'thismonth', 'registrationdate', 'regdate',
 ];
 
 const isKnownHeader = (header: string) => {
@@ -136,7 +137,32 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       }
     }
 
-    const poolCategory = consumption === 0 ? 'Pool 0' : consumption <= 7 ? 'Pool 1-7' : 'Pool 8+';
+    // Parse registration date
+    const regDateRaw = findValue(row, [
+      'registrationdate', 'registration_date', 'reg_date', 'Registration Date',
+      'registerdate', 'register_date', 'regdate',
+    ]);
+    let registrationDate: string | undefined;
+    if (regDateRaw) {
+      const d = new Date(regDateRaw);
+      if (!isNaN(d.getTime())) {
+        registrationDate = d.toISOString().split('T')[0];
+      }
+    }
+
+    // Compute pool from registration_date
+    const computePool = (regDate: string | undefined): string => {
+      if (!regDate) return 'UNKNOWN';
+      const now = new Date();
+      const reg = new Date(regDate);
+      const monthsDiff = (now.getFullYear() * 12 + now.getMonth()) - (reg.getFullYear() * 12 + reg.getMonth());
+      if (monthsDiff === 0) return 'M0';
+      if (monthsDiff === 1) return 'M1';
+      if (monthsDiff === 2) return 'UPGRADE';
+      return 'PERIOD';
+    };
+
+    const poolCategory = computePool(registrationDate);
 
     return {
       student_id: String(findValue(row, ['studentid', 'student_id', 'id', 'sid', 'Student ID']) || '').trim(),
@@ -160,6 +186,7 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
         'classconsumptiontotal', 'class_consumption_total', 'totalconsumption',
       ])),
       pool_category: poolCategory,
+      registration_date: registrationDate,
       follow_up_status: findValue(row, ['followupstatus', 'follow_up_status', 'status', 'followup']),
       last_contact_date: findValue(row, ['lastcontactdate', 'last_contact_date', 'lastcontact', 'lplastnotetime', 'LP Last note time']),
       student_level: findValue(row, ['studentlevel', 'student_level', 'level', 'currentlevel', 'Student level']),
@@ -173,7 +200,7 @@ function downloadCSVTemplate() {
     'The last (current) name of the LP employee assigned',
     'The last (current) assigned LP employee group name',
     'Class consumption this month', 'Class consumption last month',
-    'Total number of cards', 'LP Last note time',
+    'Total number of cards', 'LP Last note time', 'Registration Date',
   ];
   const csvContent = headers.join(',') + '\n';
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -285,6 +312,7 @@ export function LeadsImporter() {
                 class_consumption_last_month: lead.class_consumption_last_month,
                 class_consumption_total: lead.class_consumption_total,
                 pool_category: lead.pool_category,
+                registration_date: lead.registration_date || null,
                 follow_up_status: lead.follow_up_status,
                 last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
                 student_level: lead.student_level,
@@ -306,9 +334,10 @@ export function LeadsImporter() {
                 class_consumption_pct: lead.class_consumption_this_month ?? 0,
                 class_consumption_last_month: lead.class_consumption_last_month ?? 0,
                 pool_category: lead.pool_category ?? null,
+                registration_date: lead.registration_date || null,
                 student_level: lead.student_level ?? null,
                 updated_at: new Date().toISOString(),
-              })
+              } as any)
               .eq('student_id', lead.student_id);
           }
         } catch (err: any) {

@@ -89,9 +89,10 @@ interface PlanHistoryEntry {
 }
 
 const DEFAULT_POOLS: PoolDistribution[] = [
-  { pool: '0', percentage: 0, label: 'Zero Pool (New Leads)' },
-  { pool: '1-7', percentage: 0, label: 'Pool 1-7 (Active)' },
-  { pool: '8+', percentage: 0, label: 'Pool 8+ (Mature)' },
+  { pool: 'M0', percentage: 0, label: 'M0 (New Registration)' },
+  { pool: 'M1', percentage: 0, label: 'M1 (1 Month)' },
+  { pool: 'UPGRADE', percentage: 0, label: 'Upgrade (2 Months)' },
+  { pool: 'PERIOD', percentage: 0, label: 'Period (3+ Months)' },
 ];
 
 const ALL_TASK_TYPES = [

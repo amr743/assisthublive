@@ -1,112 +1,54 @@
 
 
-## Plan: Replace Pool System with Registration-Date-Based Pools (M0, M1, UPGRADE, PERIOD)
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-### Concept
+## What Changes
 
-Replace the current consumption-based pool categories (Pool 0, Pool 1-7, Pool 8+) with time-based pools derived from a `registration_date` column:
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-| Pool | Rule |
-|------|------|
-| **M0** | Registered in the current month |
-| **M1** | Registered 1 month ago |
-| **UPGRADE** | Registered 2 months ago |
-| **PERIOD** | Registered 3+ months ago |
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-The pool is **computed dynamically** based on the difference between the current date and the registration date -- no manual updates needed. It auto-advances every month.
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-### Database Changes
+**Files to change:**
 
-**1. Add `registration_date` column to `leads_database` and `customers`:**
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-```sql
-ALTER TABLE leads_database ADD COLUMN registration_date date;
-ALTER TABLE customers ADD COLUMN registration_date date;
-```
+### 2. Detailed changes in Planner.tsx
 
-**2. Create a database function to compute pool from registration_date:**
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-```sql
-CREATE OR REPLACE FUNCTION public.compute_pool_category(reg_date date)
-RETURNS text LANGUAGE sql STABLE AS $$
-  SELECT CASE
-    WHEN reg_date IS NULL THEN 'UNKNOWN'
-    WHEN (EXTRACT(YEAR FROM CURRENT_DATE) * 12 + EXTRACT(MONTH FROM CURRENT_DATE))
-       - (EXTRACT(YEAR FROM reg_date) * 12 + EXTRACT(MONTH FROM reg_date)) = 0 THEN 'M0'
-    WHEN (EXTRACT(YEAR FROM CURRENT_DATE) * 12 + EXTRACT(MONTH FROM CURRENT_DATE))
-       - (EXTRACT(YEAR FROM reg_date) * 12 + EXTRACT(MONTH FROM reg_date)) = 1 THEN 'M1'
-    WHEN (EXTRACT(YEAR FROM CURRENT_DATE) * 12 + EXTRACT(MONTH FROM CURRENT_DATE))
-       - (EXTRACT(YEAR FROM reg_date) * 12 + EXTRACT(MONTH FROM reg_date)) = 2 THEN 'UPGRADE'
-    ELSE 'PERIOD'
-  END;
-$$;
-```
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-**3. Update `sync_lead_to_customer` trigger** to also sync `registration_date` from leads to customers.
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
 
-**4. Update `pool_category` on both tables** via a nightly cron or compute it dynamically in queries. Since the function is `STABLE`, we'll use the computed approach in the frontend and update `pool_category` during each import for backward compatibility.
+### 3. PlannerCalendar.tsx
 
-### LeadsImporter Changes (`src/components/sharepoint/LeadsImporter.tsx`)
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
 
-- Parse `Registration Date` column from the Excel file (fuzzy match: `registrationdate`, `registration_date`, `reg_date`, `Registration Date`)
-- Store it in `leads_database.registration_date`
-- Compute `pool_category` dynamically using the month difference logic instead of the consumption-based formula
-- Pass `registration_date` through to `customers` via the sync trigger
-- Update CSV template to include `Registration Date`
+### 4. ActiveTaskCard.tsx
 
-### UI Changes (6 files)
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
 
-**Replace `getPoolBadge` in all files** to use `pool_category` string directly:
+### Task interface update
 
-```typescript
-const getPoolBadge = (pool: string | null) => {
-  switch (pool) {
-    case 'M0': return <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/30">M0</Badge>;
-    case 'M1': return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">M1</Badge>;
-    case 'UPGRADE': return <Badge className="bg-green-500/10 text-green-600 border-green-500/30">Upgrade</Badge>;
-    case 'PERIOD': return <Badge className="bg-purple-500/10 text-purple-600 border-purple-500/30">Period</Badge>;
-    default: return <Badge variant="outline">N/A</Badge>;
-  }
-};
-```
-
-**Files to update:**
-| File | Changes |
-|------|---------|
-| `src/pages/MyCustomers.tsx` | Update `getPoolBadge`, pool filter dropdown (M0/M1/UPGRADE/PERIOD), remove consumption-based pool logic, replace "Zero Pool" card with "M0" card |
-| `src/components/customers/AssignedCustomersTab.tsx` | Same pool badge + card filter updates |
-| `src/components/customers/TeamCustomersTab.tsx` | Same pool badge + card filter updates |
-| `src/components/live-call/CustomerProfileCard.tsx` | Update pool badge display |
-| `src/components/sharepoint/LeadsImporter.tsx` | Parse `registration_date`, compute pool from date, update template |
-| `src/components/customers/BulkReassignDialog.tsx` | Update pool display |
-
-### Planner & Game Plan Changes
-
-| File | Changes |
-|------|---------|
-| `src/pages/Planner.tsx` | Update `DEFAULT_POOLS` to M0/M1/UPGRADE/PERIOD |
-| `src/components/planner/TeamPlanPublisher.tsx` | Same pool labels |
-| `src/components/planner/AIPlannerChat.tsx` | Update example prompts |
-| `supabase/functions/_shared/validation.ts` | Update `VALID_POOL_CATEGORIES` to `['M0', 'M1', 'UPGRADE', 'PERIOD']` |
-| `supabase/functions/publish-team-plan/index.ts` | Update `getPoolLeadBreakdown` to filter by `pool_category` string match instead of consumption ranges |
-
-### Sync Trigger Update
-
-Update `sync_lead_to_customer()` to also copy `registration_date` and recompute `pool_category`:
-
-```sql
--- In the UPDATE branch:
-registration_date = NEW.registration_date,
-pool_category = compute_pool_category(NEW.registration_date)
--- In the INSERT branch: same
-```
-
-### How It Works End-to-End
-
-1. Admin imports leads Excel daily -- parser reads `Registration Date` column
-2. `pool_category` is computed from `registration_date` using month difference
-3. Trigger syncs `registration_date` + computed pool to `customers` table
-4. UI reads `pool_category` directly (M0/M1/UPGRADE/PERIOD)
-5. Each daily import recomputes all pools automatically since the formula uses `CURRENT_DATE`
-6. No cron needed -- pools update naturally on each import since the import touches all rows
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
