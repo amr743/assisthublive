@@ -270,6 +270,41 @@ export function NotificationBell() {
     setUnreadCount(0);
   };
 
+  const getNavigationTarget = (n: Notification): string | null => {
+    switch (n.type) {
+      case 'ticket_assigned':
+      case 'ticket_submitted':
+      case 'ticket_update':
+        return '/tickets';
+      case 'lead_reallocated':
+        return n.source_id ? `/customer/${n.source_id}` : '/my-customers';
+      case 'lead_imported':
+        return '/my-customers';
+      case 'task_start':
+      case 'task_due':
+      case 'plan_published':
+      case 'follow_up_due':
+        return '/planner';
+      case 'chat_message':
+        return '/team-chat';
+      case 'coaching_booked':
+        return '/coaching-hub';
+      default:
+        return null;
+    }
+  };
+
+  const handleNotificationClick = async (n: Notification) => {
+    if (!n.is_read) {
+      await markAsRead(n.id);
+    }
+    setOpen(false);
+    const target = getNavigationTarget(n);
+    if (target) {
+      navigate(target);
+    }
+  };
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
