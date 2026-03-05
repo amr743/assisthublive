@@ -86,6 +86,8 @@ export function SmallTeamView() {
             sop_class_interruption_total: d.sop_class_interruption_total || 0,
             sop_class_interruption_pct: Number(d.sop_class_interruption_pct) || 0,
             sop_total_score: Number(d.sop_total_score) || 0,
+            iur_achievement_pct: Number(d.iur_achievement_pct) || 0,
+            quality_score: Number(d.quality_score) || 0,
           });
         }
       }

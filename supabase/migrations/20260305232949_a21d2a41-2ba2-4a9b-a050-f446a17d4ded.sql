@@ -1,0 +1,1 @@
+ALTER TYPE public.metrics_import_type ADD VALUE IF NOT EXISTS 'iur';

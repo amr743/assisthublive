@@ -98,6 +98,7 @@ export type Database = {
           coaching_tickets_pending: number | null
           created_at: string
           id: string
+          iur_achievement_pct: number | null
           period_end: string
           period_start: string
           quality_score_avg: number | null
@@ -127,6 +128,7 @@ export type Database = {
           coaching_tickets_pending?: number | null
           created_at?: string
           id?: string
+          iur_achievement_pct?: number | null
           period_end: string
           period_start: string
           quality_score_avg?: number | null
@@ -156,6 +158,7 @@ export type Database = {
           coaching_tickets_pending?: number | null
           created_at?: string
           id?: string
+          iur_achievement_pct?: number | null
           period_end?: string
           period_start?: string
           quality_score_avg?: number | null
@@ -1316,6 +1319,8 @@ export type Database = {
             | Database["public"]["Enums"]["metrics_import_type"]
             | null
           imported_at: string | null
+          iur_achievement_pct: number | null
+          iur_target_pct: number | null
           quality_score: number | null
           referral_leads_achieved: number | null
           referral_leads_target: number | null
@@ -1334,6 +1339,7 @@ export type Database = {
           total_audits: number | null
           total_leads: number | null
           updated_at: string
+          weighted_kpi_score: number | null
         }
         Insert: {
           agent_crm_name?: string | null
@@ -1348,6 +1354,8 @@ export type Database = {
             | Database["public"]["Enums"]["metrics_import_type"]
             | null
           imported_at?: string | null
+          iur_achievement_pct?: number | null
+          iur_target_pct?: number | null
           quality_score?: number | null
           referral_leads_achieved?: number | null
           referral_leads_target?: number | null
@@ -1366,6 +1374,7 @@ export type Database = {
           total_audits?: number | null
           total_leads?: number | null
           updated_at?: string
+          weighted_kpi_score?: number | null
         }
         Update: {
           agent_crm_name?: string | null
@@ -1380,6 +1389,8 @@ export type Database = {
             | Database["public"]["Enums"]["metrics_import_type"]
             | null
           imported_at?: string | null
+          iur_achievement_pct?: number | null
+          iur_target_pct?: number | null
           quality_score?: number | null
           referral_leads_achieved?: number | null
           referral_leads_target?: number | null
@@ -1398,6 +1409,7 @@ export type Database = {
           total_audits?: number | null
           total_leads?: number | null
           updated_at?: string
+          weighted_kpi_score?: number | null
         }
         Relationships: []
       }
@@ -3540,7 +3552,7 @@ export type Database = {
       follow_up_status: "pending" | "completed" | "missed"
       goal_type: "work" | "learning_field" | "achievement"
       metrics_data_type: "referral" | "sop" | "class_consumption" | "quality"
-      metrics_import_type: "class_consumption" | "sop" | "referrals"
+      metrics_import_type: "class_consumption" | "sop" | "referrals" | "iur"
       report_type: "excel" | "powerpoint"
       sla_breach_type: "hard" | "soft"
       sop_rule_type: "common_concern" | "soft_skill" | "sla"
@@ -3722,7 +3734,7 @@ export const Constants = {
       follow_up_status: ["pending", "completed", "missed"],
       goal_type: ["work", "learning_field", "achievement"],
       metrics_data_type: ["referral", "sop", "class_consumption", "quality"],
-      metrics_import_type: ["class_consumption", "sop", "referrals"],
+      metrics_import_type: ["class_consumption", "sop", "referrals", "iur"],
       report_type: ["excel", "powerpoint"],
       sla_breach_type: ["hard", "soft"],
       sop_rule_type: ["common_concern", "soft_skill", "sla"],

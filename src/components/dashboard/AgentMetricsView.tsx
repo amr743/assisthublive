@@ -7,6 +7,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { DPRReportTable } from './DPRReportTable';
 import { MetricDetailDialog, DPRRecord } from './MetricDetailDialog';
+import { WeightedKPIScoreCard } from './WeightedKPIScoreCard';
+import { calculateWeightedKPI, getReferralAchievementRate } from '@/lib/kpiCalculations';
 import { cn } from '@/lib/utils';
 
 interface MetricCardProps {
@@ -92,6 +94,8 @@ export function AgentMetricsView() {
         sop_class_interruption_total: d.sop_class_interruption_total || 0,
         sop_class_interruption_pct: Number(d.sop_class_interruption_pct) || 0,
         sop_total_score: Number(d.sop_total_score) || 0,
+        iur_achievement_pct: Number(d.iur_achievement_pct) || 0,
+        quality_score: Number(d.quality_score) || 0,
       })));
     }
   };
@@ -295,6 +299,20 @@ export function AgentMetricsView() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Weighted KPI Breakdown */}
+      {dprData.length > 0 && (() => {
+        const d = dprData[0];
+        const refRate = getReferralAchievementRate(d.referral_paid_achieved, d.referral_paid_target);
+        const breakdown = calculateWeightedKPI(
+          d.iur_achievement_pct || 0,
+          d.sop_total_score,
+          d.class_12_plus_pct,
+          refRate,
+          d.quality_score || 0
+        );
+        return <WeightedKPIScoreCard breakdown={breakdown} agentName={d.agent_crm_name} />;
+      })()}
 
       {user && (
         <DPRReportTable 
