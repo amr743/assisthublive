@@ -70,12 +70,13 @@ function isTypeEnabled(type: string, prefs: NotifPrefs): boolean {
 
 export function NotificationBell() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
+  const [soundActive, setSoundActive] = useState(false);
   const prefsRef = useRef<NotifPrefs>(DEFAULT_PREFS);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const gestureUnlockedRef = useRef(false);
 
   // Load preferences
   useEffect(() => {
