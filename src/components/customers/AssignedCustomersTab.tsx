@@ -26,6 +26,7 @@ interface LeadRow {
   class_consumption_total: number | null;
   last_contact_date: string | null;
   import_date: string;
+  registration_date?: string | null;
   // Enriched from customers table
   customer_id?: string | null;
   has_fixed_schedule?: boolean;
