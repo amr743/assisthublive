@@ -174,6 +174,8 @@ export default function Monitor() {
             <QualityScorecardTab
               scorecardData={scorecardData}
               analysis={auditData.analysis}
+              agentId={auditData.agentId}
+              agentName={auditData.agentName}
               onScorecardChange={setScorecardData}
             />
           </TabsContent>
