@@ -8,7 +8,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import { calculateSOPTotalScore } from './SOPBreakdownCard';
-import { calculateWeightedKPI, getReferralAchievementRate } from '@/lib/kpiCalculations';
+import { calculateWeightedKPI, getReferralAchievementRate, KPITargetConfig } from '@/lib/kpiCalculations';
+import { useKPITargets } from '@/hooks/useKPITargets';
 
 interface DPRData {
   id: string;
@@ -56,6 +57,7 @@ export function DPRReportTable({
   dateRange
 }: DPRReportTableProps) {
   const { user } = useAuth();
+  const { config: kpiConfig } = useKPITargets();
   const [data, setData] = useState<DPRData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [sortField, setSortField] = useState<string>('rank');
@@ -195,8 +197,65 @@ export function DPRReportTable({
       row.sop_total_score,
       row.class_12_plus_pct,
       refRate,
-      row.quality_score
+      row.quality_score,
+      kpiConfig
     );
+  };
+
+  // Save DPR snapshot to history whenever data loads
+  useEffect(() => {
+    if (data.length > 0 && user) {
+      saveDPRSnapshot();
+    }
+  }, [data]);
+
+  const saveDPRSnapshot = async () => {
+    if (!user || data.length === 0) return;
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      // Check if snapshot already exists for today
+      const { data: existing } = await supabase
+        .from('dpr_report_history')
+        .select('id')
+        .eq('snapshot_date', today)
+        .maybeSingle();
+
+      const snapshotData = rankedData.map(r => ({
+        agent_crm_name: r.agent_crm_name,
+        rank: r.rank,
+        iur_pct: r.iur_achievement_pct,
+        class_12_plus_pct: r.class_12_plus_pct,
+        conv_rate: r.total_leads > 0 ? Math.round((r.referral_paid_achieved / r.total_leads) * 100) : 0,
+        referrals: `${r.referral_leads_achieved}/${r.referral_leads_target}`,
+        sop_total: r.sop_total_score,
+        quality: r.quality_score,
+        weighted_kpi: r.kpiScore,
+      }));
+
+      if (existing) {
+        await supabase
+          .from('dpr_report_history')
+          .update({
+            report_data: snapshotData as any,
+            agent_count: data.length,
+            kpi_targets_used: kpiConfig as any,
+          })
+          .eq('id', existing.id);
+      } else {
+        await supabase
+          .from('dpr_report_history')
+          .insert({
+            snapshot_date: today,
+            report_data: snapshotData as any,
+            agent_count: data.length,
+            kpi_targets_used: kpiConfig as any,
+            created_by: user.id,
+          });
+      }
+    } catch (err) {
+      // Silent - don't block UI for history saving
+      console.error('Error saving DPR snapshot:', err);
+    }
   };
 
   // Compute ranks based on weighted KPI (descending)
@@ -383,7 +442,7 @@ export function DPRReportTable({
           </ScrollArea>
         )}
         <div className="mt-3 p-3 rounded-lg bg-muted/50 text-xs text-muted-foreground">
-          <strong>Rank:</strong> Based on Weighted KPI — IUR (30%, target 40%) + SOPs (35%, target 100%) + Class 12+ (20%, target 73%) + Referrals (15%, target 100%). Quality ≥85% = gateway to full score.
+          <strong>Rank:</strong> Based on Weighted KPI — IUR ({(kpiConfig.iurWeight * 100).toFixed(0)}%, target {kpiConfig.iurTarget}%) + SOPs ({(kpiConfig.sopWeight * 100).toFixed(0)}%, target {kpiConfig.sopTarget}%) + Class 12+ ({(kpiConfig.classWeight * 100).toFixed(0)}%, target {kpiConfig.classTarget}%) + Referrals ({(kpiConfig.referralWeight * 100).toFixed(0)}%, target {kpiConfig.referralTarget}%). Quality ≥{kpiConfig.qualityGateway}% = gateway to full score.
         </div>
       </CardContent>
     </Card>

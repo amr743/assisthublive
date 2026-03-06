@@ -3,12 +3,13 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Lock, Unlock, Target, TrendingUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { KPIBreakdown, KPI_WEIGHTS, KPI_TARGETS } from '@/lib/kpiCalculations';
+import { KPIBreakdown, KPI_WEIGHTS, KPI_TARGETS, KPITargetConfig, DEFAULT_KPI_CONFIG } from '@/lib/kpiCalculations';
 
 interface WeightedKPIScoreCardProps {
   breakdown: KPIBreakdown;
   agentName?: string;
   compact?: boolean;
+  config?: KPITargetConfig;
 }
 
 const getScoreColor = (pct: number) => {
@@ -23,36 +24,37 @@ const getProgressColor = (pct: number) => {
   return 'bg-destructive';
 };
 
-export function WeightedKPIScoreCard({ breakdown, agentName, compact = false }: WeightedKPIScoreCardProps) {
+export function WeightedKPIScoreCard({ breakdown, agentName, compact = false, config }: WeightedKPIScoreCardProps) {
+  const c = config || DEFAULT_KPI_CONFIG;
   const kpiItems = [
     {
       label: 'IUR',
-      weight: `${(KPI_WEIGHTS.iur * 100).toFixed(0)}%`,
-      target: `${KPI_TARGETS.iur}%`,
+      weight: `${(c.iurWeight * 100).toFixed(0)}%`,
+      target: `${c.iurTarget}%`,
       actual: `${breakdown.iurActual.toFixed(1)}%`,
       achievement: breakdown.iurAchievement,
       weighted: breakdown.iurWeighted,
     },
     {
       label: 'SOPs Total',
-      weight: `${(KPI_WEIGHTS.sop * 100).toFixed(0)}%`,
-      target: `${KPI_TARGETS.sop}%`,
+      weight: `${(c.sopWeight * 100).toFixed(0)}%`,
+      target: `${c.sopTarget}%`,
       actual: `${breakdown.sopActual.toFixed(1)}%`,
       achievement: breakdown.sopAchievement,
       weighted: breakdown.sopWeighted,
     },
     {
       label: 'Class Consumption (12+)',
-      weight: `${(KPI_WEIGHTS.classConsumption * 100).toFixed(0)}%`,
-      target: `${KPI_TARGETS.classConsumption}%`,
+      weight: `${(c.classWeight * 100).toFixed(0)}%`,
+      target: `${c.classTarget}%`,
       actual: `${breakdown.classActual.toFixed(1)}%`,
       achievement: breakdown.classAchievement,
       weighted: breakdown.classWeighted,
     },
     {
       label: 'Referrals',
-      weight: `${(KPI_WEIGHTS.referrals * 100).toFixed(0)}%`,
-      target: `${KPI_TARGETS.referrals}%`,
+      weight: `${(c.referralWeight * 100).toFixed(0)}%`,
+      target: `${c.referralTarget}%`,
       actual: `${breakdown.referralActual.toFixed(1)}%`,
       achievement: breakdown.referralAchievement,
       weighted: breakdown.referralWeighted,
@@ -147,7 +149,7 @@ export function WeightedKPIScoreCard({ breakdown, agentName, compact = false }: 
           </div>
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">
-              Benchmark: {KPI_TARGETS.qualityGateway}%
+              Benchmark: {c.qualityGateway}%
             </span>
             <span className={cn("text-sm font-bold", 
               breakdown.qualityGatewayPassed ? "text-emerald-500" : "text-destructive"
@@ -159,7 +161,7 @@ export function WeightedKPIScoreCard({ breakdown, agentName, compact = false }: 
 
         {!breakdown.qualityGatewayPassed && (
           <p className="text-xs text-muted-foreground">
-            Quality score is below {KPI_TARGETS.qualityGateway}%. Final KPI is reduced by {((1 - breakdown.qualityScore / KPI_TARGETS.qualityGateway) * 100).toFixed(0)}%.
+            Quality score is below {c.qualityGateway}%. Final KPI is reduced by {((1 - breakdown.qualityScore / c.qualityGateway) * 100).toFixed(0)}%.
           </p>
         )}
       </CardContent>

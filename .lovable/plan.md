@@ -1,95 +1,54 @@
 
 
-## Plan: Configurable KPI Targets, DPR History, and Top 3 Leaderboard
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-### 1. Database: `kpi_target_settings` table
+## What Changes
 
-New table for admin-configurable monthly targets:
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-```sql
-CREATE TABLE public.kpi_target_settings (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  month date NOT NULL,  -- first of month, e.g. 2026-03-01
-  iur_weight numeric DEFAULT 0.30,
-  iur_target numeric DEFAULT 40,
-  sop_weight numeric DEFAULT 0.35,
-  sop_target numeric DEFAULT 100,
-  class_weight numeric DEFAULT 0.20,
-  class_target numeric DEFAULT 73,
-  referral_weight numeric DEFAULT 0.15,
-  referral_target numeric DEFAULT 100,
-  quality_gateway numeric DEFAULT 85,
-  created_by uuid REFERENCES auth.users(id),
-  created_at timestamptz DEFAULT now(),
-  UNIQUE(month)
-);
-ALTER TABLE public.kpi_target_settings ENABLE ROW LEVEL SECURITY;
--- Admin-only write, authenticated read
-```
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-### 2. Database: `dpr_report_history` table
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-Stores each daily DPR snapshot for historical export:
+**Files to change:**
 
-```sql
-CREATE TABLE public.dpr_report_history (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  snapshot_date date NOT NULL DEFAULT CURRENT_DATE,
-  report_data jsonb NOT NULL,  -- full ranked DPR array
-  agent_count integer DEFAULT 0,
-  created_at timestamptz DEFAULT now()
-);
-```
-
-Each time DPR data is imported/updated, a snapshot row is saved. Admins can export by date range.
-
-### 3. Update `kpiCalculations.ts`
-
-- Change `calculateWeightedKPI` to accept an optional `targets` parameter (weights + targets object) instead of using hardcoded `KPI_WEIGHTS` / `KPI_TARGETS`.
-- When targets param is provided, use those; otherwise fall back to defaults.
-- All callers (DPRReportTable, WeightedKPIScoreCard, AgentMetricsView, etc.) will fetch the current month's targets from `kpi_target_settings` and pass them in.
-
-### 4. Admin KPI Target Settings UI
-
-New component `src/components/dashboard/KPITargetSettings.tsx`:
-- Form with fields for each weight, target, and quality gateway
-- Month selector (defaults to current month)
-- Save button upserts into `kpi_target_settings`
-- Only visible to admin role
-- Accessible from the Metrics Dashboard page (new tab or button for admins)
-
-### 5. DPR History: Save + Export
-
-- **Save**: After each metrics import completes, also insert a snapshot into `dpr_report_history` with the full ranked data as JSONB.
-- **Export**: Add a "History" tab or button in the Metrics Dashboard for admins/TL+ that shows a date picker and exports the stored snapshot as CSV/Excel.
-- Update `useMetricsImport.ts` to call a save-snapshot function after successful import.
-
-### 6. Home Page: Top 3 Leaderboard
-
-Replace the current `RankingCard` with a new **Top 3 Ranked Agents** section:
-- Fetches latest DPR data, computes weighted KPI using current month's targets from `kpi_target_settings`, ranks agents, shows Top 3 with:
-  - Rank badge (gold/silver/bronze)
-  - CRM name
-  - Weighted KPI score
-- Also keeps the existing per-category top performers below it.
-- Data refreshes from `dpr_reports` (latest report_date), so it updates whenever new data is imported.
-
-### 7. `WeightedKPIScoreCard` update
-
-- Accept dynamic targets instead of hardcoded constants
-- Display the current month's configured targets
-
-### Files to Create/Modify
-
-| File | Action |
+| File | Change |
 |------|--------|
-| Database migration | Create `kpi_target_settings` and `dpr_report_history` tables with RLS |
-| `src/lib/kpiCalculations.ts` | Accept dynamic targets parameter |
-| `src/components/dashboard/KPITargetSettings.tsx` | **Create** -- admin form for monthly targets |
-| `src/components/dashboard/DPRReportTable.tsx` | Fetch targets, pass to KPI calc, save history on load |
-| `src/components/dashboard/WeightedKPIScoreCard.tsx` | Use dynamic targets |
-| `src/components/home/RankingCard.tsx` | Add Top 3 leaderboard section using weighted KPI ranking |
-| `src/pages/MetricsDashboard.tsx` | Add KPI Settings tab for admin, add History export UI |
-| `src/hooks/useMetricsImport.ts` | Save DPR snapshot after import |
-| `src/pages/Dashboard.tsx` | Ensure RankingCard placement is prominent |
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+
+### 2. Detailed changes in Planner.tsx
+
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
+
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 

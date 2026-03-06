@@ -9,6 +9,7 @@ import { DPRReportTable } from './DPRReportTable';
 import { DPRRecord, MetricType, ClassConsumptionTable, SOPTable, ReferralsTable, IURTable } from './MetricDetailDialog';
 import { WeightedKPIScoreCard } from './WeightedKPIScoreCard';
 import { calculateWeightedKPI, getReferralAchievementRate } from '@/lib/kpiCalculations';
+import { useKPITargets } from '@/hooks/useKPITargets';
 import { cn } from '@/lib/utils';
 
 interface MetricCardProps {
@@ -51,6 +52,7 @@ interface TicketCount {
 
 export function AgentMetricsView() {
   const { user, profile, role } = useAuth();
+  const { config: kpiConfig } = useKPITargets();
   const [metrics, setMetrics] = useState<{
     avgClassConsumption: number;
     sopCompliance: number;
@@ -379,9 +381,10 @@ export function AgentMetricsView() {
           d.sop_total_score,
           d.class_12_plus_pct,
           refRate,
-          d.quality_score || 0
+          d.quality_score || 0,
+          kpiConfig
         );
-        return <WeightedKPIScoreCard breakdown={breakdown} agentName={d.agent_crm_name} />;
+        return <WeightedKPIScoreCard breakdown={breakdown} agentName={d.agent_crm_name} config={kpiConfig} />;
       })()}
 
       {/* Inline Report View or DPR Table */}

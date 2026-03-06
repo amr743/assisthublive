@@ -1,8 +1,11 @@
-import { Trophy, BookOpen, Users, ArrowRightLeft, GraduationCap, ClipboardCheck } from 'lucide-react';
+import { Trophy, BookOpen, Users, ArrowRightLeft, GraduationCap, ClipboardCheck, Medal, Crown } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Skeleton } from '@/components/ui/skeleton';
+import { calculateWeightedKPI, getReferralAchievementRate, KPITargetConfig, DEFAULT_KPI_CONFIG } from '@/lib/kpiCalculations';
+import { useKPITargets } from '@/hooks/useKPITargets';
+import { cn } from '@/lib/utils';
 
 interface TopPerformer {
   category: string;
@@ -11,17 +14,36 @@ interface TopPerformer {
   value: string | null;
 }
 
+interface RankedAgent {
+  crmName: string;
+  kpiScore: number;
+  rank: number;
+}
+
+const rankColors = [
+  'from-amber-400 to-yellow-500',   // 1st - gold
+  'from-slate-300 to-slate-400',     // 2nd - silver
+  'from-orange-500 to-amber-600',    // 3rd - bronze
+];
+
+const rankIcons = [
+  <Crown className="h-5 w-5 text-amber-400" />,
+  <Medal className="h-5 w-5 text-slate-400" />,
+  <Medal className="h-5 w-5 text-orange-500" />,
+];
+
 export function RankingCard() {
   const [performers, setPerformers] = useState<TopPerformer[]>([]);
+  const [top3, setTop3] = useState<RankedAgent[]>([]);
   const [loading, setLoading] = useState(true);
+  const { config: kpiConfig } = useKPITargets();
 
   useEffect(() => {
     fetchTopPerformers();
-  }, []);
+  }, [kpiConfig]);
 
   const fetchTopPerformers = async () => {
     try {
-      // Get the latest report date to fetch current data
       const { data: latestReport } = await supabase
         .from('dpr_reports')
         .select('report_date')
@@ -35,10 +57,9 @@ export function RankingCard() {
         return;
       }
 
-      // Fetch all reports for the latest date
       const { data: reports } = await supabase
         .from('dpr_reports')
-        .select('agent_crm_name, class_1_plus_pct, referral_paid_achieved, referral_leads_achieved, total_leads, sop_average_pct')
+        .select('agent_crm_name, class_1_plus_pct, class_12_plus_pct, referral_paid_achieved, referral_paid_target, referral_leads_achieved, total_leads, sop_average_pct, sop_total_score, iur_achievement_pct, quality_score')
         .eq('report_date', reportDate);
 
       if (!reports || reports.length === 0) {
@@ -46,9 +67,31 @@ export function RankingCard() {
         return;
       }
 
-      // Calculate top performers for each category
+      // Calculate Top 3 by weighted KPI
+      const agentsWithKPI = reports.map(r => {
+        const refRate = getReferralAchievementRate(
+          r.referral_paid_achieved ?? 0,
+          r.referral_paid_target ?? 0
+        );
+        const kpi = calculateWeightedKPI(
+          Number(r.iur_achievement_pct) || 0,
+          Number(r.sop_total_score) || 0,
+          Number(r.class_12_plus_pct) || 0,
+          refRate,
+          Number(r.quality_score) || 0,
+          kpiConfig
+        );
+        return {
+          crmName: r.agent_crm_name || 'Unknown',
+          kpiScore: kpi.finalScore,
+        };
+      }).sort((a, b) => b.kpiScore - a.kpiScore);
+
+      setTop3(agentsWithKPI.slice(0, 3).map((a, i) => ({ ...a, rank: i + 1 })));
+
+      // Category top performers
       const topClassConsumption = reports.reduce((best, r) =>
-        (r.class_1_plus_pct ?? 0) > (best.class_1_plus_pct ?? 0) ? r : best, reports[0]);
+        (Number(r.class_1_plus_pct) ?? 0) > (Number(best.class_1_plus_pct) ?? 0) ? r : best, reports[0]);
 
       const topReferral = reports.reduce((best, r) =>
         (r.referral_paid_achieved ?? 0) > (best.referral_paid_achieved ?? 0) ? r : best, reports[0]);
@@ -59,17 +102,11 @@ export function RankingCard() {
         return rConv > bConv ? r : best;
       }, reports[0]);
 
-      // For IUR, we check class_12_plus_pct as a proxy (highest class retention)
-      const { data: iurData } = await supabase
-        .from('dpr_reports')
-        .select('agent_crm_name, class_12_plus_pct')
-        .eq('report_date', reportDate)
-        .order('class_12_plus_pct', { ascending: false })
-        .limit(1)
-        .single();
+      const topIUR = reports.reduce((best, r) =>
+        (Number(r.iur_achievement_pct) ?? 0) > (Number(best.iur_achievement_pct) ?? 0) ? r : best, reports[0]);
 
       const topSOP = reports.reduce((best, r) =>
-        (r.sop_average_pct ?? 0) > (best.sop_average_pct ?? 0) ? r : best, reports[0]);
+        (Number(r.sop_average_pct) ?? 0) > (Number(best.sop_average_pct) ?? 0) ? r : best, reports[0]);
 
       const conversionValue = (topConversion.total_leads ?? 0) > 0
         ? (((topConversion.referral_paid_achieved ?? 0) / (topConversion.total_leads ?? 1)) * 100).toFixed(1) + '%'
@@ -80,7 +117,7 @@ export function RankingCard() {
           category: 'Top Class Consumption',
           icon: <BookOpen className="h-4 w-4 text-emerald-500" />,
           crmName: topClassConsumption.agent_crm_name,
-          value: `${(topClassConsumption.class_1_plus_pct ?? 0).toFixed(1)}%`,
+          value: `${(Number(topClassConsumption.class_1_plus_pct) ?? 0).toFixed(1)}%`,
         },
         {
           category: 'Top Referral',
@@ -97,14 +134,14 @@ export function RankingCard() {
         {
           category: 'Top IUR',
           icon: <GraduationCap className="h-4 w-4 text-amber-500" />,
-          crmName: iurData?.agent_crm_name ?? null,
-          value: iurData ? `${(iurData.class_12_plus_pct ?? 0).toFixed(1)}%` : null,
+          crmName: topIUR.agent_crm_name,
+          value: `${(Number(topIUR.iur_achievement_pct) ?? 0).toFixed(1)}%`,
         },
         {
           category: 'Top SOPs',
           icon: <ClipboardCheck className="h-4 w-4 text-rose-500" />,
           crmName: topSOP.agent_crm_name,
-          value: `${(topSOP.sop_average_pct ?? 0).toFixed(1)}%`,
+          value: `${(Number(topSOP.sop_average_pct) ?? 0).toFixed(1)}%`,
         },
       ]);
     } catch (err) {
@@ -122,30 +159,69 @@ export function RankingCard() {
           Top Performers
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-4">
         {loading ? (
           Array.from({ length: 5 }).map((_, i) => (
             <Skeleton key={i} className="h-8 w-full" />
           ))
-        ) : performers.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No performance data available yet.</p>
         ) : (
-          performers.map((p) => (
-            <div key={p.category} className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {p.icon}
-                <span className="text-sm">{p.category}</span>
+          <>
+            {/* Top 3 Leaderboard */}
+            {top3.length > 0 && (
+              <div className="space-y-2 mb-4">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Weighted KPI Ranking</p>
+                {top3.map((agent, i) => (
+                  <div
+                    key={agent.crmName}
+                    className={cn(
+                      "flex items-center justify-between p-3 rounded-lg border",
+                      i === 0 && "bg-amber-500/10 border-amber-500/30",
+                      i === 1 && "bg-muted/50 border-border",
+                      i === 2 && "bg-orange-500/5 border-orange-500/20",
+                    )}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={cn(
+                        "flex items-center justify-center h-8 w-8 rounded-full bg-gradient-to-br text-white text-xs font-bold",
+                        rankColors[i]
+                      )}>
+                        {agent.rank}
+                      </div>
+                      <span className="font-semibold text-sm">{agent.crmName}</span>
+                    </div>
+                    <span className="text-sm font-bold text-amber-500">{agent.kpiScore.toFixed(1)}%</span>
+                  </div>
+                ))}
               </div>
-              <div className="text-right">
-                <span className="font-semibold text-sm text-foreground">
-                  {p.crmName ?? '--'}
-                </span>
-                {p.value && (
-                  <span className="text-xs text-muted-foreground ml-1.5">({p.value})</span>
-                )}
+            )}
+
+            {/* Category Top Performers */}
+            {performers.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Category Leaders</p>
+                {performers.map((p) => (
+                  <div key={p.category} className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      {p.icon}
+                      <span className="text-sm">{p.category}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-semibold text-sm text-foreground">
+                        {p.crmName ?? '--'}
+                      </span>
+                      {p.value && (
+                        <span className="text-xs text-muted-foreground ml-1.5">({p.value})</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
-          ))
+            )}
+
+            {performers.length === 0 && top3.length === 0 && (
+              <p className="text-sm text-muted-foreground">No performance data available yet.</p>
+            )}
+          </>
         )}
       </CardContent>
     </Card>
