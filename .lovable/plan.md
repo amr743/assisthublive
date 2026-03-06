@@ -1,54 +1,42 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+## Plan: Quality Score Calculation Integration (Monitor + Coaching Hub)
 
-## What Changes
+### Quality Formula
+**Quality Score = Sum of all monitored call scores / Total number of monitored calls per month per agent**
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+This is computed from `call_audits.overall_score` where status is `completed` or `submitted`, grouped by `agent_id` and current month.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### Changes
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+#### 1. `QualityScorecardTab.tsx` -- Add monthly quality average display
+- After the current weighted score card, add a new summary card showing the agent's **monthly quality average**
+- Query `call_audits` for the selected agent (`auditData` doesn't currently pass `agentId` -- it will need to be threaded from the parent `Monitor.tsx`)
+- Fetch: `SELECT overall_score FROM call_audits WHERE agent_id = X AND created_at >= first_of_month AND overall_score IS NOT NULL`
+- Compute: `avg = sum(scores) / count(scores)`
+- Display: "Monthly Quality Score: X% (based on N monitored calls)"
 
-**Files to change:**
+#### 2. `Monitor.tsx` -- Pass agentId to QualityScorecardTab
+- Thread `auditData.agentId` to `QualityScorecardTab` so it can query per-agent monthly audits
 
-| File | Change |
+#### 3. `CoachingHub.tsx` -- Add per-agent quality score to coaching tickets
+- When fetching coaching tickets, also fetch the agent's monthly quality average from `call_audits`
+- For each unique `agent_id` in tickets, compute: sum of `overall_score` / count of audits this month
+- Display the quality score in the ticket card header (e.g., "Quality: 82% (4 calls)")
+- Add a KPI summary card showing the overall team quality average alongside existing cards
+
+#### 4. Create a reusable hook `useAgentQualityScore.ts`
+- Accepts `agentId` (single) or `agentIds` (array) and optional month
+- Returns `{ averageScore, totalCalls, isLoading }`
+- Query: `call_audits` filtered by agent(s), month range, non-null `overall_score`
+- Reused by both Monitor scorecard and Coaching Hub
+
+### Files to Create/Modify
+
+| File | Action |
 |------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
-
-### 2. Detailed changes in Planner.tsx
-
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
-
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
-
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
-
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+| `src/hooks/useAgentQualityScore.ts` | **Create** -- reusable hook for quality avg |
+| `src/components/monitor/QualityScorecardTab.tsx` | Add monthly quality summary card using hook |
+| `src/pages/Monitor.tsx` | Pass `agentId` to QualityScorecardTab |
+| `src/pages/CoachingHub.tsx` | Add quality score per agent + team quality KPI card |
 
