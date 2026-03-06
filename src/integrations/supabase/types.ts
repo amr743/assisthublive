@@ -1305,6 +1305,36 @@ export type Database = {
         }
         Relationships: []
       }
+      dpr_report_history: {
+        Row: {
+          agent_count: number | null
+          created_at: string | null
+          created_by: string | null
+          id: string
+          kpi_targets_used: Json | null
+          report_data: Json
+          snapshot_date: string
+        }
+        Insert: {
+          agent_count?: number | null
+          created_at?: string | null
+          created_by?: string | null
+          id?: string
+          kpi_targets_used?: Json | null
+          report_data: Json
+          snapshot_date?: string
+        }
+        Update: {
+          agent_count?: number | null
+          created_at?: string | null
+          created_by?: string | null
+          id?: string
+          kpi_targets_used?: Json | null
+          report_data?: Json
+          snapshot_date?: string
+        }
+        Relationships: []
+      }
       dpr_reports: {
         Row: {
           agent_crm_name: string | null
@@ -2244,6 +2274,57 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      kpi_target_settings: {
+        Row: {
+          class_target: number | null
+          class_weight: number | null
+          created_at: string | null
+          created_by: string
+          id: string
+          iur_target: number | null
+          iur_weight: number | null
+          month: string
+          quality_gateway: number | null
+          referral_target: number | null
+          referral_weight: number | null
+          sop_target: number | null
+          sop_weight: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          class_target?: number | null
+          class_weight?: number | null
+          created_at?: string | null
+          created_by: string
+          id?: string
+          iur_target?: number | null
+          iur_weight?: number | null
+          month: string
+          quality_gateway?: number | null
+          referral_target?: number | null
+          referral_weight?: number | null
+          sop_target?: number | null
+          sop_weight?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          class_target?: number | null
+          class_weight?: number | null
+          created_at?: string | null
+          created_by?: string
+          id?: string
+          iur_target?: number | null
+          iur_weight?: number | null
+          month?: string
+          quality_gateway?: number | null
+          referral_target?: number | null
+          referral_weight?: number | null
+          sop_target?: number | null
+          sop_weight?: number | null
+          updated_at?: string | null
+        }
+        Relationships: []
       }
       leads_database: {
         Row: {
