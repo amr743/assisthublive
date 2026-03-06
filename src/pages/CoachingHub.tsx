@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
 import { useAuditLog } from '@/hooks/useAuditLog';
+import { useMultiAgentQualityScores } from '@/hooks/useAgentQualityScore';
 
 interface CoachingTicket {
   id: string;
@@ -102,6 +103,23 @@ export default function CoachingHub() {
   const completedCount = myTickets.filter((t) => t.status === 'completed').length;
   const totalMinutes = myTickets.filter((t) => t.status !== 'completed').reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
 
+  // Collect unique agent IDs from all tickets for quality score lookup
+  const allAgentIds = useMemo(() => {
+    const ids = new Set<string>();
+    [...myTickets, ...teamTickets].forEach((t) => ids.add(t.agent_id));
+    return Array.from(ids);
+  }, [myTickets, teamTickets]);
+
+  const { scores: qualityScores, isLoading: isQualityLoading } = useMultiAgentQualityScores(allAgentIds);
+
+  // Team quality average
+  const teamQualityAvg = useMemo(() => {
+    const agentsWithScores = Object.values(qualityScores).filter((s) => s.totalCalls > 0);
+    if (agentsWithScores.length === 0) return null;
+    const sum = agentsWithScores.reduce((acc, s) => acc + s.averageScore, 0);
+    return Math.round((sum / agentsWithScores.length) * 100) / 100;
+  }, [qualityScores]);
+
   const statusColors: Record<string, string> = {
     pending: 'bg-warning/10 text-warning border-warning/20',
     scheduled: 'bg-secondary/10 text-secondary border-secondary/20',
@@ -142,8 +160,13 @@ export default function CoachingHub() {
                           <p className="font-medium text-sm">
                             Coaching Session - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
                           </p>
-                          <p className="text-xs text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                             {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min
+                            {qualityScores[ticket.agent_id]?.totalCalls > 0 && (
+                              <span className={`ml-2 font-medium ${qualityScores[ticket.agent_id].averageScore >= 75 ? 'text-green-600' : qualityScores[ticket.agent_id].averageScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                                • Quality: {qualityScores[ticket.agent_id].averageScore.toFixed(1)}% ({qualityScores[ticket.agent_id].totalCalls} calls)
+                              </span>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -254,7 +277,7 @@ export default function CoachingHub() {
         <p className="text-muted-foreground">Your coaching sessions and performance feedback</p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Pending Sessions</CardTitle>
@@ -293,6 +316,18 @@ export default function CoachingHub() {
           <CardContent>
             <div className="text-2xl font-bold">{totalMinutes} min</div>
             <p className="text-xs text-muted-foreground">Remaining</p>
+          </CardContent>
+        </Card>
+        <Card className="shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Monthly Quality Avg</CardTitle>
+            <BarChart3 className="h-4 w-4 text-primary" />
+          </CardHeader>
+          <CardContent>
+            <div className={`text-2xl font-bold ${teamQualityAvg !== null ? (teamQualityAvg >= 75 ? 'text-green-600' : teamQualityAvg >= 50 ? 'text-yellow-600' : 'text-red-600') : 'text-muted-foreground'}`}>
+              {teamQualityAvg !== null ? `${teamQualityAvg.toFixed(1)}%` : 'N/A'}
+            </div>
+            <p className="text-xs text-muted-foreground">Sum of scores / monitored calls</p>
           </CardContent>
         </Card>
       </div>

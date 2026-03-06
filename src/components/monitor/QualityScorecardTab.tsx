@@ -7,6 +7,7 @@ import { ScorecardCategory } from './ScorecardCategory';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { parseEdgeFunctionError } from '@/hooks/useApiDiagnostics';
+import { useAgentQualityScore } from '@/hooks/useAgentQualityScore';
 
 interface Attribute {
   id: string;
@@ -24,14 +25,19 @@ interface ScorecardItemData {
 interface QualityScorecardTabProps {
   scorecardData: Record<string, ScorecardItemData>;
   analysis: any;
+  agentId?: string;
+  agentName?: string;
   onScorecardChange: (data: Record<string, ScorecardItemData>) => void;
 }
 
 export function QualityScorecardTab({
   scorecardData,
   analysis,
+  agentId,
+  agentName,
   onScorecardChange,
 }: QualityScorecardTabProps) {
+  const { averageScore, totalCalls, isLoading: isQualityLoading } = useAgentQualityScore(agentId || null);
   const [attributes, setAttributes] = useState<Attribute[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAutoFilling, setIsAutoFilling] = useState(false);
@@ -202,6 +208,38 @@ export function QualityScorecardTab({
           <Progress value={weightedOverallScore} className="h-2" />
         </CardContent>
       </Card>
+
+      {/* Monthly Quality Average */}
+      {agentId && (
+        <Card className="border-primary/20">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">
+                  Monthly Quality Score{agentName ? ` — ${agentName}` : ''}
+                </p>
+                {isQualityLoading ? (
+                  <p className="text-2xl font-bold text-muted-foreground">Loading...</p>
+                ) : totalCalls > 0 ? (
+                  <p className={`text-3xl font-bold ${averageScore >= 75 ? 'text-green-600' : averageScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                    {averageScore.toFixed(1)}%
+                  </p>
+                ) : (
+                  <p className="text-2xl font-bold text-muted-foreground">N/A</p>
+                )}
+              </div>
+              <div className="text-right">
+                <p className="text-xs text-muted-foreground">
+                  Based on <span className="font-semibold">{totalCalls}</span> monitored call{totalCalls !== 1 ? 's' : ''} this month
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Formula: Sum of scores / Total calls
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Auto-fill Button */}
       {analysis && (
