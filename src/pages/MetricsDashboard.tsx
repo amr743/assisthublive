@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3, Upload } from 'lucide-react';
+import { BarChart3, Upload, Settings, History } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
@@ -12,24 +12,24 @@ import { ConformanceDashboard } from '@/components/dashboard/ConformanceDashboar
 import { ExportReportsPanel } from '@/components/dashboard/ExportReportsPanel';
 import { MetricsExcelImporter } from '@/components/dashboard/MetricsExcelImporter';
 import { ProductivityKPIView } from '@/components/dashboard/ProductivityKPIView';
+import { KPITargetSettings } from '@/components/dashboard/KPITargetSettings';
+import { DPRHistoryExport } from '@/components/dashboard/DPRHistoryExport';
 
 export default function MetricsDashboard() {
   const { role } = useAuth();
   const [activeTab, setActiveTab] = useState('performance');
   const [importerOpen, setImporterOpen] = useState(false);
 
-  // Define which tabs are available based on role
   const isAgent = role === 'agent';
   const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
   const isTeamLeader = role === 'team_leader';
   const isManager = ['operation_manager', 'business_line_manager', 'admin', 'quality', 'lnd_management'].includes(role);
   const isTrainer = ['trainer', 'trainee'].includes(role);
+  const isAdmin = role === 'admin';
   
-  // Export features available for TL+ and Trainer, Quality
   const canExport = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality', 'trainer'].includes(role);
-  
-  // Import features available for Admin, RTA, and Reporting Team only
   const canImport = ['admin', 'realtime_analyst', 'reporting_team'].includes(role);
+  const canViewHistory = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality'].includes(role);
 
   // Agents only see their own performance
   if (isAgent || (isTrainer && role === 'trainee')) {
@@ -153,6 +153,18 @@ export default function MetricsDashboard() {
           <TabsTrigger value="leadership">Leadership Dashboard</TabsTrigger>
           <TabsTrigger value="conformance">Conformance</TabsTrigger>
           <TabsTrigger value="productivity">Productivity</TabsTrigger>
+          {canViewHistory && (
+            <TabsTrigger value="history">
+              <History className="h-4 w-4 mr-1" />
+              History
+            </TabsTrigger>
+          )}
+          {isAdmin && (
+            <TabsTrigger value="kpi-settings">
+              <Settings className="h-4 w-4 mr-1" />
+              KPI Settings
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="performance">
@@ -170,6 +182,18 @@ export default function MetricsDashboard() {
         <TabsContent value="productivity">
           <ProductivityKPIView />
         </TabsContent>
+
+        {canViewHistory && (
+          <TabsContent value="history">
+            <DPRHistoryExport />
+          </TabsContent>
+        )}
+
+        {isAdmin && (
+          <TabsContent value="kpi-settings">
+            <KPITargetSettings />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* Excel Importer Modal */}
@@ -177,7 +201,6 @@ export default function MetricsDashboard() {
         open={importerOpen} 
         onOpenChange={setImporterOpen}
         onImportComplete={() => {
-          // Refresh data on import complete
           window.location.reload();
         }}
       />
