@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3, Upload, Settings, History } from 'lucide-react';
+import { BarChart3, Upload, Settings, History, TrendingUp } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
@@ -14,6 +14,7 @@ import { MetricsExcelImporter } from '@/components/dashboard/MetricsExcelImporte
 import { ProductivityKPIView } from '@/components/dashboard/ProductivityKPIView';
 import { KPITargetSettings } from '@/components/dashboard/KPITargetSettings';
 import { DPRHistoryExport } from '@/components/dashboard/DPRHistoryExport';
+import { KPITargetTrendsChart } from '@/components/dashboard/KPITargetTrendsChart';
 
 export default function MetricsDashboard() {
   const { role } = useAuth();
@@ -30,6 +31,7 @@ export default function MetricsDashboard() {
   const canExport = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality', 'trainer'].includes(role);
   const canImport = ['admin', 'realtime_analyst', 'reporting_team'].includes(role);
   const canViewHistory = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality'].includes(role);
+  const canViewTrends = ['admin', 'team_leader', 'operation_manager'].includes(role);
 
   // Agents only see their own performance
   if (isAgent || (isTrainer && role === 'trainee')) {
@@ -159,6 +161,12 @@ export default function MetricsDashboard() {
               History
             </TabsTrigger>
           )}
+          {canViewTrends && (
+            <TabsTrigger value="kpi-trends">
+              <TrendingUp className="h-4 w-4 mr-1" />
+              KPI Trends
+            </TabsTrigger>
+          )}
           {isAdmin && (
             <TabsTrigger value="kpi-settings">
               <Settings className="h-4 w-4 mr-1" />
@@ -189,9 +197,18 @@ export default function MetricsDashboard() {
           </TabsContent>
         )}
 
+        {canViewTrends && (
+          <TabsContent value="kpi-trends">
+            <KPITargetTrendsChart />
+          </TabsContent>
+        )}
+
         {isAdmin && (
           <TabsContent value="kpi-settings">
-            <KPITargetSettings />
+            <div className="space-y-6">
+              <KPITargetSettings />
+              <KPITargetTrendsChart />
+            </div>
           </TabsContent>
         )}
       </Tabs>
