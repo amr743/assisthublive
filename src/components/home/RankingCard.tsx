@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Skeleton } from '@/components/ui/skeleton';
 import { calculateWeightedKPI, getReferralAchievementRate, KPITargetConfig, DEFAULT_KPI_CONFIG } from '@/lib/kpiCalculations';
 import { useKPITargets } from '@/hooks/useKPITargets';
+import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
 interface TopPerformer {
@@ -21,29 +22,27 @@ interface RankedAgent {
 }
 
 const rankColors = [
-  'from-amber-400 to-yellow-500',   // 1st - gold
-  'from-slate-300 to-slate-400',     // 2nd - silver
-  'from-orange-500 to-amber-600',    // 3rd - bronze
+  'from-amber-400 to-yellow-500',
+  'from-slate-300 to-slate-400',
+  'from-orange-500 to-amber-600',
 ];
 
-const rankIcons = [
-  <Crown className="h-5 w-5 text-amber-400" />,
-  <Medal className="h-5 w-5 text-slate-400" />,
-  <Medal className="h-5 w-5 text-orange-500" />,
-];
+const GLOBAL_ROLES = ['admin', 'business_line_manager', 'operation_manager', 'quality', 'lnd_management'];
 
 export function RankingCard() {
   const [performers, setPerformers] = useState<TopPerformer[]>([]);
   const [top3, setTop3] = useState<RankedAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const { config: kpiConfig } = useKPITargets();
+  const { role, profile } = useAuth();
 
   useEffect(() => {
     fetchTopPerformers();
-  }, [kpiConfig]);
+  }, [kpiConfig, profile?.team_id, role]);
 
   const fetchTopPerformers = async () => {
     try {
+      // 1. Get latest report date
       const { data: latestReport } = await supabase
         .from('dpr_reports')
         .select('report_date')
@@ -52,27 +51,35 @@ export function RankingCard() {
         .single();
 
       const reportDate = latestReport?.report_date;
-      if (!reportDate) {
-        setLoading(false);
-        return;
+      if (!reportDate) { setLoading(false); return; }
+
+      // 2. Determine team-scoped agent IDs (if applicable)
+      let teamAgentIds: string[] | null = null;
+
+      if (!GLOBAL_ROLES.includes(role) && profile?.team_id) {
+        const { data: memberIds } = await supabase.rpc('get_team_member_ids', { _team_id: profile.team_id });
+        if (memberIds && memberIds.length > 0) {
+          teamAgentIds = memberIds as string[];
+        }
       }
 
-      const { data: reports } = await supabase
+      // 3. Fetch DPR reports for that date
+      let query = supabase
         .from('dpr_reports')
-        .select('agent_crm_name, class_1_plus_pct, class_12_plus_pct, referral_paid_achieved, referral_paid_target, referral_leads_achieved, total_leads, sop_average_pct, sop_total_score, iur_achievement_pct, quality_score')
+        .select('agent_id, agent_crm_name, class_1_plus_pct, class_12_plus_pct, referral_paid_achieved, referral_paid_target, referral_leads_achieved, total_leads, sop_average_pct, sop_total_score, iur_achievement_pct, quality_score')
         .eq('report_date', reportDate);
 
-      if (!reports || reports.length === 0) {
-        setLoading(false);
-        return;
+      if (teamAgentIds) {
+        query = query.in('agent_id', teamAgentIds);
       }
 
-      // Calculate Top 3 by weighted KPI
+      const { data: reports } = await query;
+
+      if (!reports || reports.length === 0) { setLoading(false); return; }
+
+      // 4. Calculate Top 3 by weighted KPI
       const agentsWithKPI = reports.map(r => {
-        const refRate = getReferralAchievementRate(
-          r.referral_paid_achieved ?? 0,
-          r.referral_paid_target ?? 0
-        );
+        const refRate = getReferralAchievementRate(r.referral_paid_achieved ?? 0, r.referral_paid_target ?? 0);
         const kpi = calculateWeightedKPI(
           Number(r.iur_achievement_pct) || 0,
           Number(r.sop_total_score) || 0,
@@ -81,15 +88,12 @@ export function RankingCard() {
           Number(r.quality_score) || 0,
           kpiConfig
         );
-        return {
-          crmName: r.agent_crm_name || 'Unknown',
-          kpiScore: kpi.finalScore,
-        };
+        return { crmName: r.agent_crm_name || 'Unknown', kpiScore: kpi.finalScore };
       }).sort((a, b) => b.kpiScore - a.kpiScore);
 
       setTop3(agentsWithKPI.slice(0, 3).map((a, i) => ({ ...a, rank: i + 1 })));
 
-      // Category top performers
+      // 5. Category top performers
       const topClassConsumption = reports.reduce((best, r) =>
         (Number(r.class_1_plus_pct) ?? 0) > (Number(best.class_1_plus_pct) ?? 0) ? r : best, reports[0]);
 
@@ -113,36 +117,11 @@ export function RankingCard() {
         : '0%';
 
       setPerformers([
-        {
-          category: 'Top Class Consumption',
-          icon: <BookOpen className="h-4 w-4 text-emerald-500" />,
-          crmName: topClassConsumption.agent_crm_name,
-          value: `${(Number(topClassConsumption.class_1_plus_pct) ?? 0).toFixed(1)}%`,
-        },
-        {
-          category: 'Top Referral',
-          icon: <Users className="h-4 w-4 text-blue-500" />,
-          crmName: topReferral.agent_crm_name,
-          value: `${topReferral.referral_paid_achieved ?? 0}`,
-        },
-        {
-          category: 'Top Conversion',
-          icon: <ArrowRightLeft className="h-4 w-4 text-violet-500" />,
-          crmName: topConversion.agent_crm_name,
-          value: conversionValue,
-        },
-        {
-          category: 'Top IUR',
-          icon: <GraduationCap className="h-4 w-4 text-amber-500" />,
-          crmName: topIUR.agent_crm_name,
-          value: `${(Number(topIUR.iur_achievement_pct) ?? 0).toFixed(1)}%`,
-        },
-        {
-          category: 'Top SOPs',
-          icon: <ClipboardCheck className="h-4 w-4 text-rose-500" />,
-          crmName: topSOP.agent_crm_name,
-          value: `${(Number(topSOP.sop_average_pct) ?? 0).toFixed(1)}%`,
-        },
+        { category: 'Top Class Consumption', icon: <BookOpen className="h-4 w-4 text-emerald-500" />, crmName: topClassConsumption.agent_crm_name, value: `${(Number(topClassConsumption.class_1_plus_pct) ?? 0).toFixed(1)}%` },
+        { category: 'Top Referral', icon: <Users className="h-4 w-4 text-blue-500" />, crmName: topReferral.agent_crm_name, value: `${topReferral.referral_paid_achieved ?? 0}` },
+        { category: 'Top Conversion', icon: <ArrowRightLeft className="h-4 w-4 text-violet-500" />, crmName: topConversion.agent_crm_name, value: conversionValue },
+        { category: 'Top IUR', icon: <GraduationCap className="h-4 w-4 text-amber-500" />, crmName: topIUR.agent_crm_name, value: `${(Number(topIUR.iur_achievement_pct) ?? 0).toFixed(1)}%` },
+        { category: 'Top SOPs', icon: <ClipboardCheck className="h-4 w-4 text-rose-500" />, crmName: topSOP.agent_crm_name, value: `${(Number(topSOP.sop_average_pct) ?? 0).toFixed(1)}%` },
       ]);
     } catch (err) {
       console.error('Failed to fetch top performers:', err);
@@ -151,12 +130,17 @@ export function RankingCard() {
     }
   };
 
+  const scopeLabel = GLOBAL_ROLES.includes(role) ? 'All Teams' : 'Your Team';
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Trophy className="h-5 w-5 text-yellow-500" />
-          Top Performers
+        <CardTitle className="flex items-center justify-between text-base">
+          <span className="flex items-center gap-2">
+            <Trophy className="h-5 w-5 text-yellow-500" />
+            Top Performers
+          </span>
+          <span className="text-xs font-normal text-muted-foreground">{scopeLabel}</span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -166,7 +150,6 @@ export function RankingCard() {
           ))
         ) : (
           <>
-            {/* Top 3 Leaderboard */}
             {top3.length > 0 && (
               <div className="space-y-2 mb-4">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Weighted KPI Ranking</p>
@@ -195,7 +178,6 @@ export function RankingCard() {
               </div>
             )}
 
-            {/* Category Top Performers */}
             {performers.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Category Leaders</p>
@@ -206,12 +188,8 @@ export function RankingCard() {
                       <span className="text-sm">{p.category}</span>
                     </div>
                     <div className="text-right">
-                      <span className="font-semibold text-sm text-foreground">
-                        {p.crmName ?? '--'}
-                      </span>
-                      {p.value && (
-                        <span className="text-xs text-muted-foreground ml-1.5">({p.value})</span>
-                      )}
+                      <span className="font-semibold text-sm text-foreground">{p.crmName ?? '--'}</span>
+                      {p.value && <span className="text-xs text-muted-foreground ml-1.5">({p.value})</span>}
                     </div>
                   </div>
                 ))}
