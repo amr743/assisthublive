@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import fiftyOneTalkLogo from '@/assets/51talk-logo.jpg';
+import fiftyOneTalkLogo from '@/assets/51talk-logo-new.png';
 import { z } from 'zod';
 import { PasswordChangeDialog } from '@/components/auth/PasswordChangeDialog';
 

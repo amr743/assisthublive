@@ -43,7 +43,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { StatusSelector } from '@/components/dashboard/StatusSelector';
-import logo51Talk from '@/assets/51talk-logo.jpg';
+import logo51Talk from '@/assets/51talk-logo-new.png';
 import { useTranslation } from '@/hooks/useTranslation';
 import { TAB_ACCESS, canAccessByRole } from '@/lib/accessControl';
 
