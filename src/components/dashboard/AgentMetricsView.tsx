@@ -177,7 +177,7 @@ export function AgentMetricsView() {
         sopCompliance: avgSOP,
         totalLeads: metricsData.total_leads || 0,
         targetClassConsumption: 73,
-        iurPct: 0, // Will be set from dpr_reports data
+        iurPct: Number(metricsData.iur_achievement_pct) || 0,
         referralRate: refRate,
       });
     } else {
