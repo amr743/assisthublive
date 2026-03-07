@@ -88,7 +88,7 @@ export function RankingCard() {
         return { crmName: r.agent_crm_name || 'Unknown', kpiScore: kpi.finalScore };
       }).sort((a, b) => b.kpiScore - a.kpiScore);
 
-      setRankedAgents(agentsWithKPI.map((a, i) => ({ ...a, rank: i + 1 })));
+      setRankedAgents(agentsWithKPI.slice(0, 3).map((a, i) => ({ ...a, rank: i + 1 })));
 
       // Category top performers
       const topClassConsumption = reports.reduce((best, r) =>
@@ -146,8 +146,7 @@ export function RankingCard() {
             {rankedAgents.length > 0 && (
               <div className="space-y-2 mb-4">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Weighted KPI Ranking</p>
-                <ScrollArea className={rankedAgents.length > 5 ? "h-[280px]" : undefined}>
-                  <div className="space-y-2 pr-2">
+                <div className="space-y-2">
                     {rankedAgents.map((agent) => (
                       <div
                         key={agent.crmName}
@@ -176,8 +175,7 @@ export function RankingCard() {
                         )}>{agent.kpiScore.toFixed(1)}%</span>
                       </div>
                     ))}
-                  </div>
-                </ScrollArea>
+                </div>
               </div>
             )}
 
