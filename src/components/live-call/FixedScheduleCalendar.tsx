@@ -145,29 +145,37 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
   const firstDay = getFirstDayOfWeek(year, month);
 
   const recurringEntries = useMemo(() => {
-    const entries: Record<string, ClassEntry> = {};
+    const entries: Record<string, ClassEntry[]> = {};
     for (let d = 1; d <= daysInMonth; d++) {
       const date = new Date(year, month, d);
       const dayName = JS_DAY_TO_WEEKDAY[date.getDay()];
       const matchingRules = recurringRules.filter(r => r.day === dayName);
       if (matchingRules.length > 0) {
-        const rule = matchingRules[0];
         const dateKey = formatDateKey(year, month, d);
-        const end = getEndTime(rule.startTime);
-        entries[dateKey] = {
-          date: dateKey,
-          time: rule.startTime,
-          label: `${rule.startTime} – ${end}`,
-          isRecurring: true,
-        };
+        entries[dateKey] = matchingRules.map(rule => {
+          const end = getEndTime(rule.startTime);
+          return {
+            date: dateKey,
+            time: rule.startTime,
+            label: `${rule.startTime} – ${end}`,
+            isRecurring: true,
+          };
+        });
       }
     }
     return entries;
   }, [recurringRules, year, month, daysInMonth]);
 
   const classMap = useMemo(() => {
-    const map: Record<string, ClassEntry> = { ...recurringEntries };
-    manualClasses.forEach(c => { map[c.date] = c; });
+    const map: Record<string, ClassEntry[]> = {};
+    // Add recurring entries
+    Object.entries(recurringEntries).forEach(([date, entries]) => {
+      map[date] = [...(map[date] || []), ...entries];
+    });
+    // Append manual classes
+    manualClasses.forEach(c => {
+      map[c.date] = [...(map[c.date] || []), c];
+    });
     return map;
   }, [manualClasses, recurringEntries]);
 
@@ -187,13 +195,13 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
       time: selectedTime,
       label: `${selectedTime} – ${end}`,
     };
-    setManualClasses(prev => [...prev.filter(c => c.date !== bookingDay), entry]);
+    setManualClasses(prev => [...prev, entry]);
     setBookingDay(null);
     setHasUnsavedChanges(true);
   };
 
-  const removeClass = (dateKey: string) => {
-    setManualClasses(prev => prev.filter(c => c.date !== dateKey));
+  const removeClass = (dateKey: string, time: string) => {
+    setManualClasses(prev => prev.filter(c => !(c.date === dateKey && c.time === time)));
     setHasUnsavedChanges(true);
   };
 
@@ -393,7 +401,7 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
               <div key={wi} className="grid grid-cols-7 border-b last:border-b-0">
                 {wk.map((day, di) => {
                   const dateKey = day ? formatDateKey(year, month, day) : '';
-                  const entry = day ? classMap[dateKey] : null;
+                  const entries = day ? (classMap[dateKey] || []) : [];
                   const isToday = day && dateKey === formatDateKey(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
 
                   return (
@@ -407,41 +415,41 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
                             {day}
                           </span>
 
-                          {entry ? (
-                            <div className="mt-0.5">
+                          {entries.map((entry, ei) => (
+                            <div key={ei} className="mt-0.5">
                               <div className={`flex items-center gap-0.5 rounded px-1 py-0.5 ${entry.isRecurring ? 'bg-accent/50 text-accent-foreground' : 'bg-primary/10 text-primary'}`}>
                                 {entry.isRecurring && <Repeat className="h-2 w-2 shrink-0" />}
                                 <Clock className="h-2.5 w-2.5 shrink-0" />
                                 <span className="text-[9px] font-medium truncate">{entry.label}</span>
                                 {!entry.isRecurring && (
-                                  <button onClick={() => removeClass(dateKey)} className="ml-auto shrink-0 hover:text-destructive">
+                                  <button onClick={() => removeClass(dateKey, entry.time)} className="ml-auto shrink-0 hover:text-destructive">
                                     <X className="h-2.5 w-2.5" />
                                   </button>
                                 )}
                               </div>
                             </div>
-                          ) : (
-                            <Popover open={bookingDay === dateKey} onOpenChange={(open) => { if (!open) setBookingDay(null); }}>
-                              <PopoverTrigger asChild>
-                                <button className="mt-0.5 text-[9px] text-primary hover:underline" onClick={() => handleBookClass(dateKey)}>
-                                  Book a class
-                                </button>
-                              </PopoverTrigger>
-                              <PopoverContent className="w-52 p-3" align="start">
-                                <div className="space-y-2">
-                                  <p className="text-xs font-medium">Set class time (30 min)</p>
-                                  <Select value={selectedTime} onValueChange={setSelectedTime}>
-                                    <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Start time" /></SelectTrigger>
-                                    <SelectContent>{TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
-                                  </Select>
-                                  {selectedTime && (
-                                    <p className="text-[10px] text-muted-foreground">{selectedTime} → {getEndTime(selectedTime)}</p>
-                                  )}
-                                  <Button size="sm" className="w-full h-7 text-xs" disabled={!selectedTime} onClick={confirmBooking}>Confirm</Button>
-                                </div>
-                              </PopoverContent>
-                            </Popover>
-                          )}
+                          ))}
+
+                          <Popover open={bookingDay === dateKey} onOpenChange={(open) => { if (!open) setBookingDay(null); }}>
+                            <PopoverTrigger asChild>
+                              <button className="mt-0.5 text-[9px] text-primary hover:underline" onClick={() => handleBookClass(dateKey)}>
+                                + Add slot
+                              </button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-52 p-3" align="start">
+                              <div className="space-y-2">
+                                <p className="text-xs font-medium">Set class time (30 min)</p>
+                                <Select value={selectedTime} onValueChange={setSelectedTime}>
+                                  <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Start time" /></SelectTrigger>
+                                  <SelectContent>{TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
+                                </Select>
+                                {selectedTime && (
+                                  <p className="text-[10px] text-muted-foreground">{selectedTime} → {getEndTime(selectedTime)}</p>
+                                )}
+                                <Button size="sm" className="w-full h-7 text-xs" disabled={!selectedTime} onClick={confirmBooking}>Confirm</Button>
+                              </div>
+                            </PopoverContent>
+                          </Popover>
                         </>
                       )}
                     </div>
