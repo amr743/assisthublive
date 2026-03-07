@@ -142,6 +142,9 @@ export function MetricsExcelImporter({ open, onOpenChange, onImportComplete }: M
     if (importType === 'referrals') {
       return `Leads: ${row.referralLeadsAchieved || 0}/${row.referralLeadsTarget || 0}, Paid: ${row.referralPaidAchieved || 0}/${row.referralPaidTarget || 0}`;
     }
+    if (importType === 'iur') {
+      return `Class Coverage Rate: ${row.iurClassCoverageRate?.toFixed(1) || 0}%`;
+    }
     return '-';
   };
 
@@ -184,7 +187,7 @@ export function MetricsExcelImporter({ open, onOpenChange, onImportComplete }: M
             </p>
             
             <div className="flex flex-wrap justify-center gap-2">
-              {(['class_consumption', 'sop', 'referrals'] as const).map(type => (
+              {(['class_consumption', 'sop', 'referrals', 'iur'] as const).map(type => (
                 <Badge key={type} variant="outline" className={importTypeLabels[type].color}>
                   {importTypeLabels[type].label}
                 </Badge>

@@ -40,6 +40,15 @@ export function TeamPerformanceDashboard() {
     fetchTeamData();
   }, [user]);
 
+  // Compute avgIUR from dprData (IUR is stored in dpr_reports, not agent_metrics)
+  useEffect(() => {
+    if (dprData.length > 0) {
+      const iurValues = dprData.map(d => d.iur_class_coverage_rate || d.iur_achievement_pct || 0);
+      const avg = iurValues.reduce((sum, v) => sum + v, 0) / iurValues.length;
+      setMetrics(prev => ({ ...prev, avgIUR: Math.round(avg) }));
+    }
+  }, [dprData]);
+
   const fetchTeamData = async () => {
     let memberIds: string[] | null = null;
     if (isTeamLeader && profile?.team_id) {
@@ -143,7 +152,8 @@ export function TeamPerformanceDashboard() {
       }, 0) / total;
       const totalLeads = metricsData.reduce((sum, m) => sum + (m.total_leads || 0), 0);
       const totalReferrals = metricsData.reduce((sum, m) => sum + (m.referral_leads_achieved || 0), 0);
-      const avgIUR = metricsData.reduce((sum, m) => sum + Number((m as any).iur_achievement_pct || 0), 0) / total;
+      // IUR is computed from dprData (populated separately) — set 0 here, will be updated after dprData loads
+      const avgIUR = 0;
 
       let auditsQuery = supabase.from('call_audits').select('overall_score, agent_id').not('overall_score', 'is', null);
       if (memberIds && memberIds.length > 0) auditsQuery = auditsQuery.in('agent_id', memberIds);

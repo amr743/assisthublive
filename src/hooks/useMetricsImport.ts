@@ -122,6 +122,24 @@ function findHeader(row: Record<string, any>, ...candidates: string[]): any {
   return undefined;
 }
 
+// Exact match that excludes keys containing a prefix — e.g. match "coverage rate" but NOT "class coverage rate"
+function findHeaderExact(row: Record<string, any>, candidate: string, excludePrefix: string): any {
+  const lc = candidate.toLowerCase();
+  const excludeLc = excludePrefix.toLowerCase();
+  for (const key of Object.keys(row)) {
+    const keyLc = key.toLowerCase();
+    if (keyLc.includes(lc) && !keyLc.includes(excludeLc)) return row[key];
+  }
+  return undefined;
+}
+
+const SUBTOTAL_PATTERNS = ['小计', '合计', 'total', 'subtotal', 'grand total'];
+
+function isSubtotalRow(crmName: string): boolean {
+  const lc = crmName.trim().toLowerCase();
+  return SUBTOTAL_PATTERNS.some(p => lc === p || lc.includes(p));
+}
+
 export function useMetricsImport() {
   const { user } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
@@ -277,7 +295,7 @@ export function useMetricsImport() {
           parsedRow.iurBookedRate = parseNumeric(findHeader(row, 'booked rate'));
           parsedRow.iurAttendedStudents = parseNumeric(findHeader(row, 'attended student'));
           parsedRow.iurAttendedRate = parseNumeric(findHeader(row, 'attended rate'));
-          parsedRow.iurCoverageRate = parseNumeric(findHeader(row, 'coverage rate'));
+          parsedRow.iurCoverageRate = parseNumeric(findHeaderExact(row, 'coverage rate', 'class coverage'));
           parsedRow.iurTotalClasses = parseNumeric(findHeader(row, 'total class'));
           parsedRow.iurBookedClasses = parseNumeric(findHeader(row, 'booked class'));
           parsedRow.iurClassBookedRate = parseNumeric(findHeader(row, 'class booked rate'));
@@ -290,7 +308,7 @@ export function useMetricsImport() {
         }
 
         return parsedRow;
-      }).filter(row => row.crmName && row.crmName.trim() !== '');
+      }).filter(row => row.crmName && row.crmName.trim() !== '' && !isSubtotalRow(row.crmName));
 
       setParsedData(parsedRows);
       setIsLoading(false);
