@@ -152,8 +152,7 @@ export function TeamPerformanceDashboard() {
       }, 0) / total;
       const totalLeads = metricsData.reduce((sum, m) => sum + (m.total_leads || 0), 0);
       const totalReferrals = metricsData.reduce((sum, m) => sum + (m.referral_leads_achieved || 0), 0);
-      // IUR is computed from dprData (populated separately) — set 0 here, will be updated after dprData loads
-      const avgIUR = 0;
+      const avgIUR = metricsData.reduce((sum, m) => sum + Number(m.iur_achievement_pct || 0), 0) / total;
 
       let auditsQuery = supabase.from('call_audits').select('overall_score, agent_id').not('overall_score', 'is', null);
       if (memberIds && memberIds.length > 0) auditsQuery = auditsQuery.in('agent_id', memberIds);

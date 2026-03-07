@@ -147,6 +147,61 @@ export function useMetricsImport() {
   const [importType, setImportType] = useState<ImportType>('unknown');
   const [profiles, setProfiles] = useState<Profile[]>([]);
 
+  const syncToAgentMetrics = useCallback(async (matchedRows: ParsedRow[], type: ImportType) => {
+    const now = new Date().toISOString();
+    const periodStart = new Date().toISOString().split('T')[0];
+    const periodEnd = periodStart;
+
+    for (const row of matchedRows) {
+      if (!row.matchedUserId) continue;
+
+      const { data: existing } = await supabase
+        .from('agent_metrics')
+        .select('id')
+        .eq('user_id', row.matchedUserId)
+        .order('period_end', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const updateData: Record<string, any> = { updated_at: now };
+
+      if (type === 'iur') {
+        updateData.iur_achievement_pct = row.iurClassCoverageRate || row.iurAchievementPct || 0;
+      } else if (type === 'class_consumption') {
+        updateData.total_leads = row.totalLeads || 0;
+        updateData.class_1_plus_pct = row.class1PlusPct || 0;
+        updateData.class_8_plus_pct = row.class8PlusPct || 0;
+        updateData.class_12_plus_pct = row.class12PlusPct || 0;
+      } else if (type === 'sop') {
+        updateData.sop_first_call_ontime_pct = row.sopFirstCallPct || 0;
+        updateData.sop_first_call_total = row.sopFirstCallTotal || 0;
+        updateData.sop_absence_ontime_pct = row.sopAbsencePct || 0;
+        updateData.sop_absence_total = row.sopAbsenceTotal || 0;
+        updateData.sop_class_interruption_ontime_pct = row.sopClassInterruptionPct || 0;
+        updateData.sop_class_interruption_total = row.sopClassInterruptionTotal || 0;
+        updateData.sop_total = row.sopTotalCount || 0;
+        updateData.sop_avg_ontime_pct = row.sopAvgOntimePct || 0;
+      } else if (type === 'referrals') {
+        updateData.referral_leads_target = row.referralLeadsTarget || 0;
+        updateData.referral_leads_achieved = row.referralLeadsAchieved || 0;
+        updateData.referral_paid_target = row.referralPaidTarget || 0;
+        updateData.referral_paid_achieved = row.referralPaidAchieved || 0;
+      }
+
+      if (existing) {
+        await supabase.from('agent_metrics').update(updateData).eq('id', existing.id);
+      } else {
+        await supabase.from('agent_metrics').insert({
+          user_id: row.matchedUserId,
+          period_start: periodStart,
+          period_end: periodEnd,
+          ...updateData,
+        });
+      }
+    }
+    console.log(`Synced ${matchedRows.length} rows to agent_metrics for ${type}`);
+  }, []);
+
   const detectImportType = useCallback((headers: string[]): ImportType => {
     const headerStr = headers.join(',').toLowerCase();
     if (headerStr.includes('coverage rate') || headerStr.includes('booked student') || headerStr.includes('attended student')) return 'iur';
@@ -431,6 +486,9 @@ export function useMetricsImport() {
         .upsert(upsertData, { onConflict: 'agent_id,report_date', ignoreDuplicates: false });
 
       if (upsertError) throw upsertError;
+
+      // Sync imported data to agent_metrics for consistency across all dashboard views
+      await syncToAgentMetrics(matchedRows, importType);
 
       toast.success(`Successfully imported ${matchedRows.length} records`);
       setParsedData([]);
