@@ -220,7 +220,7 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
     setRecurringRules(prev => {
       const next = [...prev];
       for (const day of newRuleDays) {
-        if (next.some(r => r.day === day)) {
+        if (next.some(r => r.day === day && r.startTime === newRuleStart)) {
           skipped.push(day);
         } else {
           next.push({ day, startTime: newRuleStart, endTime: end });
@@ -234,7 +234,7 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
       toast.success(`Recurring schedule added for ${added.join(', ')}`);
     }
     if (skipped.length > 0) {
-      toast.error(`Already exists for ${skipped.join(', ')}`);
+      toast.error(`Same time already exists for ${skipped.join(', ')}`);
     }
 
     setNewRuleDays([]);
@@ -242,8 +242,8 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
     setHasUnsavedChanges(true);
   };
 
-  const removeRecurringRule = (day: string) => {
-    setRecurringRules(prev => prev.filter(r => r.day !== day));
+  const removeRecurringRule = (day: string, startTime: string) => {
+    setRecurringRules(prev => prev.filter(r => !(r.day === day && r.startTime === startTime)));
     setHasUnsavedChanges(true);
   };
 
@@ -267,7 +267,7 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
 
   if (isLoading) return null;
 
-  const availableDays = WEEKDAYS.filter(d => !recurringRules.some(r => r.day === d));
+  const availableDays = WEEKDAYS;
 
   return (
     <Card>
@@ -314,12 +314,12 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
 
             {recurringRules.length > 0 && (
               <div className="flex flex-wrap gap-2">
-                {recurringRules.map(rule => (
-                  <Badge key={rule.day} variant="secondary" className="gap-1 pl-2 pr-1 py-1">
+                {recurringRules.map((rule, idx) => (
+                  <Badge key={`${rule.day}-${rule.startTime}-${idx}`} variant="secondary" className="gap-1 pl-2 pr-1 py-1">
                     <span className="text-xs font-medium">
                       {rule.day} • {rule.startTime} – {getEndTime(rule.startTime)}
                     </span>
-                    <button onClick={() => removeRecurringRule(rule.day)} className="ml-1 hover:text-destructive">
+                    <button onClick={() => removeRecurringRule(rule.day, rule.startTime)} className="ml-1 hover:text-destructive">
                       <X className="h-3 w-3" />
                     </button>
                   </Badge>
