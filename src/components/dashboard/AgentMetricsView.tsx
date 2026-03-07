@@ -75,6 +75,14 @@ export function AgentMetricsView() {
     }
   }, [user]);
 
+  // Compute IUR from dpr_reports data (not agent_metrics)
+  useEffect(() => {
+    if (dprData.length > 0) {
+      const iur = dprData[0].iur_class_coverage_rate || dprData[0].iur_achievement_pct || 0;
+      setMetrics(prev => prev ? { ...prev, iurPct: iur } : prev);
+    }
+  }, [dprData]);
+
   const fetchDPRForDialog = async () => {
     if (!user) return;
     const { data } = await supabase
