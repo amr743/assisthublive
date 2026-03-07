@@ -432,6 +432,9 @@ export function useMetricsImport() {
 
       if (upsertError) throw upsertError;
 
+      // Sync imported data to agent_metrics for consistency across all dashboard views
+      await syncToAgentMetrics(matchedRows, importType);
+
       toast.success(`Successfully imported ${matchedRows.length} records`);
       setParsedData([]);
       setImportType('unknown');
