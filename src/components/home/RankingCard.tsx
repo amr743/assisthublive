@@ -1,9 +1,10 @@
-import { Trophy, BookOpen, Users, ArrowRightLeft, GraduationCap, ClipboardCheck, Medal, Crown } from 'lucide-react';
+import { Trophy, BookOpen, Users, ArrowRightLeft, GraduationCap, ClipboardCheck } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Skeleton } from '@/components/ui/skeleton';
-import { calculateWeightedKPI, getReferralAchievementRate, KPITargetConfig, DEFAULT_KPI_CONFIG } from '@/lib/kpiCalculations';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { calculateWeightedKPI, getReferralAchievementRate } from '@/lib/kpiCalculations';
 import { useKPITargets } from '@/hooks/useKPITargets';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
@@ -31,7 +32,7 @@ const GLOBAL_ROLES = ['admin', 'business_line_manager', 'operation_manager', 'qu
 
 export function RankingCard() {
   const [performers, setPerformers] = useState<TopPerformer[]>([]);
-  const [top3, setTop3] = useState<RankedAgent[]>([]);
+  const [rankedAgents, setRankedAgents] = useState<RankedAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const { config: kpiConfig } = useKPITargets();
   const { role, profile } = useAuth();
@@ -42,7 +43,6 @@ export function RankingCard() {
 
   const fetchTopPerformers = async () => {
     try {
-      // 1. Get latest report date
       const { data: latestReport } = await supabase
         .from('dpr_reports')
         .select('report_date')
@@ -53,9 +53,8 @@ export function RankingCard() {
       const reportDate = latestReport?.report_date;
       if (!reportDate) { setLoading(false); return; }
 
-      // 2. Determine team-scoped agent IDs (if applicable)
+      // Team scoping for non-global roles
       let teamAgentIds: string[] | null = null;
-
       if (!GLOBAL_ROLES.includes(role) && profile?.team_id) {
         const { data: memberIds } = await supabase.rpc('get_team_member_ids', { _team_id: profile.team_id });
         if (memberIds && memberIds.length > 0) {
@@ -63,7 +62,6 @@ export function RankingCard() {
         }
       }
 
-      // 3. Fetch DPR reports for that date
       let query = supabase
         .from('dpr_reports')
         .select('agent_id, agent_crm_name, class_1_plus_pct, class_12_plus_pct, referral_paid_achieved, referral_paid_target, referral_leads_achieved, total_leads, sop_average_pct, sop_total_score, iur_achievement_pct, quality_score')
@@ -74,10 +72,9 @@ export function RankingCard() {
       }
 
       const { data: reports } = await query;
-
       if (!reports || reports.length === 0) { setLoading(false); return; }
 
-      // 4. Calculate Top 3 by weighted KPI
+      // Calculate ALL agents by weighted KPI
       const agentsWithKPI = reports.map(r => {
         const refRate = getReferralAchievementRate(r.referral_paid_achieved ?? 0, r.referral_paid_target ?? 0);
         const kpi = calculateWeightedKPI(
@@ -91,24 +88,20 @@ export function RankingCard() {
         return { crmName: r.agent_crm_name || 'Unknown', kpiScore: kpi.finalScore };
       }).sort((a, b) => b.kpiScore - a.kpiScore);
 
-      setTop3(agentsWithKPI.slice(0, 3).map((a, i) => ({ ...a, rank: i + 1 })));
+      setRankedAgents(agentsWithKPI.map((a, i) => ({ ...a, rank: i + 1 })));
 
-      // 5. Category top performers
+      // Category top performers
       const topClassConsumption = reports.reduce((best, r) =>
         (Number(r.class_1_plus_pct) ?? 0) > (Number(best.class_1_plus_pct) ?? 0) ? r : best, reports[0]);
-
       const topReferral = reports.reduce((best, r) =>
         (r.referral_paid_achieved ?? 0) > (best.referral_paid_achieved ?? 0) ? r : best, reports[0]);
-
       const topConversion = reports.reduce((best, r) => {
         const rConv = (r.total_leads ?? 0) > 0 ? ((r.referral_paid_achieved ?? 0) / (r.total_leads ?? 1)) * 100 : 0;
         const bConv = (best.total_leads ?? 0) > 0 ? ((best.referral_paid_achieved ?? 0) / (best.total_leads ?? 1)) * 100 : 0;
         return rConv > bConv ? r : best;
       }, reports[0]);
-
       const topIUR = reports.reduce((best, r) =>
         (Number(r.iur_achievement_pct) ?? 0) > (Number(best.iur_achievement_pct) ?? 0) ? r : best, reports[0]);
-
       const topSOP = reports.reduce((best, r) =>
         (Number(r.sop_average_pct) ?? 0) > (Number(best.sop_average_pct) ?? 0) ? r : best, reports[0]);
 
@@ -130,7 +123,7 @@ export function RankingCard() {
     }
   };
 
-  const scopeLabel = GLOBAL_ROLES.includes(role) ? 'All Teams' : 'Your Team';
+  const scopeLabel = GLOBAL_ROLES.includes(role) ? 'All Teams' : 'Team Ranking';
 
   return (
     <Card>
@@ -150,31 +143,41 @@ export function RankingCard() {
           ))
         ) : (
           <>
-            {top3.length > 0 && (
+            {rankedAgents.length > 0 && (
               <div className="space-y-2 mb-4">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Weighted KPI Ranking</p>
-                {top3.map((agent, i) => (
-                  <div
-                    key={agent.crmName}
-                    className={cn(
-                      "flex items-center justify-between p-3 rounded-lg border",
-                      i === 0 && "bg-amber-500/10 border-amber-500/30",
-                      i === 1 && "bg-muted/50 border-border",
-                      i === 2 && "bg-orange-500/5 border-orange-500/20",
-                    )}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={cn(
-                        "flex items-center justify-center h-8 w-8 rounded-full bg-gradient-to-br text-white text-xs font-bold",
-                        rankColors[i]
-                      )}>
-                        {agent.rank}
+                <ScrollArea className={rankedAgents.length > 5 ? "h-[280px]" : undefined}>
+                  <div className="space-y-2 pr-2">
+                    {rankedAgents.map((agent) => (
+                      <div
+                        key={agent.crmName}
+                        className={cn(
+                          "flex items-center justify-between p-3 rounded-lg border",
+                          agent.rank === 1 && "bg-amber-500/10 border-amber-500/30",
+                          agent.rank === 2 && "bg-muted/50 border-border",
+                          agent.rank === 3 && "bg-orange-500/5 border-orange-500/20",
+                          agent.rank > 3 && "bg-card border-border",
+                        )}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className={cn(
+                            "flex items-center justify-center h-8 w-8 rounded-full text-xs font-bold",
+                            agent.rank <= 3
+                              ? cn("bg-gradient-to-br text-white", rankColors[agent.rank - 1])
+                              : "bg-muted text-muted-foreground"
+                          )}>
+                            {agent.rank}
+                          </div>
+                          <span className="font-semibold text-sm">{agent.crmName}</span>
+                        </div>
+                        <span className={cn(
+                          "text-sm font-bold",
+                          agent.rank <= 3 ? "text-amber-500" : "text-muted-foreground"
+                        )}>{agent.kpiScore.toFixed(1)}%</span>
                       </div>
-                      <span className="font-semibold text-sm">{agent.crmName}</span>
-                    </div>
-                    <span className="text-sm font-bold text-amber-500">{agent.kpiScore.toFixed(1)}%</span>
+                    ))}
                   </div>
-                ))}
+                </ScrollArea>
               </div>
             )}
 
@@ -196,7 +199,7 @@ export function RankingCard() {
               </div>
             )}
 
-            {performers.length === 0 && top3.length === 0 && (
+            {performers.length === 0 && rankedAgents.length === 0 && (
               <p className="text-sm text-muted-foreground">No performance data available yet.</p>
             )}
           </>
