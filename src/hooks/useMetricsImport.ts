@@ -202,7 +202,7 @@ export function useMetricsImport() {
     console.log(`Synced ${matchedRows.length} rows to agent_metrics for ${type}`);
   }, []);
 
-
+  const detectImportType = useCallback((headers: string[]): ImportType => {
     const headerStr = headers.join(',').toLowerCase();
     if (headerStr.includes('coverage rate') || headerStr.includes('booked student') || headerStr.includes('attended student')) return 'iur';
     if (headerStr.includes('total leads') && (headerStr.includes('>=12') || headerStr.includes('>=1'))) return 'class_consumption';
