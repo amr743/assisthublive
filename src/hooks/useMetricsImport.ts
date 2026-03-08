@@ -277,7 +277,66 @@ export function useMetricsImport() {
         return;
       }
 
-      const parsedRows: ParsedRow[] = rows.map(row => {
+      // Check if new referral format (per-student rows needing aggregation)
+      const isNewReferralFormat = detectedType === 'referrals' && 
+        headers.some(h => h.toLowerCase().includes('first ft attend time'));
+
+      let parsedRows: ParsedRow[];
+
+      if (isNewReferralFormat) {
+        // Aggregate per-student rows by CC agent name
+        const agentMap = new Map<string, { submissions: number; showUp: number; paid: number }>();
+        
+        for (const row of rows) {
+          const ccName = findHeader(row, 'current cc name', 'cc name') || '';
+          const studentId = findHeader(row, 'student id', 'referral student id') || '';
+          if (!ccName || !studentId || ccName.trim() === '' || isSubtotalRow(ccName)) continue;
+          
+          const normalizedCC = ccName.trim();
+          if (!agentMap.has(normalizedCC)) {
+            agentMap.set(normalizedCC, { submissions: 0, showUp: 0, paid: 0 });
+          }
+          const agg = agentMap.get(normalizedCC)!;
+          
+          // Count submission (any non-empty student ID)
+          agg.submissions++;
+          
+          // Count show up: "First FT Attend Time" has valid datetime (not "-", not empty)
+          const attendTime = findHeader(row, 'first ft attend time') || '';
+          const attendStr = String(attendTime).trim();
+          if (attendStr && attendStr !== '-' && attendStr !== '' && /\d{4}/.test(attendStr)) {
+            agg.showUp++;
+          }
+          
+          // Count paid: "First Normal Pay Time" has valid datetime
+          const payTime = findHeader(row, 'first normal pay time') || '';
+          const payStr = String(payTime).trim();
+          if (payStr && payStr !== '-' && payStr !== '' && /\d{4}/.test(payStr)) {
+            agg.paid++;
+          }
+        }
+        
+        // Convert aggregated data into ParsedRows
+        parsedRows = Array.from(agentMap.entries()).map(([ccName, agg]) => {
+          const matchedProfile = matchCrmName(ccName, profileList);
+          return {
+            crmName: ccName,
+            teamName: '',
+            matchedUserId: matchedProfile?.user_id || null,
+            matchedProfileName: matchedProfile?.name || null,
+            matchStatus: matchedProfile ? 'matched' as const : 'unmatched' as const,
+            rawData: { _isNewReferralFormat: true },
+            referralSubmissions: agg.submissions,
+            referralShowUp: agg.showUp,
+            referralPaidCount: agg.paid,
+            // Backward compat
+            referralLeadsAchieved: agg.submissions,
+            referralPaidAchieved: agg.paid,
+          };
+        });
+      } else {
+        // Original per-agent row parsing
+        parsedRows = rows.map(row => {
         let crmName = '';
         let teamName = '';
 
