@@ -184,6 +184,10 @@ export default function MetricsDashboard() {
           <TabsTrigger value="leadership">Leadership Dashboard</TabsTrigger>
           <TabsTrigger value="conformance">Conformance</TabsTrigger>
           <TabsTrigger value="productivity">Productivity</TabsTrigger>
+          <TabsTrigger value="referral-followup">
+            <PhoneCall className="h-4 w-4 mr-1" />
+            Referral Follow Up Bank
+          </TabsTrigger>
           {canViewHistory && (
             <TabsTrigger value="history">
               <History className="h-4 w-4 mr-1" />
