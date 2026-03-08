@@ -15,6 +15,7 @@ import { ProductivityKPIView } from '@/components/dashboard/ProductivityKPIView'
 import { KPITargetSettings } from '@/components/dashboard/KPITargetSettings';
 import { DPRHistoryExport } from '@/components/dashboard/DPRHistoryExport';
 import { KPITargetTrendsChart } from '@/components/dashboard/KPITargetTrendsChart';
+import { ReferralFollowUpBank } from '@/components/dashboard/ReferralFollowUpBank';
 
 export default function MetricsDashboard() {
   const { role } = useAuth();
