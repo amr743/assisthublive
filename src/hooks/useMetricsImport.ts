@@ -345,12 +345,20 @@ export function useMetricsImport() {
           const validPcts = [parsedRow.sopFirstCallPct, parsedRow.sopAbsencePct, parsedRow.sopClassInterruptionPct].filter(p => p !== undefined) as number[];
           parsedRow.sopAveragePct = validPcts.length > 0 ? validPcts.reduce((a, b) => a + b, 0) / validPcts.length : undefined;
         } else if (detectedType === 'referrals') {
-          parsedRow.referralLeadsTarget = parseNumeric(findHeader(row, 'leads target'));
-          parsedRow.referralLeadsAchieved = parseNumeric(findHeader(row, 'leads ach'));
-          parsedRow.referralPaidTarget = parseNumeric(findHeader(row, 'paid target'));
-          parsedRow.referralPaidAchieved = parseNumeric(findHeader(row, 'paid ach'));
-          parsedRow.referralLeadsGap = parseNumeric(findHeader(row, 'leads gap'));
-          parsedRow.referralPaidGap = parseNumeric(findHeader(row, 'paid gap'));
+          // Check if this is new format (per-student rows) or legacy format
+          const hasNewFormat = headers.some(h => h.toLowerCase().includes('first ft attend time'));
+          if (hasNewFormat) {
+            // New format: raw row data will be aggregated after mapping
+            // Store raw values for aggregation step
+            parsedRow.rawData._isNewReferralFormat = true;
+          } else {
+            parsedRow.referralLeadsTarget = parseNumeric(findHeader(row, 'leads target'));
+            parsedRow.referralLeadsAchieved = parseNumeric(findHeader(row, 'leads ach'));
+            parsedRow.referralPaidTarget = parseNumeric(findHeader(row, 'paid target'));
+            parsedRow.referralPaidAchieved = parseNumeric(findHeader(row, 'paid ach'));
+            parsedRow.referralLeadsGap = parseNumeric(findHeader(row, 'leads gap'));
+            parsedRow.referralPaidGap = parseNumeric(findHeader(row, 'paid gap'));
+          }
         } else if (detectedType === 'iur') {
           parsedRow.iurTotalStudents = parseNumeric(findHeader(row, 'total student'));
           parsedRow.iurBookedStudents = parseNumeric(findHeader(row, 'booked student'));
