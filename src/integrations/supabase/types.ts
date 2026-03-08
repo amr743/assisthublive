@@ -2706,6 +2706,89 @@ export type Database = {
           },
         ]
       }
+      referral_followup_access: {
+        Row: {
+          created_at: string
+          granted_by: string
+          granted_to_crm_name: string
+          granted_to_user_id: string | null
+          id: string
+          team_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          granted_by: string
+          granted_to_crm_name: string
+          granted_to_user_id?: string | null
+          id?: string
+          team_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          granted_by?: string
+          granted_to_crm_name?: string
+          granted_to_user_id?: string | null
+          id?: string
+          team_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referral_followup_access_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      referral_followup_bank: {
+        Row: {
+          created_at: string
+          customer_name: string | null
+          customer_phone: string
+          disposition: string | null
+          follow_up_status: string | null
+          follow_up_time: string | null
+          id: string
+          student_id: string | null
+          submitted_by: string
+          submitted_by_crm_name: string | null
+          updated_at: string
+          updated_by: string | null
+          updated_by_crm_name: string | null
+        }
+        Insert: {
+          created_at?: string
+          customer_name?: string | null
+          customer_phone: string
+          disposition?: string | null
+          follow_up_status?: string | null
+          follow_up_time?: string | null
+          id?: string
+          student_id?: string | null
+          submitted_by: string
+          submitted_by_crm_name?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          updated_by_crm_name?: string | null
+        }
+        Update: {
+          created_at?: string
+          customer_name?: string | null
+          customer_phone?: string
+          disposition?: string | null
+          follow_up_status?: string | null
+          follow_up_time?: string | null
+          id?: string
+          student_id?: string | null
+          submitted_by?: string
+          submitted_by_crm_name?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          updated_by_crm_name?: string | null
+        }
+        Relationships: []
+      }
       role_hierarchy: {
         Row: {
           created_at: string
