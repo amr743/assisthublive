@@ -54,6 +54,15 @@ function parseIURData(data: Record<string, any>[]): IURRecord[] {
       'lpemployee', 'lpname', 'CM Name', 'CM',
       'username', 'user_name', 'User Name',
     ]),
+    iur_booking_status: findValue(row, [
+      'overallbookingstatus', 'overall_booking_status', 'Overall Booking Status',
+      'bookingstatus', 'booking_status', 'Booking Status',
+      'overall booking status',
+    ]) ? String(findValue(row, [
+      'overallbookingstatus', 'overall_booking_status', 'Overall Booking Status',
+      'bookingstatus', 'booking_status', 'Booking Status',
+      'overall booking status',
+    ])).trim() : undefined,
   })).filter(r => r.student_id && r.iur_unit);
 }
 
