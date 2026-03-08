@@ -1,0 +1,373 @@
+import { useState, useEffect } from 'react';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { toast } from 'sonner';
+import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X } from 'lucide-react';
+import { format } from 'date-fns';
+
+interface FollowUpEntry {
+  id: string;
+  customer_phone: string;
+  customer_name: string | null;
+  student_id: string | null;
+  submitted_by: string;
+  submitted_by_crm_name: string | null;
+  follow_up_time: string | null;
+  follow_up_status: string | null;
+  disposition: string;
+  updated_by: string | null;
+  updated_by_crm_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface AccessGrant {
+  id: string;
+  granted_to_crm_name: string;
+  granted_to_user_id: string | null;
+  granted_by: string;
+  created_at: string;
+}
+
+export function ReferralFollowUpBank() {
+  const { user, role, profile } = useAuth();
+  const crmName = profile?.crm_name;
+  const [entries, setEntries] = useState<FollowUpEntry[]>([]);
+  const [accessGrants, setAccessGrants] = useState<AccessGrant[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editData, setEditData] = useState<{ follow_up_time: string; follow_up_status: string; disposition: string }>({ follow_up_time: '', follow_up_status: '', disposition: 'pending' });
+
+  // New entry form
+  const [newPhone, setNewPhone] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newStudentId, setNewStudentId] = useState('');
+
+  // Access grant form
+  const [grantCrmName, setGrantCrmName] = useState('');
+  const [accessDialogOpen, setAccessDialogOpen] = useState(false);
+
+  const [canEdit, setCanEdit] = useState(false);
+
+  const isManager = ['team_leader', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
+
+  useEffect(() => {
+    fetchEntries();
+    if (isManager) fetchAccessGrants();
+    checkEditAccess();
+  }, [user?.id]);
+
+  const checkEditAccess = async () => {
+    if (!user?.id) return;
+    if (isManager) { setCanEdit(true); return; }
+    
+    const { data } = await supabase
+      .from('referral_followup_access')
+      .select('id')
+      .ilike('granted_to_crm_name', crmName || '__none__')
+      .limit(1);
+    
+    setCanEdit((data && data.length > 0) || false);
+  };
+
+  const fetchEntries = async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from('referral_followup_bank')
+      .select('*')
+      .order('created_at', { ascending: false });
+    
+    if (error) { toast.error('Failed to load entries'); console.error(error); }
+    else setEntries((data as FollowUpEntry[]) || []);
+    setLoading(false);
+  };
+
+  const fetchAccessGrants = async () => {
+    const { data } = await supabase
+      .from('referral_followup_access')
+      .select('*')
+      .order('created_at', { ascending: false });
+    setAccessGrants((data as AccessGrant[]) || []);
+  };
+
+  const handleSubmitEntry = async () => {
+    if (!newPhone.trim()) { toast.error('Phone number is required'); return; }
+    if (!user?.id) return;
+    setSubmitting(true);
+
+    const { error } = await supabase.from('referral_followup_bank').insert({
+      customer_phone: newPhone.trim(),
+      customer_name: newName.trim() || null,
+      student_id: newStudentId.trim() || null,
+      submitted_by: user.id,
+      submitted_by_crm_name: crmName || null,
+    });
+
+    if (error) { toast.error('Failed to submit entry'); console.error(error); }
+    else {
+      toast.success('Referral follow-up entry submitted');
+      setNewPhone(''); setNewName(''); setNewStudentId('');
+      fetchEntries();
+    }
+    setSubmitting(false);
+  };
+
+  const startEdit = (entry: FollowUpEntry) => {
+    setEditingId(entry.id);
+    setEditData({
+      follow_up_time: entry.follow_up_time ? format(new Date(entry.follow_up_time), "yyyy-MM-dd'T'HH:mm") : '',
+      follow_up_status: entry.follow_up_status || '',
+      disposition: entry.disposition || 'pending',
+    });
+  };
+
+  const saveEdit = async () => {
+    if (!editingId || !user?.id) return;
+    const { error } = await supabase.from('referral_followup_bank').update({
+      follow_up_time: editData.follow_up_time ? new Date(editData.follow_up_time).toISOString() : null,
+      follow_up_status: editData.follow_up_status || null,
+      disposition: editData.disposition,
+      updated_by: user.id,
+      updated_by_crm_name: crmName || null,
+    }).eq('id', editingId);
+
+    if (error) { toast.error('Failed to update entry'); console.error(error); }
+    else { toast.success('Entry updated'); setEditingId(null); fetchEntries(); }
+  };
+
+  const handleGrantAccess = async () => {
+    if (!grantCrmName.trim() || !user?.id) return;
+
+    // Lookup user_id from crm_name
+    const { data: profileData } = await supabase
+      .from('profiles')
+      .select('user_id')
+      .ilike('crm_name', grantCrmName.trim())
+      .limit(1);
+
+    const { error } = await supabase.from('referral_followup_access').insert({
+      granted_to_crm_name: grantCrmName.trim(),
+      granted_to_user_id: profileData?.[0]?.user_id || null,
+      granted_by: user.id,
+    });
+
+    if (error) {
+      if (error.code === '23505') toast.error('Access already granted to this CRM name');
+      else { toast.error('Failed to grant access'); console.error(error); }
+    } else {
+      toast.success(`Edit access granted to ${grantCrmName}`);
+      setGrantCrmName('');
+      fetchAccessGrants();
+    }
+  };
+
+  const handleRevokeAccess = async (id: string) => {
+    const { error } = await supabase.from('referral_followup_access').delete().eq('id', id);
+    if (error) toast.error('Failed to revoke access');
+    else { toast.success('Access revoked'); fetchAccessGrants(); }
+  };
+
+  const dispositionColor = (d: string) => {
+    switch (d) {
+      case 'interested': return 'default';
+      case 'not_interested': return 'secondary';
+      case 'dead_case': return 'destructive';
+      default: return 'outline';
+    }
+  };
+
+  const dispositionLabel = (d: string) => {
+    switch (d) {
+      case 'interested': return 'Interested';
+      case 'not_interested': return 'Not Interested';
+      case 'dead_case': return 'Dead Case';
+      default: return 'Pending';
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Submit New Entry */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Phone className="h-5 w-5" />
+            Submit Referral Follow-Up
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+              <Label>Phone Number *</Label>
+              <Input placeholder="e.g. +1234567890" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
+            </div>
+            <div>
+              <Label>Customer Name</Label>
+              <Input placeholder="Optional" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            </div>
+            <div>
+              <Label>Student ID</Label>
+              <Input placeholder="Optional" value={newStudentId} onChange={(e) => setNewStudentId(e.target.value)} />
+            </div>
+            <div className="flex items-end">
+              <Button onClick={handleSubmitEntry} disabled={submitting} className="w-full">
+                <Plus className="h-4 w-4 mr-2" />
+                Submit
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Access Management for TL+ */}
+      {isManager && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Shield className="h-5 w-5" />
+              Edit Access Management
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex gap-3">
+              <Input
+                placeholder="Enter CRM name to grant edit access..."
+                value={grantCrmName}
+                onChange={(e) => setGrantCrmName(e.target.value)}
+                className="max-w-sm"
+              />
+              <Button onClick={handleGrantAccess} disabled={!grantCrmName.trim()}>
+                <Plus className="h-4 w-4 mr-2" /> Grant Access
+              </Button>
+            </div>
+            {accessGrants.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {accessGrants.map((g) => (
+                  <Badge key={g.id} variant="secondary" className="gap-1 py-1 px-3">
+                    {g.granted_to_crm_name}
+                    <button onClick={() => handleRevokeAccess(g.id)} className="ml-1 hover:text-destructive">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Entries Table */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Clock className="h-5 w-5" />
+            Referral Follow-Up Entries
+            <Badge variant="outline" className="ml-2">{entries.length}</Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <p className="text-muted-foreground text-center py-8">Loading...</p>
+          ) : entries.length === 0 ? (
+            <p className="text-muted-foreground text-center py-8">No entries yet. Submit the first referral follow-up above.</p>
+          ) : (
+            <div className="overflow-auto max-h-[600px]">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Phone</TableHead>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Student ID</TableHead>
+                    <TableHead>Submitted By</TableHead>
+                    <TableHead>Follow-Up Time</TableHead>
+                    <TableHead>Follow-Up Status</TableHead>
+                    <TableHead>Disposition</TableHead>
+                    <TableHead>Updated By</TableHead>
+                    <TableHead>Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {entries.map((entry) => (
+                    <TableRow key={entry.id}>
+                      <TableCell className="font-mono">{entry.customer_phone}</TableCell>
+                      <TableCell>{entry.customer_name || '-'}</TableCell>
+                      <TableCell>{entry.student_id || '-'}</TableCell>
+                      <TableCell>{entry.submitted_by_crm_name || 'Unknown'}</TableCell>
+
+                      {editingId === entry.id ? (
+                        <>
+                          <TableCell>
+                            <Input
+                              type="datetime-local"
+                              value={editData.follow_up_time}
+                              onChange={(e) => setEditData(prev => ({ ...prev, follow_up_time: e.target.value }))}
+                              className="w-[200px]"
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Textarea
+                              value={editData.follow_up_status}
+                              onChange={(e) => setEditData(prev => ({ ...prev, follow_up_status: e.target.value }))}
+                              placeholder="Remarks..."
+                              className="min-w-[180px] min-h-[60px]"
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Select value={editData.disposition} onValueChange={(v) => setEditData(prev => ({ ...prev, disposition: v }))}>
+                              <SelectTrigger className="w-[160px]">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="pending">Pending</SelectItem>
+                                <SelectItem value="interested">Interested</SelectItem>
+                                <SelectItem value="not_interested">Not Interested</SelectItem>
+                                <SelectItem value="dead_case">Dead Case</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell>{entry.updated_by_crm_name || '-'}</TableCell>
+                          <TableCell>
+                            <div className="flex gap-1">
+                              <Button size="sm" variant="default" onClick={saveEdit}><Save className="h-3 w-3" /></Button>
+                              <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}><X className="h-3 w-3" /></Button>
+                            </div>
+                          </TableCell>
+                        </>
+                      ) : (
+                        <>
+                          <TableCell>{entry.follow_up_time ? format(new Date(entry.follow_up_time), 'MMM dd, yyyy HH:mm') : '-'}</TableCell>
+                          <TableCell className="max-w-[200px] truncate">{entry.follow_up_status || '-'}</TableCell>
+                          <TableCell>
+                            <Badge variant={dispositionColor(entry.disposition)}>{dispositionLabel(entry.disposition)}</Badge>
+                          </TableCell>
+                          <TableCell>{entry.updated_by_crm_name || '-'}</TableCell>
+                          <TableCell>
+                            {(canEdit || entry.submitted_by === user?.id) && (
+                              <Button size="sm" variant="ghost" onClick={() => startEdit(entry)}>
+                                <Edit2 className="h-3 w-3" />
+                              </Button>
+                            )}
+                          </TableCell>
+                        </>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
