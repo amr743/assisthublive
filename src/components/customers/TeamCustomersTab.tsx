@@ -309,6 +309,7 @@ export default function TeamCustomersTab() {
                     <TableHead>Consumption Last Month</TableHead>
                       <TableHead>Pool</TableHead>
                      <TableHead>IUR Unit</TableHead>
+                    <TableHead>Booking Status</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
                     <TableHead>Fixed Schedule</TableHead>
