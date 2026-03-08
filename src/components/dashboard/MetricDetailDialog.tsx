@@ -52,6 +52,10 @@ export interface DPRRecord {
   // Referral gaps
   referral_leads_gap?: number;
   referral_paid_gap?: number;
+  // New referral fields
+  referral_submissions?: number;
+  referral_show_up?: number;
+  referral_paid_count?: number;
   // IUR details
   iur_total_students?: number;
   iur_booked_students?: number;
@@ -210,6 +214,52 @@ export function SOPTable({ data }: { data: DPRRecord[] }) {
 }
 
 export function ReferralsTable({ data }: { data: DPRRecord[] }) {
+  // Detect if new referral format is available
+  const hasNewFormat = data.some(d => (d.referral_submissions ?? 0) > 0);
+
+  if (hasNewFormat) {
+    return (
+      <div className="space-y-3">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Agent</TableHead>
+              <TableHead className="text-center">Submissions</TableHead>
+              <TableHead className="text-center">Show Up</TableHead>
+              <TableHead className="text-center">Paid</TableHead>
+              <TableHead className="text-center">Show Up Rate</TableHead>
+              <TableHead className="text-center">Conversion Rate</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.map((d, i) => {
+              const submissions = d.referral_submissions || 0;
+              const showUp = d.referral_show_up || 0;
+              const paid = d.referral_paid_count || 0;
+              const showUpRate = submissions > 0 ? (showUp / submissions) * 100 : 0;
+              const convRate = submissions > 0 ? (paid / submissions) * 100 : 0;
+              return (
+                <TableRow key={i}>
+                  <TableCell className="font-medium text-amber-500">{d.agent_crm_name}</TableCell>
+                  <TableCell className="text-center font-medium">{submissions}</TableCell>
+                  <TableCell className="text-center font-medium">{showUp}</TableCell>
+                  <TableCell className="text-center font-medium">{paid}</TableCell>
+                  <TableCell className={cn("text-center font-medium", getScoreColor(showUpRate, 50))}>
+                    {showUpRate.toFixed(1)}%
+                  </TableCell>
+                  <TableCell className={cn("text-center font-bold", getScoreColor(convRate, 30))}>
+                    {convRate.toFixed(1)}%
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    );
+  }
+
+  // Legacy format fallback
   return (
     <div className="space-y-3">
       <Table>

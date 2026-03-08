@@ -51,13 +51,17 @@ export interface ParsedRow {
   sopRankInTeam?: number;
   sopTotalScore?: number;
   sopAveragePct?: number;
-  // Referral fields
+  // Referral fields (legacy)
   referralLeadsTarget?: number;
   referralLeadsAchieved?: number;
   referralPaidTarget?: number;
   referralPaidAchieved?: number;
   referralLeadsGap?: number;
   referralPaidGap?: number;
+  // Referral fields (new format)
+  referralSubmissions?: number;
+  referralShowUp?: number;
+  referralPaidCount?: number;
   // IUR fields
   iurAchievementPct?: number;
   iurTotalStudents?: number;
@@ -183,9 +187,9 @@ export function useMetricsImport() {
         updateData.sop_avg_ontime_pct = row.sopAvgOntimePct || 0;
       } else if (type === 'referrals') {
         updateData.referral_leads_target = row.referralLeadsTarget || 0;
-        updateData.referral_leads_achieved = row.referralLeadsAchieved || 0;
+        updateData.referral_leads_achieved = row.referralLeadsAchieved || row.referralSubmissions || 0;
         updateData.referral_paid_target = row.referralPaidTarget || 0;
-        updateData.referral_paid_achieved = row.referralPaidAchieved || 0;
+        updateData.referral_paid_achieved = row.referralPaidAchieved || row.referralPaidCount || 0;
       }
 
       if (existing) {
@@ -207,6 +211,9 @@ export function useMetricsImport() {
     if (headerStr.includes('coverage rate') || headerStr.includes('booked student') || headerStr.includes('attended student')) return 'iur';
     if (headerStr.includes('total leads') && (headerStr.includes('>=12') || headerStr.includes('>=1'))) return 'class_consumption';
     if (headerStr.includes('first call') && (headerStr.includes('service warning') || headerStr.includes('on-time'))) return 'sop';
+    // New referral format: per-student rows with attend/pay times
+    if (headerStr.includes('first ft attend time') || headerStr.includes('first normal pay time')) return 'referrals';
+    // Legacy referral format
     if (headerStr.includes('leads target') || headerStr.includes('paid ach') || headerStr.includes('paid target')) return 'referrals';
     return 'unknown';
   }, []);
@@ -270,7 +277,66 @@ export function useMetricsImport() {
         return;
       }
 
-      const parsedRows: ParsedRow[] = rows.map(row => {
+      // Check if new referral format (per-student rows needing aggregation)
+      const isNewReferralFormat = detectedType === 'referrals' && 
+        headers.some(h => h.toLowerCase().includes('first ft attend time'));
+
+      let parsedRows: ParsedRow[];
+
+      if (isNewReferralFormat) {
+        // Aggregate per-student rows by CC agent name
+        const agentMap = new Map<string, { submissions: number; showUp: number; paid: number }>();
+        
+        for (const row of rows) {
+          const ccName = findHeader(row, 'current cc name', 'cc name') || '';
+          const studentId = findHeader(row, 'student id', 'referral student id') || '';
+          if (!ccName || !studentId || ccName.trim() === '' || isSubtotalRow(ccName)) continue;
+          
+          const normalizedCC = ccName.trim();
+          if (!agentMap.has(normalizedCC)) {
+            agentMap.set(normalizedCC, { submissions: 0, showUp: 0, paid: 0 });
+          }
+          const agg = agentMap.get(normalizedCC)!;
+          
+          // Count submission (any non-empty student ID)
+          agg.submissions++;
+          
+          // Count show up: "First FT Attend Time" has valid datetime (not "-", not empty)
+          const attendTime = findHeader(row, 'first ft attend time') || '';
+          const attendStr = String(attendTime).trim();
+          if (attendStr && attendStr !== '-' && attendStr !== '' && /\d{4}/.test(attendStr)) {
+            agg.showUp++;
+          }
+          
+          // Count paid: "First Normal Pay Time" has valid datetime
+          const payTime = findHeader(row, 'first normal pay time') || '';
+          const payStr = String(payTime).trim();
+          if (payStr && payStr !== '-' && payStr !== '' && /\d{4}/.test(payStr)) {
+            agg.paid++;
+          }
+        }
+        
+        // Convert aggregated data into ParsedRows
+        parsedRows = Array.from(agentMap.entries()).map(([ccName, agg]) => {
+          const matchedProfile = matchCrmName(ccName, profileList);
+          return {
+            crmName: ccName,
+            teamName: '',
+            matchedUserId: matchedProfile?.user_id || null,
+            matchedProfileName: matchedProfile?.name || null,
+            matchStatus: matchedProfile ? 'matched' as const : 'unmatched' as const,
+            rawData: { _isNewReferralFormat: true },
+            referralSubmissions: agg.submissions,
+            referralShowUp: agg.showUp,
+            referralPaidCount: agg.paid,
+            // Backward compat
+            referralLeadsAchieved: agg.submissions,
+            referralPaidAchieved: agg.paid,
+          };
+        });
+      } else {
+        // Original per-agent row parsing
+        parsedRows = rows.map(row => {
         let crmName = '';
         let teamName = '';
 
@@ -338,12 +404,20 @@ export function useMetricsImport() {
           const validPcts = [parsedRow.sopFirstCallPct, parsedRow.sopAbsencePct, parsedRow.sopClassInterruptionPct].filter(p => p !== undefined) as number[];
           parsedRow.sopAveragePct = validPcts.length > 0 ? validPcts.reduce((a, b) => a + b, 0) / validPcts.length : undefined;
         } else if (detectedType === 'referrals') {
-          parsedRow.referralLeadsTarget = parseNumeric(findHeader(row, 'leads target'));
-          parsedRow.referralLeadsAchieved = parseNumeric(findHeader(row, 'leads ach'));
-          parsedRow.referralPaidTarget = parseNumeric(findHeader(row, 'paid target'));
-          parsedRow.referralPaidAchieved = parseNumeric(findHeader(row, 'paid ach'));
-          parsedRow.referralLeadsGap = parseNumeric(findHeader(row, 'leads gap'));
-          parsedRow.referralPaidGap = parseNumeric(findHeader(row, 'paid gap'));
+          // Check if this is new format (per-student rows) or legacy format
+          const hasNewFormat = headers.some(h => h.toLowerCase().includes('first ft attend time'));
+          if (hasNewFormat) {
+            // New format: raw row data will be aggregated after mapping
+            // Store raw values for aggregation step
+            parsedRow.rawData._isNewReferralFormat = true;
+          } else {
+            parsedRow.referralLeadsTarget = parseNumeric(findHeader(row, 'leads target'));
+            parsedRow.referralLeadsAchieved = parseNumeric(findHeader(row, 'leads ach'));
+            parsedRow.referralPaidTarget = parseNumeric(findHeader(row, 'paid target'));
+            parsedRow.referralPaidAchieved = parseNumeric(findHeader(row, 'paid ach'));
+            parsedRow.referralLeadsGap = parseNumeric(findHeader(row, 'leads gap'));
+            parsedRow.referralPaidGap = parseNumeric(findHeader(row, 'paid gap'));
+          }
         } else if (detectedType === 'iur') {
           parsedRow.iurTotalStudents = parseNumeric(findHeader(row, 'total student'));
           parsedRow.iurBookedStudents = parseNumeric(findHeader(row, 'booked student'));
@@ -364,6 +438,7 @@ export function useMetricsImport() {
 
         return parsedRow;
       }).filter(row => row.crmName && row.crmName.trim() !== '' && !isSubtotalRow(row.crmName));
+      } // end else (original per-agent parsing)
 
       setParsedData(parsedRows);
       setIsLoading(false);
@@ -455,10 +530,15 @@ export function useMetricsImport() {
           baseData.sop_total_score = row.sopTotalScore || 0;
           baseData.sop_average_pct = row.sopAveragePct || 0;
         } else if (importType === 'referrals') {
+          // New referral format fields
+          baseData.referral_submissions = row.referralSubmissions || 0;
+          baseData.referral_show_up = row.referralShowUp || 0;
+          baseData.referral_paid_count = row.referralPaidCount || 0;
+          // Backward compat
+          baseData.referral_leads_achieved = row.referralLeadsAchieved || row.referralSubmissions || 0;
+          baseData.referral_paid_achieved = row.referralPaidAchieved || row.referralPaidCount || 0;
           baseData.referral_leads_target = row.referralLeadsTarget || 0;
-          baseData.referral_leads_achieved = row.referralLeadsAchieved || 0;
           baseData.referral_paid_target = row.referralPaidTarget || 0;
-          baseData.referral_paid_achieved = row.referralPaidAchieved || 0;
           baseData.referral_leads_gap = row.referralLeadsGap || 0;
           baseData.referral_paid_gap = row.referralPaidGap || 0;
         } else if (importType === 'iur') {
