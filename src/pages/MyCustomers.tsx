@@ -41,6 +41,7 @@ interface CustomerRow {
   has_fixed_schedule?: boolean;
   freeze_months?: string[];
   iur_unit?: string | null;
+  iur_booking_status?: string | null;
 }
 
 const isIncomplete = (c: CustomerRow) =>
