@@ -382,6 +382,7 @@ export default function MyCustomers() {
                     </TableHead>
                      <TableHead>Pool</TableHead>
                      <TableHead>IUR Unit</TableHead>
+                     <TableHead>Booking Status</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
                     <TableHead>Fixed Schedule</TableHead>
