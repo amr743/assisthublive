@@ -41,6 +41,7 @@ interface CustomerRow {
   has_fixed_schedule?: boolean;
   freeze_months?: string[];
   iur_unit?: string | null;
+  iur_booking_status?: string | null;
 }
 
 const isIncomplete = (c: CustomerRow) =>
@@ -93,7 +94,7 @@ export default function MyCustomers() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, registration_date')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date')
         .order('updated_at', { ascending: false })
         .limit(500);
 
@@ -381,6 +382,7 @@ export default function MyCustomers() {
                     </TableHead>
                      <TableHead>Pool</TableHead>
                      <TableHead>IUR Unit</TableHead>
+                     <TableHead>Booking Status</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
                     <TableHead>Fixed Schedule</TableHead>
@@ -418,9 +420,20 @@ export default function MyCustomers() {
                       <TableCell>{customer.class_consumption_last_month ?? '—'}</TableCell>
                        <TableCell><PoolBadge registrationDate={customer.registration_date} /></TableCell>
                        <TableCell>
-                         {customer.iur_unit ? (
+                        {customer.iur_unit ? (
                           <Badge variant="outline" className="text-xs">{customer.iur_unit}</Badge>
                         ) : '—'}
+                      </TableCell>
+                      <TableCell>
+                        {customer.iur_booking_status ? (() => {
+                          const s = customer.iur_booking_status!.toLowerCase();
+                          const colorClass = s.includes('attend') ? 'bg-green-500/10 text-green-600 border-green-500/30'
+                            : s.includes('open') ? 'bg-blue-500/10 text-blue-600 border-blue-500/30'
+                            : s.includes('cancel') ? 'bg-destructive/10 text-destructive border-destructive/30'
+                            : s.includes('absent') ? 'bg-amber-500/10 text-amber-600 border-amber-500/30'
+                            : 'bg-muted text-muted-foreground';
+                          return <Badge variant="outline" className={`text-[10px] ${colorClass}`}>{customer.iur_booking_status}</Badge>;
+                        })() : '—'}
                       </TableCell>
                       <TableCell>
                         {customer.follow_up_plan ? (

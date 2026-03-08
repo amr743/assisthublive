@@ -1,0 +1,1 @@
+ALTER TABLE public.customers ADD COLUMN iur_booking_status TEXT DEFAULT NULL;

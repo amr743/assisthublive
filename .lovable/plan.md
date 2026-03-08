@@ -1,40 +1,54 @@
 
 
-# Plan: Add IUR Booking Status from Import to My Customers
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Summary
-Extract the `overall_booking_status` column (column F) from the IUR report sheet "明细表_海外IUR_New" (Page 2) during import, store it on each customer record, and display it in the My Customers table when the IUR filter card is active.
+## What Changes
 
-## Database Change
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-Add a new column `iur_booking_status` to the `customers` table:
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-```sql
-ALTER TABLE public.customers 
-ADD COLUMN iur_booking_status TEXT DEFAULT NULL;
-```
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-No RLS changes needed -- existing policies on `customers` already cover this.
+**Files to change:**
 
-## IUR Importer Update (`src/components/sharepoint/IURImporter.tsx`)
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-1. Add `iur_booking_status` to the `IURRecord` interface (alongside `student_id` and `iur_unit`).
-2. Update `parseIURData` to extract `overall_booking_status` using `findValue` with keys like `overallbookingstatus`, `overall_booking_status`.
-3. Update the import loop to write `iur_booking_status` alongside `iur_unit` in the `.update()` call.
-4. Update preview to show the booking status badge per record.
+### 2. Detailed changes in Planner.tsx
 
-## My Customers Page Update (`src/pages/MyCustomers.tsx`)
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-1. Add `iur_booking_status` to the `CustomerRow` interface and the Supabase `.select()` query.
-2. Add a new "Booking Status" column in the table, visible for all rows (shows data when available, "—" otherwise). This column is especially useful when the IUR card filter is active.
-3. Display the status as a color-coded badge:
-   - **opening** -- blue
-   - **attended** -- green
-   - **cancelled** -- red
-   - **student absent** -- amber
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-## Files Modified
-- **Migration**: New migration adding `iur_booking_status` column to `customers`
-- `src/components/sharepoint/IURImporter.tsx` -- parse + import the new field
-- `src/pages/MyCustomers.tsx` -- fetch + display the new column
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 

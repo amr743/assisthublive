@@ -14,6 +14,7 @@ interface IURRecord {
   student_id: string;
   iur_unit: string;
   cm_name?: string;
+  iur_booking_status?: string;
 }
 
 interface IURImportResult {
@@ -53,6 +54,15 @@ function parseIURData(data: Record<string, any>[]): IURRecord[] {
       'lpemployee', 'lpname', 'CM Name', 'CM',
       'username', 'user_name', 'User Name',
     ]),
+    iur_booking_status: findValue(row, [
+      'overallbookingstatus', 'overall_booking_status', 'Overall Booking Status',
+      'bookingstatus', 'booking_status', 'Booking Status',
+      'overall booking status',
+    ]) ? String(findValue(row, [
+      'overallbookingstatus', 'overall_booking_status', 'Overall Booking Status',
+      'bookingstatus', 'booking_status', 'Booking Status',
+      'overall booking status',
+    ])).trim() : undefined,
   })).filter(r => r.student_id && r.iur_unit);
 }
 
@@ -205,9 +215,13 @@ export function IURImporter() {
           }
 
           for (const cust of existing) {
+              const updatePayload: Record<string, any> = { iur_unit: record.iur_unit };
+              if (record.iur_booking_status) {
+                updatePayload.iur_booking_status = record.iur_booking_status;
+              }
               const { error: updateErr } = await supabase
                 .from('customers')
-                .update({ iur_unit: record.iur_unit })
+                .update(updatePayload)
                 .eq('id', cust.id);
 
             if (updateErr) {
@@ -332,7 +346,12 @@ export function IURImporter() {
                       <p className="font-medium text-sm">{rec.student_id}</p>
                       <p className="text-xs text-muted-foreground">CM: {rec.cm_name || 'N/A'}</p>
                     </div>
-                    <Badge variant="outline">{rec.iur_unit}</Badge>
+                    <div className="flex items-center gap-1">
+                      <Badge variant="outline">{rec.iur_unit}</Badge>
+                      {rec.iur_booking_status && (
+                        <Badge variant="secondary" className="text-[10px]">{rec.iur_booking_status}</Badge>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
