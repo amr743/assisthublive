@@ -530,10 +530,15 @@ export function useMetricsImport() {
           baseData.sop_total_score = row.sopTotalScore || 0;
           baseData.sop_average_pct = row.sopAveragePct || 0;
         } else if (importType === 'referrals') {
+          // New referral format fields
+          baseData.referral_submissions = row.referralSubmissions || 0;
+          baseData.referral_show_up = row.referralShowUp || 0;
+          baseData.referral_paid_count = row.referralPaidCount || 0;
+          // Backward compat
+          baseData.referral_leads_achieved = row.referralLeadsAchieved || row.referralSubmissions || 0;
+          baseData.referral_paid_achieved = row.referralPaidAchieved || row.referralPaidCount || 0;
           baseData.referral_leads_target = row.referralLeadsTarget || 0;
-          baseData.referral_leads_achieved = row.referralLeadsAchieved || 0;
           baseData.referral_paid_target = row.referralPaidTarget || 0;
-          baseData.referral_paid_achieved = row.referralPaidAchieved || 0;
           baseData.referral_leads_gap = row.referralLeadsGap || 0;
           baseData.referral_paid_gap = row.referralPaidGap || 0;
         } else if (importType === 'iur') {
