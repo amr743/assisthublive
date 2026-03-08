@@ -36,6 +36,7 @@ export const TAB_ACCESS: Record<string, AppRole[]> = {
   'system-settings': ALL_STANDARD_ROLES,
   'sharepoint-database': ['admin'],
   'intensive-unit-review': ALL_STANDARD_ROLES,
+  'referral-followup-bank': ALL_STANDARD_ROLES,
 };
 
 export const ROUTE_ROLE_ACCESS: Record<string, AppRole[]> = {
