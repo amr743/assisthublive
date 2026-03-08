@@ -224,6 +224,10 @@ export default function MetricsDashboard() {
           <ProductivityKPIView />
         </TabsContent>
 
+        <TabsContent value="referral-followup">
+          <ReferralFollowUpBank />
+        </TabsContent>
+
         {canViewHistory && (
           <TabsContent value="history">
             <DPRHistoryExport />
