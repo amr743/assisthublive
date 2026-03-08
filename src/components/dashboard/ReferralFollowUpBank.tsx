@@ -11,8 +11,9 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X } from 'lucide-react';
+import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X, Download } from 'lucide-react';
 import { format } from 'date-fns';
+import * as XLSX from 'xlsx';
 
 interface FollowUpEntry {
   id: string;
@@ -195,6 +196,26 @@ export function ReferralFollowUpBank() {
     }
   };
 
+  const handleExportReport = () => {
+    if (entries.length === 0) { toast.error('No entries to export'); return; }
+    const rows = entries.map((e) => ({
+      'Phone': e.customer_phone,
+      'Customer Name': e.customer_name || '',
+      'Student ID': e.student_id || '',
+      'Submitted By': e.submitted_by_crm_name || '',
+      'Follow-Up Time': e.follow_up_time ? format(new Date(e.follow_up_time), 'yyyy-MM-dd HH:mm') : '',
+      'Follow-Up Status': e.follow_up_status || '',
+      'Disposition': dispositionLabel(e.disposition),
+      'Updated By': e.updated_by_crm_name || '',
+      'Submitted At': format(new Date(e.created_at), 'yyyy-MM-dd HH:mm'),
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Referral Follow Up Bank');
+    XLSX.writeFile(wb, `Referral_FollowUp_Bank_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
+    toast.success('Report exported');
+  };
+
   return (
     <div className="space-y-6">
       {/* Submit New Entry */}
@@ -268,12 +289,18 @@ export function ReferralFollowUpBank() {
 
       {/* Entries Table */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="flex items-center gap-2">
             <Clock className="h-5 w-5" />
             Referral Follow-Up Entries
             <Badge variant="outline" className="ml-2">{entries.length}</Badge>
           </CardTitle>
+          {isManager && entries.length > 0 && (
+            <Button variant="outline" size="sm" onClick={handleExportReport}>
+              <Download className="h-4 w-4 mr-2" />
+              Export Report
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           {loading ? (
