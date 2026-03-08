@@ -32,6 +32,7 @@ interface LeadRow {
   customer_id?: string | null;
   has_fixed_schedule?: boolean;
   iur_unit?: string | null;
+  iur_booking_status?: string | null;
   freeze_months?: string[];
   class_consumption_pct?: number | null;
   customer_class_consumption_last_month?: number | null;
