@@ -34,6 +34,7 @@ const SharePointDatabase = lazy(() => import('./pages/SharePointDatabase'));
 const MyCustomers = lazy(() => import('./pages/MyCustomers'));
 const TeamChat = lazy(() => import('./pages/TeamChat'));
 const IntensiveUnitReview = lazy(() => import('./pages/IntensiveUnitReview'));
+const ReferralFollowUpBankPage = lazy(() => import('./pages/ReferralFollowUpBankPage'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const queryClient = new QueryClient();
