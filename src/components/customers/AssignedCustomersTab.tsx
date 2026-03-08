@@ -32,6 +32,7 @@ interface LeadRow {
   customer_id?: string | null;
   has_fixed_schedule?: boolean;
   iur_unit?: string | null;
+  iur_booking_status?: string | null;
   freeze_months?: string[];
   class_consumption_pct?: number | null;
   customer_class_consumption_last_month?: number | null;
@@ -93,7 +94,7 @@ export default function AssignedCustomersTab() {
       const studentIds = rawLeads.map(l => l.student_id);
       const { data: customersData } = await supabase
         .from('customers')
-        .select('id, student_id, name, has_fixed_schedule, iur_unit, freeze_months, class_consumption_pct, class_consumption_last_month, follow_up_plan, follow_up_day, potential, updated_at')
+        .select('id, student_id, name, has_fixed_schedule, iur_unit, iur_booking_status, freeze_months, class_consumption_pct, class_consumption_last_month, follow_up_plan, follow_up_day, potential, updated_at')
         .in('student_id', studentIds);
 
       const customerMap: Record<string, any> = {};
@@ -107,6 +108,7 @@ export default function AssignedCustomersTab() {
         customer_name: customerMap[l.student_id]?.name ?? null,
         has_fixed_schedule: customerMap[l.student_id]?.has_fixed_schedule ?? false,
         iur_unit: customerMap[l.student_id]?.iur_unit ?? null,
+        iur_booking_status: customerMap[l.student_id]?.iur_booking_status ?? null,
         freeze_months: customerMap[l.student_id]?.freeze_months ?? [],
         class_consumption_pct: customerMap[l.student_id]?.class_consumption_pct ?? null,
         customer_class_consumption_last_month: customerMap[l.student_id]?.class_consumption_last_month ?? null,
@@ -286,6 +288,7 @@ export default function AssignedCustomersTab() {
                     </TableHead>
                       <TableHead>Pool</TableHead>
                      <TableHead>IUR Unit</TableHead>
+                    <TableHead>Booking Status</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
                     <TableHead>Fixed Schedule</TableHead>
@@ -316,6 +319,17 @@ export default function AssignedCustomersTab() {
                          {lead.iur_unit ? (
                           <Badge variant="outline" className="text-xs">{lead.iur_unit}</Badge>
                         ) : '—'}
+                       </TableCell>
+                      <TableCell>
+                        {lead.iur_booking_status ? (() => {
+                          const s = lead.iur_booking_status!.toLowerCase();
+                          const colorClass = s.includes('attend') ? 'bg-green-500/10 text-green-600 border-green-500/30'
+                            : s.includes('open') ? 'bg-blue-500/10 text-blue-600 border-blue-500/30'
+                            : s.includes('cancel') ? 'bg-destructive/10 text-destructive border-destructive/30'
+                            : s.includes('absent') ? 'bg-amber-500/10 text-amber-600 border-amber-500/30'
+                            : 'bg-muted text-muted-foreground';
+                          return <Badge variant="outline" className={`text-[10px] ${colorClass}`}>{lead.iur_booking_status}</Badge>;
+                        })() : '—'}
                       </TableCell>
                       <TableCell>
                         {lead.follow_up_plan ? (
