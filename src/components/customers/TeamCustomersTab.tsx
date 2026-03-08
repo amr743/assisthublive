@@ -35,6 +35,7 @@ interface CustomerRow {
   has_fixed_schedule?: boolean;
   freeze_months?: string[];
   iur_unit?: string | null;
+  iur_booking_status?: string | null;
   lp_name?: string | null;
   registration_date?: string | null;
 }
