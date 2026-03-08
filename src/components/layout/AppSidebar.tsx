@@ -19,6 +19,7 @@ import {
   Shield,
   Contact,
   ClipboardList,
+  PhoneIncoming,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
