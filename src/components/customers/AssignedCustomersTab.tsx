@@ -108,6 +108,7 @@ export default function AssignedCustomersTab() {
         customer_name: customerMap[l.student_id]?.name ?? null,
         has_fixed_schedule: customerMap[l.student_id]?.has_fixed_schedule ?? false,
         iur_unit: customerMap[l.student_id]?.iur_unit ?? null,
+        iur_booking_status: customerMap[l.student_id]?.iur_booking_status ?? null,
         freeze_months: customerMap[l.student_id]?.freeze_months ?? [],
         class_consumption_pct: customerMap[l.student_id]?.class_consumption_pct ?? null,
         customer_class_consumption_last_month: customerMap[l.student_id]?.class_consumption_last_month ?? null,
