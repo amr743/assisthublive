@@ -2,8 +2,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { calculateSOPTotalScore } from './SOPBreakdownCard';
+import { useAuth } from '@/contexts/AuthContext';
+import * as XLSX from 'xlsx';
 
 export interface DPRRecord {
   agent_crm_name: string;
@@ -214,12 +218,62 @@ export function SOPTable({ data }: { data: DPRRecord[] }) {
 }
 
 export function ReferralsTable({ data }: { data: DPRRecord[] }) {
+  const { role } = useAuth();
   // Detect if new referral format is available
   const hasNewFormat = data.some(d => (d.referral_submissions ?? 0) > 0);
+  const canExport = ['team_leader', 'operation_manager', 'business_line_manager', 'admin', 'quality', 'lnd_management'].includes(role);
+
+  const handleExportReferral = () => {
+    const rows = data.map(d => {
+      const submissions = d.referral_submissions || 0;
+      const showUp = d.referral_show_up || 0;
+      const paid = d.referral_paid_count || 0;
+      const showUpRate = submissions > 0 ? ((showUp / submissions) * 100) : 0;
+      const convRate = submissions > 0 ? ((paid / submissions) * 100) : 0;
+      return {
+        'Agent': d.agent_crm_name,
+        'Submissions': submissions,
+        'Show Up': showUp,
+        'Paid': paid,
+        'Show Up Rate (%)': Number(showUpRate.toFixed(1)),
+        'Conversion Rate (%)': Number(convRate.toFixed(1)),
+      };
+    });
+
+    // Add totals row
+    const totals = rows.reduce((acc, r) => ({
+      submissions: acc.submissions + (r['Submissions'] || 0),
+      showUp: acc.showUp + (r['Show Up'] || 0),
+      paid: acc.paid + (r['Paid'] || 0),
+    }), { submissions: 0, showUp: 0, paid: 0 });
+
+    rows.push({
+      'Agent': 'TOTAL',
+      'Submissions': totals.submissions,
+      'Show Up': totals.showUp,
+      'Paid': totals.paid,
+      'Show Up Rate (%)': totals.submissions > 0 ? Number(((totals.showUp / totals.submissions) * 100).toFixed(1)) : 0,
+      'Conversion Rate (%)': totals.submissions > 0 ? Number(((totals.paid / totals.submissions) * 100).toFixed(1)) : 0,
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Referral Report');
+    const dateStr = new Date().toISOString().split('T')[0];
+    XLSX.writeFile(wb, `Referral_Report_${dateStr}.xlsx`);
+  };
 
   if (hasNewFormat) {
     return (
       <div className="space-y-3">
+        {canExport && (
+          <div className="flex justify-end">
+            <Button variant="outline" size="sm" onClick={handleExportReferral}>
+              <Download className="h-4 w-4 mr-2" />
+              Export Referral Report
+            </Button>
+          </div>
+        )}
         <Table>
           <TableHeader>
             <TableRow>
