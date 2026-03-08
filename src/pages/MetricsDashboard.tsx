@@ -145,6 +145,9 @@ export default function MetricsDashboard() {
           <TabsContent value="productivity">
             <ProductivityKPIView />
           </TabsContent>
+          <TabsContent value="referral-followup">
+            <ReferralFollowUpBank />
+          </TabsContent>
         </Tabs>
       </div>
     );
