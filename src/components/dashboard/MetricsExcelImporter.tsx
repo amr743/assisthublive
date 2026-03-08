@@ -140,6 +140,11 @@ export function MetricsExcelImporter({ open, onOpenChange, onImportComplete }: M
       return `FC: ${row.sopFirstCallPct?.toFixed(1) || 0}%, Total: ${row.sopTotalScore?.toFixed(1) || 0}`;
     }
     if (importType === 'referrals') {
+      if (row.referralSubmissions !== undefined) {
+        const showUpRate = row.referralSubmissions > 0 ? ((row.referralShowUp || 0) / row.referralSubmissions * 100).toFixed(1) : '0.0';
+        const convRate = row.referralSubmissions > 0 ? ((row.referralPaidCount || 0) / row.referralSubmissions * 100).toFixed(1) : '0.0';
+        return `Sub: ${row.referralSubmissions}, Show: ${row.referralShowUp || 0}, Paid: ${row.referralPaidCount || 0}, Conv: ${convRate}%`;
+      }
       return `Leads: ${row.referralLeadsAchieved || 0}/${row.referralLeadsTarget || 0}, Paid: ${row.referralPaidAchieved || 0}/${row.referralPaidTarget || 0}`;
     }
     if (importType === 'iur') {
