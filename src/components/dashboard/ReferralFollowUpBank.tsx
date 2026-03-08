@@ -11,8 +11,9 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X } from 'lucide-react';
+import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X, Download } from 'lucide-react';
 import { format } from 'date-fns';
+import * as XLSX from 'xlsx';
 
 interface FollowUpEntry {
   id: string;
