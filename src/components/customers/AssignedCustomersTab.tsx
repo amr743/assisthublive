@@ -94,7 +94,7 @@ export default function AssignedCustomersTab() {
       const studentIds = rawLeads.map(l => l.student_id);
       const { data: customersData } = await supabase
         .from('customers')
-        .select('id, student_id, name, has_fixed_schedule, iur_unit, freeze_months, class_consumption_pct, class_consumption_last_month, follow_up_plan, follow_up_day, potential, updated_at')
+        .select('id, student_id, name, has_fixed_schedule, iur_unit, iur_booking_status, freeze_months, class_consumption_pct, class_consumption_last_month, follow_up_plan, follow_up_day, potential, updated_at')
         .in('student_id', studentIds);
 
       const customerMap: Record<string, any> = {};
