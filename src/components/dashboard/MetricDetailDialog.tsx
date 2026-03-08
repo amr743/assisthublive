@@ -52,6 +52,10 @@ export interface DPRRecord {
   // Referral gaps
   referral_leads_gap?: number;
   referral_paid_gap?: number;
+  // New referral fields
+  referral_submissions?: number;
+  referral_show_up?: number;
+  referral_paid_count?: number;
   // IUR details
   iur_total_students?: number;
   iur_booked_students?: number;
