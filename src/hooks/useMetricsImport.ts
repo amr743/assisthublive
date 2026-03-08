@@ -288,7 +288,7 @@ export function useMetricsImport() {
         const agentMap = new Map<string, { submissions: number; showUp: number; paid: number }>();
         
         for (const row of rows) {
-          const ccName = findHeader(row, 'current cc name', 'cc name') || '';
+          const ccName = findHeader(row, 'lp name', 'current cc name', 'cc name') || '';
           const studentId = findHeader(row, 'student id', 'referral student id') || '';
           if (!ccName || !studentId || ccName.trim() === '' || isSubtotalRow(ccName)) continue;
           
