@@ -36,6 +36,7 @@ export const TAB_ACCESS: Record<string, AppRole[]> = {
   'system-settings': ALL_STANDARD_ROLES,
   'sharepoint-database': ['admin'],
   'intensive-unit-review': ALL_STANDARD_ROLES,
+  'referral-followup-bank': ALL_STANDARD_ROLES,
 };
 
 export const ROUTE_ROLE_ACCESS: Record<string, AppRole[]> = {
@@ -59,6 +60,7 @@ export const ROUTE_ROLE_ACCESS: Record<string, AppRole[]> = {
   '/sharepoint-database': TAB_ACCESS['sharepoint-database'],
   '/admin': TAB_ACCESS['admin-dashboard'],
   '/intensive-unit-review': TAB_ACCESS['intensive-unit-review'],
+  '/referral-followup-bank': TAB_ACCESS['referral-followup-bank'],
 };
 
 export const canAccessByRole = (role: AppRole, allowedRoles?: AppRole[]) => {

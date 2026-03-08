@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3, Upload, Settings, History, TrendingUp, PhoneCall } from 'lucide-react';
+import { BarChart3, Upload, Settings, History, TrendingUp } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
@@ -15,7 +15,6 @@ import { ProductivityKPIView } from '@/components/dashboard/ProductivityKPIView'
 import { KPITargetSettings } from '@/components/dashboard/KPITargetSettings';
 import { DPRHistoryExport } from '@/components/dashboard/DPRHistoryExport';
 import { KPITargetTrendsChart } from '@/components/dashboard/KPITargetTrendsChart';
-import { ReferralFollowUpBank } from '@/components/dashboard/ReferralFollowUpBank';
 
 export default function MetricsDashboard() {
   const { role } = useAuth();
@@ -45,21 +44,7 @@ export default function MetricsDashboard() {
           </div>
           <StatusSelector />
         </div>
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="performance">My Performance</TabsTrigger>
-            <TabsTrigger value="referral-followup">
-              <PhoneCall className="h-4 w-4 mr-1" />
-              Referral Follow Up Bank
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="performance">
-            <AgentMetricsView />
-          </TabsContent>
-          <TabsContent value="referral-followup">
-            <ReferralFollowUpBank />
-          </TabsContent>
-        </Tabs>
+        <AgentMetricsView />
       </div>
     );
   }
@@ -80,10 +65,6 @@ export default function MetricsDashboard() {
           <TabsList>
             <TabsTrigger value="performance">My Performance</TabsTrigger>
             <TabsTrigger value="small-team">My Small Team</TabsTrigger>
-            <TabsTrigger value="referral-followup">
-              <PhoneCall className="h-4 w-4 mr-1" />
-              Referral Follow Up Bank
-            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="performance">
@@ -92,9 +73,6 @@ export default function MetricsDashboard() {
 
           <TabsContent value="small-team">
             <SmallTeamView />
-          </TabsContent>
-          <TabsContent value="referral-followup">
-            <ReferralFollowUpBank />
           </TabsContent>
         </Tabs>
       </div>
@@ -124,10 +102,6 @@ export default function MetricsDashboard() {
             <TabsTrigger value="leadership">Leadership Dashboard</TabsTrigger>
             <TabsTrigger value="conformance">Conformance</TabsTrigger>
             <TabsTrigger value="productivity">Productivity</TabsTrigger>
-            <TabsTrigger value="referral-followup">
-              <PhoneCall className="h-4 w-4 mr-1" />
-              Referral Follow Up Bank
-            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="performance">
@@ -144,9 +118,6 @@ export default function MetricsDashboard() {
 
           <TabsContent value="productivity">
             <ProductivityKPIView />
-          </TabsContent>
-          <TabsContent value="referral-followup">
-            <ReferralFollowUpBank />
           </TabsContent>
         </Tabs>
       </div>
@@ -184,10 +155,6 @@ export default function MetricsDashboard() {
           <TabsTrigger value="leadership">Leadership Dashboard</TabsTrigger>
           <TabsTrigger value="conformance">Conformance</TabsTrigger>
           <TabsTrigger value="productivity">Productivity</TabsTrigger>
-          <TabsTrigger value="referral-followup">
-            <PhoneCall className="h-4 w-4 mr-1" />
-            Referral Follow Up Bank
-          </TabsTrigger>
           {canViewHistory && (
             <TabsTrigger value="history">
               <History className="h-4 w-4 mr-1" />
@@ -222,10 +189,6 @@ export default function MetricsDashboard() {
 
         <TabsContent value="productivity">
           <ProductivityKPIView />
-        </TabsContent>
-
-        <TabsContent value="referral-followup">
-          <ReferralFollowUpBank />
         </TabsContent>
 
         {canViewHistory && (

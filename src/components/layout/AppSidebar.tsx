@@ -19,6 +19,7 @@ import {
   Shield,
   Contact,
   ClipboardList,
+  PhoneIncoming,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -84,6 +85,7 @@ const navTranslationKeys: Record<string, string> = {
   'system-settings': 'nav.systemSettings',
   'sharepoint-database': 'nav.sharepointDatabase',
   'intensive-unit-review': 'nav.intensiveUnitReview',
+  'referral-followup-bank': 'nav.referralFollowUpBank',
 };
 
 interface NavItem {
@@ -102,6 +104,7 @@ const mainNavItems: NavItem[] = [
   { title: 'Monitor', url: '/monitor', icon: Monitor, slug: 'monitor' },
   { title: 'Metrics Dashboard', url: '/metrics-dashboard', icon: BarChart3, slug: 'metrics-dashboard' },
   { title: 'Web Rater', url: '/web-rater', icon: Star, slug: 'web-rater' },
+  { title: 'Referral Follow Up Bank', url: '/referral-followup-bank', icon: PhoneIncoming, slug: 'referral-followup-bank' },
   { title: 'Coaching Hub', url: '/coaching-hub', icon: Heart, slug: 'coaching-hub' },
   { 
     title: 'Tickets', 
