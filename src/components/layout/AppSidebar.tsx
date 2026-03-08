@@ -85,6 +85,7 @@ const navTranslationKeys: Record<string, string> = {
   'system-settings': 'nav.systemSettings',
   'sharepoint-database': 'nav.sharepointDatabase',
   'intensive-unit-review': 'nav.intensiveUnitReview',
+  'referral-followup-bank': 'nav.referralFollowUpBank',
 };
 
 interface NavItem {
