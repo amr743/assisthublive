@@ -39,7 +39,8 @@ interface AccessGrant {
 }
 
 export function ReferralFollowUpBank() {
-  const { user, role, crmName } = useAuth();
+  const { user, role, profile } = useAuth();
+  const crmName = profile?.crm_name;
   const [entries, setEntries] = useState<FollowUpEntry[]>([]);
   const [accessGrants, setAccessGrants] = useState<AccessGrant[]>([]);
   const [loading, setLoading] = useState(true);
