@@ -288,6 +288,7 @@ export default function AssignedCustomersTab() {
                     </TableHead>
                       <TableHead>Pool</TableHead>
                      <TableHead>IUR Unit</TableHead>
+                    <TableHead>Booking Status</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Potential</TableHead>
                     <TableHead>Fixed Schedule</TableHead>
