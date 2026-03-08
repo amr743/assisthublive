@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
 
 /**
  * Schedules client-side notifications at actual task start and end times.
@@ -8,6 +9,11 @@ import { useAuth } from '@/contexts/AuthContext';
  * When scheduled_time + duration arrives → inserts a "task_due" notification.
  * The existing realtime subscription in NotificationBell picks up the INSERT
  * and plays the alarm sound.
+ *
+ * Key fixes:
+ * - Queries tasks via plan_date (not created_at) so plans published yesterday for today still fire.
+ * - Respects the alarm_enabled flag on each task.
+ * - Shows a visual toast fallback so alerts are never missed even without sound.
  */
 export function useTaskTimeAlerts() {
   const { user } = useAuth();
@@ -28,18 +34,31 @@ export function useTaskTimeAlerts() {
       const today = new Date().toISOString().split('T')[0];
       const now = new Date();
 
+      // 1. Get today's plans for this user
+      const { data: plans } = await supabase
+        .from('daily_game_plans')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('plan_date', today);
+
+      if (!plans || plans.length === 0) return;
+
+      const planIds = plans.map(p => p.id);
+
+      // 2. Get incomplete tasks from today's plans that have a scheduled time
       const { data: tasks } = await supabase
         .from('game_plan_tasks')
-        .select('id, title, user_id, scheduled_time, estimated_duration_minutes, status')
+        .select('id, title, user_id, scheduled_time, estimated_duration_minutes, status, alarm_enabled')
         .eq('user_id', user.id)
-        .neq('status', 'completed')
-        .gte('created_at', `${today}T00:00:00`)
-        .lte('created_at', `${today}T23:59:59`);
+        .in('plan_id', planIds)
+        .neq('status', 'completed');
 
       if (!tasks || tasks.length === 0) return;
 
       for (const task of tasks) {
         if (!task.scheduled_time) continue;
+        // Respect alarm_enabled flag — skip if explicitly disabled
+        if (task.alarm_enabled === false) continue;
 
         const [sh, sm] = task.scheduled_time.split(':').map(Number);
         const startTime = new Date(`${today}T${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}:00`);
@@ -54,6 +73,11 @@ export function useTaskTimeAlerts() {
           const delay = startTime.getTime() - now.getTime();
           const timer = setTimeout(async () => {
             firedRef.current.add(startKey);
+            // Visual toast fallback (works without AudioContext)
+            toast.warning(`⏰ Time to start: ${task.title}`, {
+              description: 'Your scheduled task is starting now. Press Start to begin.',
+              duration: 10000,
+            });
             await supabase.from('notifications').insert({
               user_id: user.id,
               title: `⏰ Time to start: ${task.title}`,
@@ -66,11 +90,16 @@ export function useTaskTimeAlerts() {
           timersRef.current.push(timer);
         }
 
-        // Schedule end alert (alert before expected end time)
+        // Schedule end alert (alert when expected end time arrives)
         if (task.status !== 'completed' && endTime > now && !firedRef.current.has(endKey)) {
           const delay = endTime.getTime() - now.getTime();
           const timer = setTimeout(async () => {
             firedRef.current.add(endKey);
+            // Visual toast fallback
+            toast.warning(`⏰ Task due now: ${task.title}`, {
+              description: 'This task was expected to finish by now. Mark it complete or review.',
+              duration: 10000,
+            });
             await supabase.from('notifications').insert({
               user_id: user.id,
               title: `⏰ Task due now: ${task.title}`,
