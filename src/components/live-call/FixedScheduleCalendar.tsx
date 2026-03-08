@@ -1,13 +1,18 @@
 import { useState, useEffect, useMemo } from 'react';
+import { format } from 'date-fns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, X, Plus, Repeat, Snowflake, Save, Loader2 } from 'lucide-react';
+import { Calendar } from '@/components/ui/calendar';
+import { Input } from '@/components/ui/input';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, X, Plus, Repeat, Snowflake, Save, Loader2, CalendarOff } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 
 interface FixedScheduleCalendarProps {
   customerId: string;
@@ -27,9 +32,16 @@ interface RecurringRule {
   endTime: string;
 }
 
+interface LeavePeriod {
+  startDate: string;
+  endDate: string;
+  reason?: string;
+}
+
 interface FixedScheduleData {
   recurringRules: RecurringRule[];
   manualClasses: ClassEntry[];
+  leavePeriods: LeavePeriod[];
 }
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -39,7 +51,6 @@ const JS_DAY_TO_WEEKDAY: Record<number, string> = {
   4: 'Thursday', 5: 'Friday', 6: 'Saturday',
 };
 
-// 24-hour coverage: 00:00 – 23:30 in 30-min increments
 const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
   const h = String(Math.floor(i / 2)).padStart(2, '0');
   const m = i % 2 === 0 ? '00' : '30';
@@ -67,6 +78,10 @@ function formatDateKey(year: number, month: number, day: number) {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+function isDateInLeavePeriod(dateKey: string, leavePeriods: LeavePeriod[]): LeavePeriod | undefined {
+  return leavePeriods.find(lp => dateKey >= lp.startDate && dateKey <= lp.endDate);
+}
+
 export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedScheduleCalendarProps) {
   const [hasFixedSchedule, setHasFixedSchedule] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
@@ -80,6 +95,13 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
   const [newRuleDays, setNewRuleDays] = useState<string[]>([]);
   const [newRuleStart, setNewRuleStart] = useState('');
+
+  // Leave periods state
+  const [leavePeriods, setLeavePeriods] = useState<LeavePeriod[]>([]);
+  const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
+  const [leaveStart, setLeaveStart] = useState<Date | undefined>();
+  const [leaveEnd, setLeaveEnd] = useState<Date | undefined>();
+  const [leaveReason, setLeaveReason] = useState('');
 
   useEffect(() => {
     const load = async () => {
@@ -97,6 +119,7 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
           const scheduleData = data.fixed_schedule_data as unknown as FixedScheduleData | null;
           setRecurringRules(scheduleData?.recurringRules || []);
           setManualClasses(scheduleData?.manualClasses || []);
+          setLeavePeriods(scheduleData?.leavePeriods || []);
           setHasUnsavedChanges(false);
         }
       } catch (error) {
@@ -118,7 +141,7 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
   const saveScheduleData = async () => {
     setIsSaving(true);
     try {
-      const scheduleData: FixedScheduleData = { recurringRules, manualClasses };
+      const scheduleData: FixedScheduleData = { recurringRules, manualClasses, leavePeriods };
       const { error } = await supabase
         .from('customers')
         .update({
@@ -168,16 +191,20 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
 
   const classMap = useMemo(() => {
     const map: Record<string, ClassEntry[]> = {};
-    // Add recurring entries
+    // Add recurring entries — skip dates on leave
     Object.entries(recurringEntries).forEach(([date, entries]) => {
-      map[date] = [...(map[date] || []), ...entries];
+      if (!isDateInLeavePeriod(date, leavePeriods)) {
+        map[date] = [...(map[date] || []), ...entries];
+      }
     });
-    // Append manual classes
+    // Append manual classes — also skip dates on leave
     manualClasses.forEach(c => {
-      map[c.date] = [...(map[c.date] || []), c];
+      if (!isDateInLeavePeriod(c.date, leavePeriods)) {
+        map[c.date] = [...(map[c.date] || []), c];
+      }
     });
     return map;
-  }, [manualClasses, recurringEntries]);
+  }, [manualClasses, recurringEntries, leavePeriods]);
 
   const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
   const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
@@ -247,6 +274,32 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
     setHasUnsavedChanges(true);
   };
 
+  // Leave period handlers
+  const addLeavePeriod = () => {
+    if (!leaveStart || !leaveEnd) return;
+    if (leaveEnd < leaveStart) {
+      toast.error('End date must be after start date');
+      return;
+    }
+    const newLeave: LeavePeriod = {
+      startDate: format(leaveStart, 'yyyy-MM-dd'),
+      endDate: format(leaveEnd, 'yyyy-MM-dd'),
+      reason: leaveReason.trim() || undefined,
+    };
+    setLeavePeriods(prev => [...prev, newLeave]);
+    setLeaveStart(undefined);
+    setLeaveEnd(undefined);
+    setLeaveReason('');
+    setIsLeaveDialogOpen(false);
+    setHasUnsavedChanges(true);
+    toast.success('Leave period added');
+  };
+
+  const removeLeavePeriod = (index: number) => {
+    setLeavePeriods(prev => prev.filter((_, i) => i !== index));
+    setHasUnsavedChanges(true);
+  };
+
   const currentMonthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
   const isFrozen = freezeMonths.includes(currentMonthKey);
   const monthLabel = currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -278,6 +331,17 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
             Fixed Schedule
           </div>
           <div className="flex items-center gap-2">
+            {hasFixedSchedule === 'yes' && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 text-xs"
+                onClick={() => setIsLeaveDialogOpen(true)}
+              >
+                <CalendarOff className="h-3.5 w-3.5" />
+                Ask for Leave
+              </Button>
+            )}
             <Button
               size="sm"
               className="h-8 gap-1"
@@ -328,7 +392,6 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
             )}
 
             <div className="space-y-2">
-              {/* Multi-select weekdays */}
               <div className="space-y-1">
                 <label className="text-[10px] text-muted-foreground">Days</label>
                 <div className="flex flex-wrap gap-2">
@@ -368,6 +431,29 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
             </div>
           </div>
 
+          {/* Leave Periods Section */}
+          {leavePeriods.length > 0 && (
+            <div className="p-3 border rounded-lg bg-destructive/5 space-y-3">
+              <div className="flex items-center gap-2">
+                <CalendarOff className="h-4 w-4 text-destructive" />
+                <p className="text-sm font-semibold">Leave Periods</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {leavePeriods.map((lp, idx) => (
+                  <Badge key={idx} variant="outline" className="gap-1 pl-2 pr-1 py-1 border-destructive/30 text-destructive">
+                    <span className="text-xs font-medium">
+                      {lp.startDate} → {lp.endDate}
+                      {lp.reason && ` (${lp.reason})`}
+                    </span>
+                    <button onClick={() => removeLeavePeriod(idx)} className="ml-1 hover:text-destructive">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Month navigation */}
           <div className="flex items-center justify-between">
             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={prevMonth}>
@@ -401,55 +487,74 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
               <div key={wi} className="grid grid-cols-7 border-b last:border-b-0">
                 {wk.map((day, di) => {
                   const dateKey = day ? formatDateKey(year, month, day) : '';
-                  const entries = day ? (classMap[dateKey] || []) : [];
+                  const onLeave = day ? isDateInLeavePeriod(dateKey, leavePeriods) : undefined;
+                  const entries = day && !onLeave ? (classMap[dateKey] || []) : [];
                   const isToday = day && dateKey === formatDateKey(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
 
                   return (
                     <div
                       key={di}
-                      className={`min-h-[60px] p-1 border-r last:border-r-0 text-xs ${!day ? 'bg-muted/20' : ''}`}
+                      className={cn(
+                        'min-h-[60px] p-1 border-r last:border-r-0 text-xs',
+                        !day && 'bg-muted/20',
+                        onLeave && 'bg-destructive/5'
+                      )}
                     >
                       {day && (
                         <>
-                          <span className={`inline-block w-5 h-5 text-center leading-5 rounded-full text-[11px] font-medium ${isToday ? 'bg-primary text-primary-foreground' : ''}`}>
+                          <span className={cn(
+                            'inline-block w-5 h-5 text-center leading-5 rounded-full text-[11px] font-medium',
+                            isToday && 'bg-primary text-primary-foreground'
+                          )}>
                             {day}
                           </span>
 
-                          {entries.map((entry, ei) => (
-                            <div key={ei} className="mt-0.5">
-                              <div className={`flex items-center gap-0.5 rounded px-1 py-0.5 ${entry.isRecurring ? 'bg-accent/50 text-accent-foreground' : 'bg-primary/10 text-primary'}`}>
-                                {entry.isRecurring && <Repeat className="h-2 w-2 shrink-0" />}
-                                <Clock className="h-2.5 w-2.5 shrink-0" />
-                                <span className="text-[9px] font-medium truncate">{entry.label}</span>
-                                {!entry.isRecurring && (
-                                  <button onClick={() => removeClass(dateKey, entry.time)} className="ml-auto shrink-0 hover:text-destructive">
-                                    <X className="h-2.5 w-2.5" />
-                                  </button>
-                                )}
-                              </div>
+                          {onLeave ? (
+                            <div className="mt-0.5">
+                              <Badge variant="outline" className="text-[8px] px-1 py-0 border-destructive/30 text-destructive gap-0.5">
+                                <CalendarOff className="h-2 w-2" />
+                                Leave
+                              </Badge>
                             </div>
-                          ))}
+                          ) : (
+                            <>
+                              {entries.map((entry, ei) => (
+                                <div key={ei} className="mt-0.5">
+                                  <div className={`flex items-center gap-0.5 rounded px-1 py-0.5 ${entry.isRecurring ? 'bg-accent/50 text-accent-foreground' : 'bg-primary/10 text-primary'}`}>
+                                    {entry.isRecurring && <Repeat className="h-2 w-2 shrink-0" />}
+                                    <Clock className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="text-[9px] font-medium truncate">{entry.label}</span>
+                                    {!entry.isRecurring && (
+                                      <button onClick={() => removeClass(dateKey, entry.time)} className="ml-auto shrink-0 hover:text-destructive">
+                                        <X className="h-2.5 w-2.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
 
-                          <Popover open={bookingDay === dateKey} onOpenChange={(open) => { if (!open) setBookingDay(null); }}>
-                            <PopoverTrigger asChild>
-                              <button className="mt-0.5 text-[9px] text-primary hover:underline" onClick={() => handleBookClass(dateKey)}>
-                                + Add slot
-                              </button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-52 p-3" align="start">
-                              <div className="space-y-2">
-                                <p className="text-xs font-medium">Set class time (30 min)</p>
-                                <Select value={selectedTime} onValueChange={setSelectedTime}>
-                                  <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Start time" /></SelectTrigger>
-                                  <SelectContent>{TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
-                                </Select>
-                                {selectedTime && (
-                                  <p className="text-[10px] text-muted-foreground">{selectedTime} → {getEndTime(selectedTime)}</p>
-                                )}
-                                <Button size="sm" className="w-full h-7 text-xs" disabled={!selectedTime} onClick={confirmBooking}>Confirm</Button>
-                              </div>
-                            </PopoverContent>
-                          </Popover>
+                              <Popover open={bookingDay === dateKey} onOpenChange={(open) => { if (!open) setBookingDay(null); }}>
+                                <PopoverTrigger asChild>
+                                  <button className="mt-0.5 text-[9px] text-primary hover:underline" onClick={() => handleBookClass(dateKey)}>
+                                    + Add slot
+                                  </button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-52 p-3" align="start">
+                                  <div className="space-y-2">
+                                    <p className="text-xs font-medium">Set class time (30 min)</p>
+                                    <Select value={selectedTime} onValueChange={setSelectedTime}>
+                                      <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Start time" /></SelectTrigger>
+                                      <SelectContent>{TIME_OPTIONS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
+                                    </Select>
+                                    {selectedTime && (
+                                      <p className="text-[10px] text-muted-foreground">{selectedTime} → {getEndTime(selectedTime)}</p>
+                                    )}
+                                    <Button size="sm" className="w-full h-7 text-xs" disabled={!selectedTime} onClick={confirmBooking}>Confirm</Button>
+                                  </div>
+                                </PopoverContent>
+                              </Popover>
+                            </>
+                          )}
                         </>
                       )}
                     </div>
@@ -458,7 +563,6 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
               </div>
             ))}
           </div>
-
         </CardContent>
       )}
 
@@ -467,6 +571,98 @@ export function FixedScheduleCalendar({ customerId, freezeMonths = [] }: FixedSc
           <p className="text-sm text-muted-foreground">This customer does not have a fixed class schedule.</p>
         </CardContent>
       )}
+
+      {/* Ask for Leave Dialog */}
+      <Dialog open={isLeaveDialogOpen} onOpenChange={setIsLeaveDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarOff className="h-5 w-5 text-destructive" />
+              Ask for Leave
+            </DialogTitle>
+            <DialogDescription>
+              Select a date range when the student will not attend classes. Classes on these days will be removed from the schedule.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Start Date</label>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="outline"
+                      className={cn(
+                        'w-full justify-start text-left text-xs h-9',
+                        !leaveStart && 'text-muted-foreground'
+                      )}
+                    >
+                      <CalendarDays className="h-3.5 w-3.5 mr-1.5" />
+                      {leaveStart ? format(leaveStart, 'MMM d, yyyy') : 'Pick start'}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={leaveStart}
+                      onSelect={setLeaveStart}
+                      initialFocus
+                      className={cn("p-3 pointer-events-auto")}
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">End Date</label>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="outline"
+                      className={cn(
+                        'w-full justify-start text-left text-xs h-9',
+                        !leaveEnd && 'text-muted-foreground'
+                      )}
+                    >
+                      <CalendarDays className="h-3.5 w-3.5 mr-1.5" />
+                      {leaveEnd ? format(leaveEnd, 'MMM d, yyyy') : 'Pick end'}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={leaveEnd}
+                      onSelect={setLeaveEnd}
+                      disabled={(date) => leaveStart ? date < leaveStart : false}
+                      initialFocus
+                      className={cn("p-3 pointer-events-auto")}
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Reason (optional)</label>
+              <Input
+                placeholder="e.g. Family vacation, exams..."
+                value={leaveReason}
+                onChange={(e) => setLeaveReason(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setIsLeaveDialogOpen(false)}>Cancel</Button>
+            <Button size="sm" onClick={addLeavePeriod} disabled={!leaveStart || !leaveEnd} className="gap-1">
+              <CalendarOff className="h-3.5 w-3.5" />
+              Add Leave
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
