@@ -315,7 +315,7 @@ export function ReferralFollowUpBank() {
                     <TableHead>Phone</TableHead>
                     <TableHead>Name</TableHead>
                     <TableHead>Student ID</TableHead>
-                    <TableHead>Submitted By</TableHead>
+                    {(isManager || canEdit) && <TableHead>Submitted By</TableHead>}
                     <TableHead>Follow-Up Time</TableHead>
                     <TableHead>Follow-Up Status</TableHead>
                     <TableHead>Disposition</TableHead>
