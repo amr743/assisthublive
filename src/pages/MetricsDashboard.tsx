@@ -80,6 +80,10 @@ export default function MetricsDashboard() {
           <TabsList>
             <TabsTrigger value="performance">My Performance</TabsTrigger>
             <TabsTrigger value="small-team">My Small Team</TabsTrigger>
+            <TabsTrigger value="referral-followup">
+              <PhoneCall className="h-4 w-4 mr-1" />
+              Referral Follow Up Bank
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="performance">
