@@ -156,8 +156,36 @@ export function NotificationBell() {
     };
   }, [user?.id]);
 
-  // Unlock AudioContext on user gesture (bell click)
+  // Unlock AudioContext on ANY user gesture (click/keydown anywhere on the page)
+  useEffect(() => {
+    if (soundActive || !prefsRef.current.sound_alerts) return;
+
+    const unlock = () => {
+      try {
+        if (!audioContextRef.current) {
+          audioContextRef.current = new AudioContext();
+        }
+        if (audioContextRef.current.state === 'suspended') {
+          audioContextRef.current.resume();
+        }
+        setSoundActive(true);
+      } catch {
+        // AudioContext not available
+      }
+      document.removeEventListener('click', unlock);
+      document.removeEventListener('keydown', unlock);
+    };
+
+    document.addEventListener('click', unlock);
+    document.addEventListener('keydown', unlock);
+    return () => {
+      document.removeEventListener('click', unlock);
+      document.removeEventListener('keydown', unlock);
+    };
+  }, [soundActive]);
+
   const handleBellClick = useCallback(() => {
+    // Bell click still serves as manual unlock fallback
     if (!soundActive && prefsRef.current.sound_alerts) {
       try {
         if (!audioContextRef.current) {
@@ -167,10 +195,6 @@ export function NotificationBell() {
           audioContextRef.current.resume();
         }
         setSoundActive(true);
-        toast.success('🔊 Sound alerts activated', {
-          description: 'You will now hear notification sounds.',
-          duration: 3000,
-        });
       } catch {
         // AudioContext not available
       }
