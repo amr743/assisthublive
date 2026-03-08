@@ -93,6 +93,9 @@ export default function MetricsDashboard() {
           <TabsContent value="small-team">
             <SmallTeamView />
           </TabsContent>
+          <TabsContent value="referral-followup">
+            <ReferralFollowUpBank />
+          </TabsContent>
         </Tabs>
       </div>
     );
