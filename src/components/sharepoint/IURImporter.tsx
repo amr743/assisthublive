@@ -215,9 +215,13 @@ export function IURImporter() {
           }
 
           for (const cust of existing) {
+              const updatePayload: Record<string, any> = { iur_unit: record.iur_unit };
+              if (record.iur_booking_status) {
+                updatePayload.iur_booking_status = record.iur_booking_status;
+              }
               const { error: updateErr } = await supabase
                 .from('customers')
-                .update({ iur_unit: record.iur_unit })
+                .update(updatePayload)
                 .eq('id', cust.id);
 
             if (updateErr) {
