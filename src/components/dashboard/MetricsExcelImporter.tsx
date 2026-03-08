@@ -140,6 +140,11 @@ export function MetricsExcelImporter({ open, onOpenChange, onImportComplete }: M
       return `FC: ${row.sopFirstCallPct?.toFixed(1) || 0}%, Total: ${row.sopTotalScore?.toFixed(1) || 0}`;
     }
     if (importType === 'referrals') {
+      if (row.referralSubmissions !== undefined) {
+        const showUpRate = row.referralSubmissions > 0 ? ((row.referralShowUp || 0) / row.referralSubmissions * 100).toFixed(1) : '0.0';
+        const convRate = row.referralSubmissions > 0 ? ((row.referralPaidCount || 0) / row.referralSubmissions * 100).toFixed(1) : '0.0';
+        return `Sub: ${row.referralSubmissions}, Show: ${row.referralShowUp || 0}, Paid: ${row.referralPaidCount || 0}, Conv: ${convRate}%`;
+      }
       return `Leads: ${row.referralLeadsAchieved || 0}/${row.referralLeadsTarget || 0}, Paid: ${row.referralPaidAchieved || 0}/${row.referralPaidTarget || 0}`;
     }
     if (importType === 'iur') {
@@ -150,7 +155,7 @@ export function MetricsExcelImporter({ open, onOpenChange, onImportComplete }: M
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-3xl max-h-[85vh]">
+      <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="h-5 w-5" />
@@ -197,7 +202,7 @@ export function MetricsExcelImporter({ open, onOpenChange, onImportComplete }: M
         )}
 
         {step === 'preview' && (
-          <div className="space-y-4">
+          <div className="space-y-4 overflow-y-auto flex-1 min-h-0">
             {/* File Info */}
             <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
               <div className="flex items-center gap-3">
