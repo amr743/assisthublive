@@ -2,8 +2,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { calculateSOPTotalScore } from './SOPBreakdownCard';
+import { useAuth } from '@/contexts/AuthContext';
+import * as XLSX from 'xlsx';
 
 export interface DPRRecord {
   agent_crm_name: string;
