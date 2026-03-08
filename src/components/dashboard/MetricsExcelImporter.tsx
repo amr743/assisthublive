@@ -202,7 +202,7 @@ export function MetricsExcelImporter({ open, onOpenChange, onImportComplete }: M
         )}
 
         {step === 'preview' && (
-          <div className="space-y-4">
+          <div className="space-y-4 overflow-y-auto flex-1 min-h-0">
             {/* File Info */}
             <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
               <div className="flex items-center gap-3">
