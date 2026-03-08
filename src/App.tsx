@@ -60,6 +60,7 @@ const protectedRoutes = [
   { path: '/sharepoint-database', Page: SharePointDatabase },
   { path: '/admin', Page: AdminDashboard },
   { path: '/intensive-unit-review', Page: IntensiveUnitReview },
+  { path: '/referral-followup-bank', Page: ReferralFollowUpBankPage },
 ] as const;
 
 const App = () => (
