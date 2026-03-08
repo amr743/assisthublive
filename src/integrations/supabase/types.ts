@@ -1379,8 +1379,11 @@ export type Database = {
           referral_leads_gap: number | null
           referral_leads_target: number | null
           referral_paid_achieved: number | null
+          referral_paid_count: number | null
           referral_paid_gap: number | null
           referral_paid_target: number | null
+          referral_show_up: number | null
+          referral_submissions: number | null
           report_date: string
           sop_absence_pct: number | null
           sop_absence_total: number | null
@@ -1452,8 +1455,11 @@ export type Database = {
           referral_leads_gap?: number | null
           referral_leads_target?: number | null
           referral_paid_achieved?: number | null
+          referral_paid_count?: number | null
           referral_paid_gap?: number | null
           referral_paid_target?: number | null
+          referral_show_up?: number | null
+          referral_submissions?: number | null
           report_date?: string
           sop_absence_pct?: number | null
           sop_absence_total?: number | null
@@ -1525,8 +1531,11 @@ export type Database = {
           referral_leads_gap?: number | null
           referral_leads_target?: number | null
           referral_paid_achieved?: number | null
+          referral_paid_count?: number | null
           referral_paid_gap?: number | null
           referral_paid_target?: number | null
+          referral_show_up?: number | null
+          referral_submissions?: number | null
           report_date?: string
           sop_absence_pct?: number | null
           sop_absence_total?: number | null
