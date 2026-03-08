@@ -86,7 +86,7 @@ export default function TeamCustomersTab() {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, registration_date')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date')
         .order('updated_at', { ascending: false })
         .limit(500);
 
