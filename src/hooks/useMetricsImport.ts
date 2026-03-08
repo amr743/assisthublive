@@ -187,9 +187,9 @@ export function useMetricsImport() {
         updateData.sop_avg_ontime_pct = row.sopAvgOntimePct || 0;
       } else if (type === 'referrals') {
         updateData.referral_leads_target = row.referralLeadsTarget || 0;
-        updateData.referral_leads_achieved = row.referralLeadsAchieved || 0;
+        updateData.referral_leads_achieved = row.referralLeadsAchieved || row.referralSubmissions || 0;
         updateData.referral_paid_target = row.referralPaidTarget || 0;
-        updateData.referral_paid_achieved = row.referralPaidAchieved || 0;
+        updateData.referral_paid_achieved = row.referralPaidAchieved || row.referralPaidCount || 0;
       }
 
       if (existing) {
