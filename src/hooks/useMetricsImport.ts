@@ -51,13 +51,17 @@ export interface ParsedRow {
   sopRankInTeam?: number;
   sopTotalScore?: number;
   sopAveragePct?: number;
-  // Referral fields
+  // Referral fields (legacy)
   referralLeadsTarget?: number;
   referralLeadsAchieved?: number;
   referralPaidTarget?: number;
   referralPaidAchieved?: number;
   referralLeadsGap?: number;
   referralPaidGap?: number;
+  // Referral fields (new format)
+  referralSubmissions?: number;
+  referralShowUp?: number;
+  referralPaidCount?: number;
   // IUR fields
   iurAchievementPct?: number;
   iurTotalStudents?: number;
