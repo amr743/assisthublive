@@ -346,7 +346,12 @@ export function IURImporter() {
                       <p className="font-medium text-sm">{rec.student_id}</p>
                       <p className="text-xs text-muted-foreground">CM: {rec.cm_name || 'N/A'}</p>
                     </div>
-                    <Badge variant="outline">{rec.iur_unit}</Badge>
+                    <div className="flex items-center gap-1">
+                      <Badge variant="outline">{rec.iur_unit}</Badge>
+                      {rec.iur_booking_status && (
+                        <Badge variant="secondary" className="text-[10px]">{rec.iur_booking_status}</Badge>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
