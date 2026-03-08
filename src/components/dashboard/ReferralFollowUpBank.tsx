@@ -329,7 +329,7 @@ export function ReferralFollowUpBank() {
                       <TableCell className="font-mono">{entry.customer_phone}</TableCell>
                       <TableCell>{entry.customer_name || '-'}</TableCell>
                       <TableCell>{entry.student_id || '-'}</TableCell>
-                      <TableCell>{entry.submitted_by_crm_name || 'Unknown'}</TableCell>
+                      {(isManager || canEdit) && <TableCell>{entry.submitted_by_crm_name || 'Unknown'}</TableCell>}
 
                       {editingId === entry.id ? (
                         <>
