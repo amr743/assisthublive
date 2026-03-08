@@ -289,12 +289,18 @@ export function ReferralFollowUpBank() {
 
       {/* Entries Table */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="flex items-center gap-2">
             <Clock className="h-5 w-5" />
             Referral Follow-Up Entries
             <Badge variant="outline" className="ml-2">{entries.length}</Badge>
           </CardTitle>
+          {isManager && entries.length > 0 && (
+            <Button variant="outline" size="sm" onClick={handleExportReport}>
+              <Download className="h-4 w-4 mr-2" />
+              Export Report
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           {loading ? (
