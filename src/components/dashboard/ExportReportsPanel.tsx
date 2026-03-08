@@ -56,17 +56,22 @@ export function ExportReportsPanel({ className }: ExportReportsPanelProps) {
 
         case 'referrals':
           filename = 'Referrals_Report';
-          headers = ['Agent', 'Team', 'Leads Target', 'Leads Achieved', 'Paid Target', 'Paid Achieved', 'Gap'];
-          const { data: refData } = await supabase.from('agent_metrics').select('*');
-          data = refData?.map(m => ({
-            agent: m.user_id,
-            team: '-',
-            leads_target: m.referral_leads_target,
-            leads_achieved: m.referral_leads_achieved,
-            paid_target: m.referral_paid_target,
-            paid_achieved: m.referral_paid_achieved,
-            gap: (m.referral_leads_target || 0) - (m.referral_leads_achieved || 0),
-          })) || [];
+          headers = ['Agent', 'Team', 'Submissions', 'Show Up', 'Paid', 'Show Up Rate %', 'Conversion Rate %'];
+          const { data: refData } = await supabase.from('dpr_reports').select('agent_crm_name, team_name, referral_submissions, referral_show_up, referral_paid_count').order('agent_crm_name');
+          data = refData?.map((m: any) => {
+            const sub = m.referral_submissions || 0;
+            const show = m.referral_show_up || 0;
+            const paid = m.referral_paid_count || 0;
+            return {
+              agent: m.agent_crm_name || '-',
+              team: m.team_name || '-',
+              submissions: sub,
+              show_up: show,
+              paid: paid,
+              show_up_rate: sub > 0 ? ((show / sub) * 100).toFixed(1) : '0.0',
+              conversion_rate: sub > 0 ? ((paid / sub) * 100).toFixed(1) : '0.0',
+            };
+          }) || [];
           break;
 
         case 'sop':
