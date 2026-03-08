@@ -6,6 +6,7 @@ import { LanguageToggle } from './LanguageToggle';
 import { NotificationBell } from './NotificationBell';
 import { BackgroundOperationsPanel } from './BackgroundOperationsPanel';
 import { CustomerProfilePanel } from '@/components/customers/CustomerProfilePanel';
+import { useTaskTimeAlerts } from '@/hooks/useTaskTimeAlerts';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -48,6 +49,7 @@ export function MainLayout({
     role,
     profile
   } = useAuth();
+  useTaskTimeAlerts();
   return <SidebarProvider>
       <div className="min-h-screen flex w-full">
         <AppSidebar />
