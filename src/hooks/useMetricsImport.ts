@@ -211,6 +211,9 @@ export function useMetricsImport() {
     if (headerStr.includes('coverage rate') || headerStr.includes('booked student') || headerStr.includes('attended student')) return 'iur';
     if (headerStr.includes('total leads') && (headerStr.includes('>=12') || headerStr.includes('>=1'))) return 'class_consumption';
     if (headerStr.includes('first call') && (headerStr.includes('service warning') || headerStr.includes('on-time'))) return 'sop';
+    // New referral format: per-student rows with attend/pay times
+    if (headerStr.includes('first ft attend time') || headerStr.includes('first normal pay time')) return 'referrals';
+    // Legacy referral format
     if (headerStr.includes('leads target') || headerStr.includes('paid ach') || headerStr.includes('paid target')) return 'referrals';
     return 'unknown';
   }, []);
