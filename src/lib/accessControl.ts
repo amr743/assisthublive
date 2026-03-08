@@ -60,6 +60,7 @@ export const ROUTE_ROLE_ACCESS: Record<string, AppRole[]> = {
   '/sharepoint-database': TAB_ACCESS['sharepoint-database'],
   '/admin': TAB_ACCESS['admin-dashboard'],
   '/intensive-unit-review': TAB_ACCESS['intensive-unit-review'],
+  '/referral-followup-bank': TAB_ACCESS['referral-followup-bank'],
 };
 
 export const canAccessByRole = (role: AppRole, allowedRoles?: AppRole[]) => {
