@@ -14,6 +14,7 @@ interface IURRecord {
   student_id: string;
   iur_unit: string;
   cm_name?: string;
+  iur_booking_status?: string;
 }
 
 interface IURImportResult {
