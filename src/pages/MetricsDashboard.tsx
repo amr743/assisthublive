@@ -45,7 +45,21 @@ export default function MetricsDashboard() {
           </div>
           <StatusSelector />
         </div>
-        <AgentMetricsView />
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="performance">My Performance</TabsTrigger>
+            <TabsTrigger value="referral-followup">
+              <PhoneCall className="h-4 w-4 mr-1" />
+              Referral Follow Up Bank
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="performance">
+            <AgentMetricsView />
+          </TabsContent>
+          <TabsContent value="referral-followup">
+            <ReferralFollowUpBank />
+          </TabsContent>
+        </Tabs>
       </div>
     );
   }
