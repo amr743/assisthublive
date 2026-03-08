@@ -438,6 +438,7 @@ export function useMetricsImport() {
 
         return parsedRow;
       }).filter(row => row.crmName && row.crmName.trim() !== '' && !isSubtotalRow(row.crmName));
+      } // end else (original per-agent parsing)
 
       setParsedData(parsedRows);
       setIsLoading(false);
