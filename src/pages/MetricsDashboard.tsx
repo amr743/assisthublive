@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3, Upload, Settings, History, TrendingUp } from 'lucide-react';
+import { BarChart3, Upload, Settings, History, TrendingUp, PhoneCall } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
