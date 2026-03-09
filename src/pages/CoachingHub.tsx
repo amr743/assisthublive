@@ -148,9 +148,10 @@ export default function CoachingHub() {
       const { error } = await supabase
         .from('coaching_tickets')
         .update({
-          status: 'closed' as any,
+          status: 'coached' as any,
           completed_at: new Date().toISOString(),
-        })
+          closing_remark: remark,
+        } as any)
         .eq('id', ticketId);
       if (error) throw error;
 
