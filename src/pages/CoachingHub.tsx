@@ -192,6 +192,8 @@ export default function CoachingHub() {
     pending: 'bg-warning/10 text-warning border-warning/20',
     scheduled: 'bg-secondary/10 text-secondary border-secondary/20',
     completed: 'bg-success/10 text-success border-success/20',
+    coached: 'bg-primary/10 text-primary border-primary/20',
+    closed: 'bg-muted text-muted-foreground border-muted',
   };
 
   const priorityColors: Record<string, string> = {
