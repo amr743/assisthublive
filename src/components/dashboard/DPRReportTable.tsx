@@ -67,6 +67,40 @@ export function DPRReportTable({
     fetchDPRData();
   }, [user, agentIds]);
 
+  const fetchLiveQualityMap = async (ids?: string[]) => {
+    let query = supabase
+      .from('call_audits')
+      .select('agent_id, overall_score')
+      .not('overall_score', 'is', null);
+
+    if (ids && ids.length > 0) {
+      query = query.in('agent_id', ids);
+    }
+
+    const { data: audits, error } = await query;
+    if (error || !audits) return new Map<string, { avg: number; total: number }>();
+
+    const aggregate = new Map<string, { sum: number; total: number }>();
+    for (const audit of audits) {
+      if (!aggregate.has(audit.agent_id)) {
+        aggregate.set(audit.agent_id, { sum: 0, total: 0 });
+      }
+      const current = aggregate.get(audit.agent_id)!;
+      current.sum += Number(audit.overall_score) || 0;
+      current.total += 1;
+    }
+
+    const result = new Map<string, { avg: number; total: number }>();
+    aggregate.forEach((value, key) => {
+      result.set(key, {
+        avg: Math.round((value.sum / value.total) * 10) / 10,
+        total: value.total,
+      });
+    });
+
+    return result;
+  };
+
   const fetchDPRData = async () => {
     if (!user) return;
     setIsLoading(true);
@@ -96,9 +130,14 @@ export function DPRReportTable({
       }
 
       if (dprData && dprData.length > 0) {
+        const liveQualityMap = await fetchLiveQualityMap(
+          Array.from(new Set(dprData.map((row) => row.agent_id)))
+        );
+
         const seen = new Map<string, DPRData>();
         for (const row of dprData) {
           if (!seen.has(row.agent_id)) {
+            const liveQuality = liveQualityMap.get(row.agent_id);
             seen.set(row.agent_id, {
               ...row,
               agent_crm_name: row.agent_crm_name || 'Unknown',
@@ -116,8 +155,8 @@ export function DPRReportTable({
               sop_first_call_total: row.sop_first_call_total || 0,
               sop_absence_total: row.sop_absence_total || 0,
               sop_class_interruption_total: row.sop_class_interruption_total || 0,
-              quality_score: Number(row.quality_score) || 0,
-              total_audits: row.total_audits || 0,
+              quality_score: liveQuality?.avg ?? (Number(row.quality_score) || 0),
+              total_audits: liveQuality?.total ?? (row.total_audits || 0),
               iur_achievement_pct: Number(row.iur_achievement_pct) || 0,
             } as DPRData);
           }
@@ -140,6 +179,8 @@ export function DPRReportTable({
 
     if (!metricsData || !profiles) return;
 
+    const qualityMap = await fetchLiveQualityMap(metricsData.map((m) => m.user_id));
+
     const teamMap = new Map(teams?.map(t => [t.id, t.name]) || []);
     const profileMap = new Map(profiles.map(p => [p.user_id, p]));
 
@@ -151,6 +192,7 @@ export function DPRReportTable({
         Number(m.sop_absence_ontime_pct) || 0,
         Number(m.sop_class_interruption_ontime_pct) || 0
       );
+      const liveQuality = qualityMap.get(m.user_id);
 
       return {
         id: m.id,
@@ -171,8 +213,8 @@ export function DPRReportTable({
         sop_first_call_total: m.sop_first_call_total || 0,
         sop_absence_total: m.sop_absence_total || 0,
         sop_class_interruption_total: m.sop_class_interruption_total || 0,
-        quality_score: Number(m.quality_score_avg) || 0,
-        total_audits: m.total_audits || 0,
+        quality_score: liveQuality?.avg ?? (Number(m.quality_score_avg) || 0),
+        total_audits: liveQuality?.total ?? (m.total_audits || 0),
         iur_achievement_pct: Number((m as any).iur_achievement_pct) || 0,
       };
     });
