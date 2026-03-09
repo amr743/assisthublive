@@ -174,9 +174,18 @@ export default function Monitor() {
             <QualityScorecardTab
               scorecardData={scorecardData}
               analysis={auditData.analysis}
+              remarkAnalysis={remarkData.remarkAnalysis}
               agentId={auditData.agentId}
               agentName={auditData.agentName}
               onScorecardChange={setScorecardData}
+              onGenerateCoachingReport={(coaching) => {
+                setCoachingData({
+                  points: coaching.points,
+                  actionItems: coaching.actionItems,
+                  coachingMinutes: coaching.minutes,
+                });
+                setActiveTab('coaching');
+              }}
             />
           </TabsContent>
 

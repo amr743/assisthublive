@@ -22,25 +22,36 @@ interface ScorecardItemData {
   notes: string;
 }
 
+interface CoachingReportResult {
+  points: { id: string; title: string; description: string; priority: 'high' | 'medium' | 'low'; category: string }[];
+  actionItems: { id: string; action: string; due_in_days: number; measurable_outcome: string }[];
+  minutes: number;
+}
+
 interface QualityScorecardTabProps {
   scorecardData: Record<string, ScorecardItemData>;
   analysis: any;
+  remarkAnalysis?: any;
   agentId?: string;
   agentName?: string;
   onScorecardChange: (data: Record<string, ScorecardItemData>) => void;
+  onGenerateCoachingReport?: (coaching: CoachingReportResult) => void;
 }
 
 export function QualityScorecardTab({
   scorecardData,
   analysis,
+  remarkAnalysis,
   agentId,
   agentName,
   onScorecardChange,
+  onGenerateCoachingReport,
 }: QualityScorecardTabProps) {
   const { averageScore, totalCalls, isLoading: isQualityLoading } = useAgentQualityScore(agentId || null);
   const [attributes, setAttributes] = useState<Attribute[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAutoFilling, setIsAutoFilling] = useState(false);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
 
   useEffect(() => {
     const fetchAttributes = async () => {
@@ -67,6 +78,31 @@ export function QualityScorecardTab({
 
     fetchAttributes();
   }, []);
+
+  // Auto-fill forms_audit attributes when remarkAnalysis is available
+  useEffect(() => {
+    if (!remarkAnalysis || attributes.length === 0) return;
+    
+    const formsAuditAttrs = attributes.filter((a) => a.category === 'forms_audit');
+    if (formsAuditAttrs.length === 0) return;
+    
+    // Check if already filled
+    const alreadyFilled = formsAuditAttrs.every((a) => scorecardData[a.id]?.passed !== null && scorecardData[a.id]?.passed !== undefined);
+    if (alreadyFilled) return;
+    
+    const remarkScore = remarkAnalysis.overall_score ?? remarkAnalysis.score ?? 0;
+    const passed = remarkScore >= 70;
+    const summary = remarkAnalysis.summary || remarkAnalysis.overall_summary || `Remark audit score: ${remarkScore}%`;
+    
+    const updated = { ...scorecardData };
+    formsAuditAttrs.forEach((attr) => {
+      updated[attr.id] = {
+        passed,
+        notes: `Remark Audit (${remarkScore}%): ${summary}`,
+      };
+    });
+    onScorecardChange(updated);
+  }, [remarkAnalysis, attributes]);
 
   const handleItemChange = (attributeId: string, data: ScorecardItemData) => {
     onScorecardChange({
@@ -175,6 +211,77 @@ export function QualityScorecardTab({
   };
 
   const weightedOverallScore = calculateWeightedScore();
+
+  const handleGenerateCoachingReport = async () => {
+    if (!onGenerateCoachingReport) return;
+    
+    setIsGeneratingReport(true);
+    try {
+      // Build scorecard results summary
+      const scorecardResults: Record<string, any> = {};
+      Object.keys({ soft_skills: 40, process_compliance: 30, customer_engagement: 20, forms_audit: 10 }).forEach((category) => {
+        const categoryAttrs = attributes.filter((a) => a.category === category);
+        const evaluated = categoryAttrs.filter((a) => scorecardData[a.id]?.passed !== null);
+        const passed = evaluated.filter((a) => scorecardData[a.id]?.passed === true);
+        scorecardResults[category] = {
+          total: categoryAttrs.length,
+          evaluated: evaluated.length,
+          passed: passed.length,
+          score: evaluated.length > 0 ? Math.round((passed.length / evaluated.length) * 100) : 0,
+          items: categoryAttrs.map((a) => ({
+            name: a.attribute_name,
+            passed: scorecardData[a.id]?.passed ?? null,
+            notes: scorecardData[a.id]?.notes || '',
+          })),
+        };
+      });
+
+      const { data, error } = await supabase.functions.invoke('generate-coaching-points', {
+        body: {
+          analysis,
+          scorecard_results: { ...scorecardResults, weighted_score: weightedOverallScore },
+          agent_name: agentName || 'Agent',
+        },
+      });
+
+      if (error) throw error;
+
+      const coaching = data.coaching;
+      const points = (coaching.coaching_points || []).map((p: any) => ({
+        id: crypto.randomUUID(),
+        title: p.title,
+        description: p.description,
+        priority: p.priority || 'medium',
+        category: p.category || 'soft_skills',
+      }));
+      const actionItems = (coaching.action_items || []).map((a: any) => ({
+        id: crypto.randomUUID(),
+        action: a.action,
+        due_in_days: a.due_in_days || 7,
+        measurable_outcome: a.measurable_outcome || '',
+      }));
+
+      onGenerateCoachingReport({
+        points,
+        actionItems,
+        minutes: coaching.estimated_minutes || 15,
+      });
+
+      toast({
+        title: 'AI Coaching Report Generated',
+        description: `${points.length} coaching points and ${actionItems.length} action items created.`,
+      });
+    } catch (error: any) {
+      console.error('Error generating coaching report:', error);
+      toast({
+        title: 'Error generating report',
+        description: parseEdgeFunctionError(error),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -294,6 +401,28 @@ export function QualityScorecardTab({
           })}
         </CardContent>
       </Card>
+
+      {/* Generate AI Coaching Report Button */}
+      {onGenerateCoachingReport && (
+        <Button
+          onClick={handleGenerateCoachingReport}
+          disabled={isGeneratingReport || Object.keys(scorecardData).length === 0}
+          size="lg"
+          className="w-full"
+        >
+          {isGeneratingReport ? (
+            <>
+              <Loader2 className="h-5 w-5 mr-2 animate-spin" />
+              Generating AI Coaching Report...
+            </>
+          ) : (
+            <>
+              <Wand2 className="h-5 w-5 mr-2" />
+              Generate AI Coaching Report
+            </>
+          )}
+        </Button>
+      )}
     </div>
   );
 }
