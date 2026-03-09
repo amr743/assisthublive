@@ -155,8 +155,8 @@ export function DPRReportTable({
               sop_first_call_total: row.sop_first_call_total || 0,
               sop_absence_total: row.sop_absence_total || 0,
               sop_class_interruption_total: row.sop_class_interruption_total || 0,
-              quality_score: liveQuality?.avg ?? Number(row.quality_score) || 0,
-              total_audits: liveQuality?.total ?? row.total_audits || 0,
+              quality_score: liveQuality?.avg ?? (Number(row.quality_score) || 0),
+              total_audits: liveQuality?.total ?? (row.total_audits || 0),
               iur_achievement_pct: Number(row.iur_achievement_pct) || 0,
             } as DPRData);
           }
