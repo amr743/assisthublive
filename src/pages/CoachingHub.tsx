@@ -97,7 +97,7 @@ export default function CoachingHub() {
       try {
         const { data, error } = await supabase
           .from('call_audits')
-          .select('audio_url, remark_screenshot_url, overall_score')
+          .select('audio_url, remark_screenshot_url, overall_score, customer_id, student_id')
           .eq('id', ticket.audit_id!)
           .single();
         if (error) throw error;
