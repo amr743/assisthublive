@@ -213,8 +213,8 @@ export function DPRReportTable({
         sop_first_call_total: m.sop_first_call_total || 0,
         sop_absence_total: m.sop_absence_total || 0,
         sop_class_interruption_total: m.sop_class_interruption_total || 0,
-        quality_score: liveQuality?.avg ?? Number(m.quality_score_avg) || 0,
-        total_audits: liveQuality?.total ?? m.total_audits || 0,
+        quality_score: liveQuality?.avg ?? (Number(m.quality_score_avg) || 0),
+        total_audits: liveQuality?.total ?? (m.total_audits || 0),
         iur_achievement_pct: Number((m as any).iur_achievement_pct) || 0,
       };
     });
