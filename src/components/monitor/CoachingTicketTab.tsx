@@ -208,6 +208,28 @@ export function CoachingTicketTab({
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
 
+      // Create call_audits record with all artifacts
+      const { data: auditRecord, error: auditError } = await supabase
+        .from('call_audits')
+        .insert([{
+          agent_id: auditData.agentId,
+          auditor_id: user.id,
+          audio_url: auditData.audioStoragePath || null,
+          transcript: auditData.transcript || null,
+          ai_analysis: auditData.analysis || null,
+          scorecard_data: auditData.scorecardData || null,
+          remark_screenshot_url: auditData.remarkScreenshotUrl || null,
+          remark_audit_result: auditData.remarkAnalysis || null,
+          overall_score: auditData.overallScore,
+          customer_id: auditData.customerId || null,
+          student_id: auditData.studentId || null,
+          status: 'completed' as const,
+        }])
+        .select()
+        .single();
+
+      if (auditError) throw auditError;
+
       // Get auditor profile for email
       const { data: auditorProfile } = await supabase
         .from('profiles')
@@ -225,6 +247,7 @@ export function CoachingTicketTab({
       const { error } = await supabase.from('coaching_tickets').insert([{
         agent_id: auditData.agentId,
         created_by: user.id,
+        audit_id: auditRecord.id,
         coaching_points: coachingData.points as unknown as any,
         action_items: coachingData.actionItems as unknown as any,
         coaching_minutes: coachingData.coachingMinutes,
