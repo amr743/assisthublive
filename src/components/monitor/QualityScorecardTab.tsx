@@ -212,6 +212,77 @@ export function QualityScorecardTab({
 
   const weightedOverallScore = calculateWeightedScore();
 
+  const handleGenerateCoachingReport = async () => {
+    if (!onGenerateCoachingReport) return;
+    
+    setIsGeneratingReport(true);
+    try {
+      // Build scorecard results summary
+      const scorecardResults: Record<string, any> = {};
+      Object.keys({ soft_skills: 40, process_compliance: 30, customer_engagement: 20, forms_audit: 10 }).forEach((category) => {
+        const categoryAttrs = attributes.filter((a) => a.category === category);
+        const evaluated = categoryAttrs.filter((a) => scorecardData[a.id]?.passed !== null);
+        const passed = evaluated.filter((a) => scorecardData[a.id]?.passed === true);
+        scorecardResults[category] = {
+          total: categoryAttrs.length,
+          evaluated: evaluated.length,
+          passed: passed.length,
+          score: evaluated.length > 0 ? Math.round((passed.length / evaluated.length) * 100) : 0,
+          items: categoryAttrs.map((a) => ({
+            name: a.attribute_name,
+            passed: scorecardData[a.id]?.passed ?? null,
+            notes: scorecardData[a.id]?.notes || '',
+          })),
+        };
+      });
+
+      const { data, error } = await supabase.functions.invoke('generate-coaching-points', {
+        body: {
+          analysis,
+          scorecard_results: { ...scorecardResults, weighted_score: weightedOverallScore },
+          agent_name: agentName || 'Agent',
+        },
+      });
+
+      if (error) throw error;
+
+      const coaching = data.coaching;
+      const points = (coaching.coaching_points || []).map((p: any) => ({
+        id: crypto.randomUUID(),
+        title: p.title,
+        description: p.description,
+        priority: p.priority || 'medium',
+        category: p.category || 'soft_skills',
+      }));
+      const actionItems = (coaching.action_items || []).map((a: any) => ({
+        id: crypto.randomUUID(),
+        action: a.action,
+        due_in_days: a.due_in_days || 7,
+        measurable_outcome: a.measurable_outcome || '',
+      }));
+
+      onGenerateCoachingReport({
+        points,
+        actionItems,
+        minutes: coaching.estimated_minutes || 15,
+      });
+
+      toast({
+        title: 'AI Coaching Report Generated',
+        description: `${points.length} coaching points and ${actionItems.length} action items created.`,
+      });
+    } catch (error: any) {
+      console.error('Error generating coaching report:', error);
+      toast({
+        title: 'Error generating report',
+        description: parseEdgeFunctionError(error),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <Card>
