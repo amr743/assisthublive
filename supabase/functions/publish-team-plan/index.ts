@@ -155,7 +155,60 @@ async function buildTasksForUser(
     }
   }
 
-  // 3. Coaching tickets
+  // 3. IUR tasks — auto-generated from booked slots and open slots
+  const { data: iurBookings } = await supabaseAdmin
+    .from('iur_bookings')
+    .select('id, slot_id, customer_id, week_number, iur_slots(slot_date, slot_time, unit_number), customers(name, student_id)')
+    .eq('booked_by', userId);
+
+  const { data: iurSlots } = await supabaseAdmin
+    .from('iur_slots')
+    .select('id, slot_date, slot_time, unit_number')
+    .eq('user_id', userId)
+    .eq('slot_date', planDate)
+    .order('slot_time');
+
+  const filteredBookings = (iurBookings || []).filter((b: any) => b.iur_slots?.slot_date === planDate);
+  const bookedSlotIds = new Set(filteredBookings.map((b: any) => b.slot_id));
+
+  for (const booking of filteredBookings) {
+    const slot = (booking as any).iur_slots;
+    const customer = (booking as any).customers;
+    if (!slot) continue;
+    tasks.push({
+      task_type: 'follow_up',
+      title: `IUR Class: Unit ${slot.unit_number}`,
+      description: `IUR session for ${customer?.name || 'Student'} (${customer?.student_id || 'N/A'}) — Week ${booking.week_number}`,
+      customer_id: booking.customer_id,
+      scheduled_time: slot.slot_time,
+      priority: 0,
+      status: 'pending',
+      alarm_enabled: true,
+      is_locked: true,
+      source_type: 'iur_booking',
+      action_items: customer ? [{ student_id: customer.student_id, student_name: customer.name }] : []
+    });
+    taskOrder++;
+  }
+
+  for (const slot of (iurSlots || [])) {
+    if (bookedSlotIds.has(slot.id)) continue;
+    tasks.push({
+      task_type: 'follow_up',
+      title: `IUR Slot: Unit ${slot.unit_number} (Open)`,
+      description: `Open IUR slot — no student booked yet`,
+      scheduled_time: slot.slot_time,
+      priority: taskOrder,
+      status: 'pending',
+      alarm_enabled: false,
+      is_locked: false,
+      source_type: 'iur_slot',
+      action_items: []
+    });
+    taskOrder++;
+  }
+
+  // 4. Coaching tickets
   const { data: coachingTickets } = await supabaseAdmin
     .from('coaching_tickets')
     .select('id, coaching_points, scheduled_date, created_by, agent_id')

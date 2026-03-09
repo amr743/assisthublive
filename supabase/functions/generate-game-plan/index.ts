@@ -175,6 +175,35 @@ async function getCustomerFollowUps(
 }
 
 /**
+ * Get IUR bookings for a user on a specific date
+ */
+async function getIURBookings(supabaseAdmin: any, userId: string, planDate: string): Promise<any[]> {
+  const { data: bookings } = await supabaseAdmin
+    .from('iur_bookings')
+    .select('id, slot_id, customer_id, week_number, iur_slots(slot_date, slot_time, unit_number), customers(name, student_id)')
+    .eq('booked_by', userId);
+
+  if (!bookings) return [];
+
+  // Filter bookings where the slot_date matches the plan date
+  return bookings.filter((b: any) => b.iur_slots?.slot_date === planDate);
+}
+
+/**
+ * Get IUR slots (without bookings) for a user on a specific date — for auto-generating tasks
+ */
+async function getIURSlots(supabaseAdmin: any, userId: string, planDate: string): Promise<any[]> {
+  const { data: slots } = await supabaseAdmin
+    .from('iur_slots')
+    .select('id, slot_date, slot_time, unit_number')
+    .eq('user_id', userId)
+    .eq('slot_date', planDate)
+    .order('slot_time');
+
+  return slots || [];
+}
+
+/**
  * Get pending coaching tickets for a user on the plan date
  */
 async function getCoachingTickets(supabaseAdmin: any, userId: string, planDate: string): Promise<any[]> {
@@ -267,7 +296,54 @@ async function buildGamePlanTasks(
     taskOrder++;
   }
 
-  // 3. Coaching tickets
+  // 3. IUR tasks — auto-generated from booked slots
+  const iurBookings = await getIURBookings(supabaseAdmin, userId, planDate);
+  const iurSlots = await getIURSlots(supabaseAdmin, userId, planDate);
+  
+  // Create a set of slot IDs that have bookings
+  const bookedSlotIds = new Set(iurBookings.map((b: any) => b.slot_id));
+  
+  // For booked slots: create tasks with student details
+  for (const booking of iurBookings) {
+    const slot = booking.iur_slots;
+    const customer = booking.customers;
+    if (!slot) continue;
+    
+    tasks.push({
+      task_type: 'follow_up',
+      title: `IUR Class: Unit ${slot.unit_number}`,
+      description: `IUR session for ${customer?.name || 'Student'} (${customer?.student_id || 'N/A'}) — Week ${booking.week_number}`,
+      customer_id: booking.customer_id,
+      scheduled_time: slot.slot_time,
+      priority: 0,
+      status: 'pending',
+      alarm_enabled: true,
+      is_locked: true,
+      source_type: 'iur_booking',
+      action_items: customer ? [{ student_id: customer.student_id, student_name: customer.name }] : []
+    });
+    taskOrder++;
+  }
+  
+  // For unbooked slots: create placeholder tasks
+  for (const slot of iurSlots) {
+    if (bookedSlotIds.has(slot.id)) continue; // already handled above
+    tasks.push({
+      task_type: 'follow_up',
+      title: `IUR Slot: Unit ${slot.unit_number} (Open)`,
+      description: `Open IUR slot — no student booked yet`,
+      scheduled_time: slot.slot_time,
+      priority: taskOrder,
+      status: 'pending',
+      alarm_enabled: false,
+      is_locked: false,
+      source_type: 'iur_slot',
+      action_items: []
+    });
+    taskOrder++;
+  }
+
+  // 4. Coaching tickets
   const coachingTickets = await getCoachingTickets(supabaseAdmin, userId, planDate);
   for (const ticket of coachingTickets) {
     tasks.push({

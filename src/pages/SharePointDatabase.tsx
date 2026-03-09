@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Database, FileText, Upload, Download, Lock, Users, HardDrive, RefreshCw } from 'lucide-react';
 import { LeadsImporter } from '@/components/sharepoint/LeadsImporter';
 import { IURImporter } from '@/components/sharepoint/IURImporter';
+import { IURSlotsImporter } from '@/components/sharepoint/IURSlotsImporter';
 import { ReferralImporter } from '@/components/sharepoint/ReferralImporter';
 import { SyncHistoryPanel } from '@/components/sharepoint/SyncHistoryPanel';
 import { BackendStatsCard } from '@/components/sharepoint/BackendStatsCard';
@@ -214,6 +215,7 @@ export default function SharePointDatabase() {
               <TabsList>
                 <TabsTrigger value="leads">Leads Database</TabsTrigger>
                 <TabsTrigger value="iur">IUR Report</TabsTrigger>
+                <TabsTrigger value="iur-slots">IUR Slots</TabsTrigger>
                 <TabsTrigger value="referral">Referral Report</TabsTrigger>
               </TabsList>
               <TabsContent value="leads">
@@ -221,6 +223,9 @@ export default function SharePointDatabase() {
               </TabsContent>
               <TabsContent value="iur">
                 <IURImporter />
+              </TabsContent>
+              <TabsContent value="iur-slots">
+                <IURSlotsImporter />
               </TabsContent>
               <TabsContent value="referral">
                 <ReferralImporter />

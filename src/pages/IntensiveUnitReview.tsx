@@ -347,10 +347,15 @@ export default function IntensiveUnitReview() {
                         {slotBookings.length > 0 && (
                           <div className="space-y-1">
                             {slotBookings.map(b => (
-                              <div key={b.id} className="flex items-center gap-2 text-xs bg-background/60 rounded px-2 py-1">
-                                <Users className="h-3 w-3" />
-                                <span>{b.customer?.name || 'Unknown'}</span>
-                                <Badge variant="outline" className="text-[10px] ml-auto">W{b.week_number}</Badge>
+                              <div key={b.id} className="flex items-center gap-2 text-xs bg-background/80 rounded px-2 py-1.5 border border-primary/20">
+                                <Users className="h-3 w-3 text-primary" />
+                                <div className="flex-1 min-w-0">
+                                  <span className="font-medium">{b.customer?.name || 'Unknown'}</span>
+                                  {b.customer?.student_id && (
+                                    <span className="text-muted-foreground ml-1">({b.customer.student_id})</span>
+                                  )}
+                                </div>
+                                <Badge variant="outline" className="text-[10px] shrink-0">W{b.week_number}</Badge>
                               </div>
                             ))}
                           </div>
