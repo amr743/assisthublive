@@ -19,6 +19,15 @@ interface CoachingTicketTabProps {
     agentName: string;
     analysis: any;
     overallScore: number;
+    audioUrl?: string;
+    audioStoragePath?: string;
+    transcript?: string;
+    studentId?: string;
+    studentName?: string;
+    customerId?: string | null;
+    remarkScreenshotUrl?: string;
+    remarkAnalysis?: any;
+    scorecardData?: Record<string, any>;
   };
   coachingData: {
     points: CoachingPoint[];
