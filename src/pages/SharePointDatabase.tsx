@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Database, FileText, Upload, Download, Lock, Users, HardDrive, RefreshCw } from 'lucide-react';
 import { LeadsImporter } from '@/components/sharepoint/LeadsImporter';
 import { IURImporter } from '@/components/sharepoint/IURImporter';
+import { IURSlotsImporter } from '@/components/sharepoint/IURSlotsImporter';
 import { ReferralImporter } from '@/components/sharepoint/ReferralImporter';
 import { SyncHistoryPanel } from '@/components/sharepoint/SyncHistoryPanel';
 import { BackendStatsCard } from '@/components/sharepoint/BackendStatsCard';
