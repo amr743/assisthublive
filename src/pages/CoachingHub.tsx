@@ -87,6 +87,41 @@ export default function CoachingHub() {
     }
   };
 
+  // Fetch audit artifacts when a ticket with audit_id is expanded
+  useEffect(() => {
+    if (!expandedTicket) return;
+    const ticket = [...myTickets, ...teamTickets].find((t) => t.id === expandedTicket);
+    if (!ticket?.audit_id || auditArtifacts[expandedTicket]) return;
+
+    const fetchArtifacts = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('call_audits')
+          .select('audio_url, remark_screenshot_url, overall_score')
+          .eq('id', ticket.audit_id!)
+          .single();
+        if (error) throw error;
+
+        let audioUrl: string | null = null;
+        let screenshotUrl: string | null = null;
+
+        if (data.audio_url) {
+          const { data: signed } = await supabase.storage.from('audit-uploads').createSignedUrl(data.audio_url, 3600);
+          if (signed) audioUrl = signed.signedUrl;
+        }
+        if (data.remark_screenshot_url) {
+          const { data: signed } = await supabase.storage.from('audit-uploads').createSignedUrl(data.remark_screenshot_url, 3600);
+          if (signed) screenshotUrl = signed.signedUrl;
+        }
+
+        setAuditArtifacts((prev) => ({ ...prev, [expandedTicket]: { audioUrl, screenshotUrl, overallScore: data.overall_score } }));
+      } catch (err) {
+        console.error('Error fetching audit artifacts:', err);
+      }
+    };
+    fetchArtifacts();
+  }, [expandedTicket, myTickets, teamTickets]);
+
   const handleMarkAsReviewed = async (ticketId: string) => {
     try {
       const { error } = await supabase
@@ -102,6 +137,32 @@ export default function CoachingHub() {
     } catch (error) {
       console.error('Error updating ticket:', error);
       toast.error('Failed to update ticket');
+    }
+  };
+
+  const handleSubmitAndClose = async (ticketId: string) => {
+    const remark = closingRemarks[ticketId]?.trim();
+    if (!remark) return;
+    setIsClosing(ticketId);
+    try {
+      const { error } = await supabase
+        .from('coaching_tickets')
+        .update({
+          status: 'closed' as any,
+          completed_at: new Date().toISOString(),
+        })
+        .eq('id', ticketId);
+      if (error) throw error;
+
+      logAction('close_coaching', `Closed coaching ticket with remark`, 'coaching_ticket', ticketId);
+      toast.success('Coaching ticket closed');
+      setClosingRemarks((prev) => ({ ...prev, [ticketId]: '' }));
+      fetchTickets();
+    } catch (error: any) {
+      console.error('Error closing ticket:', error);
+      toast.error('Failed to close ticket');
+    } finally {
+      setIsClosing(null);
     }
   };
 
