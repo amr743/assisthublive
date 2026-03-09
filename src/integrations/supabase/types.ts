@@ -796,6 +796,7 @@ export type Database = {
           action_items: Json
           agent_id: string
           audit_id: string | null
+          closing_remark: string | null
           coaching_minutes: number | null
           coaching_points: Json
           completed_at: string | null
@@ -810,6 +811,7 @@ export type Database = {
           action_items?: Json
           agent_id: string
           audit_id?: string | null
+          closing_remark?: string | null
           coaching_minutes?: number | null
           coaching_points?: Json
           completed_at?: string | null
@@ -824,6 +826,7 @@ export type Database = {
           action_items?: Json
           agent_id?: string
           audit_id?: string | null
+          closing_remark?: string | null
           coaching_minutes?: number | null
           coaching_points?: Json
           completed_at?: string | null
@@ -3837,7 +3840,12 @@ export type Database = {
         | "sop_monthly_12plus"
         | "sop_monthly_8_11"
         | "sop_monthly_1_7"
-      coaching_status: "pending" | "scheduled" | "completed" | "closed"
+      coaching_status:
+        | "pending"
+        | "scheduled"
+        | "completed"
+        | "closed"
+        | "coached"
       follow_up_plan: "weekly" | "bi_weekly"
       follow_up_status: "pending" | "completed" | "missed"
       goal_type: "work" | "learning_field" | "achievement"
@@ -4019,7 +4027,13 @@ export const Constants = {
         "sop_monthly_8_11",
         "sop_monthly_1_7",
       ],
-      coaching_status: ["pending", "scheduled", "completed", "closed"],
+      coaching_status: [
+        "pending",
+        "scheduled",
+        "completed",
+        "closed",
+        "coached",
+      ],
       follow_up_plan: ["weekly", "bi_weekly"],
       follow_up_status: ["pending", "completed", "missed"],
       goal_type: ["work", "learning_field", "achievement"],
