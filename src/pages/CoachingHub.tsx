@@ -114,7 +114,7 @@ export default function CoachingHub() {
           if (signed) screenshotUrl = signed.signedUrl;
         }
 
-        setAuditArtifacts((prev) => ({ ...prev, [expandedTicket]: { audioUrl, screenshotUrl, overallScore: data.overall_score } }));
+        setAuditArtifacts((prev) => ({ ...prev, [expandedTicket]: { audioUrl, screenshotUrl, overallScore: data.overall_score, customerId: data.customer_id, studentId: data.student_id } }));
       } catch (err) {
         console.error('Error fetching audit artifacts:', err);
       }
