@@ -66,10 +66,59 @@ function getAdminClient() {
   );
 }
 
-// Quality analysis system prompt (same v2.2 framework used in analyze-call-quality)
-const QUALITY_PROMPT = `You are an AI Quality Analyst for 51Talk Adult LOB. Evaluate calls using Calibrated SOP Rules & Scoring Logic v2.2.
+async function fetchKBContext(adminClient: any) {
+  const { data: attributes } = await adminClient
+    .from('quality_attributes')
+    .select('id, name, description, category, weight, is_active, kb_article_id')
+    .eq('is_active', true)
+    .order('category')
+    .order('sort_order');
 
-SCORING WEIGHTS: Soft Skills (50%), Process Compliance (30%), Forms Audit (10%), Customer Engagement (10%).
+  if (!attributes || attributes.length === 0) {
+    return '';
+  }
+
+  const kbArticleIds = attributes
+    .filter((a: any) => a.kb_article_id)
+    .map((a: any) => a.kb_article_id);
+
+  let kbArticles: any[] = [];
+  if (kbArticleIds.length > 0) {
+    const { data } = await adminClient
+      .from('knowledge_articles')
+      .select('id, title, summary, content, article_number')
+      .in('id', kbArticleIds)
+      .eq('is_published', true);
+    kbArticles = data || [];
+  }
+
+  const byCategory: Record<string, any[]> = {};
+  for (const attr of attributes) {
+    if (!byCategory[attr.category]) byCategory[attr.category] = [];
+    byCategory[attr.category].push(attr);
+  }
+
+  let context = '\n\nQUALITY ATTRIBUTES FROM DATABASE:\n';
+  for (const [category, attrs] of Object.entries(byCategory)) {
+    context += `${category.toUpperCase()} (Weight: ${attrs[0]?.weight || 0}%): `;
+    context += attrs.map((a: any) => a.name).join(', ') + '\n';
+  }
+
+  if (kbArticles.length > 0) {
+    context += '\nKB GUIDELINES:\n';
+    for (const article of kbArticles) {
+      context += `[${article.article_number || 'KB'}] ${article.title}: ${(article.summary || article.content || '').substring(0, 800)}\n`;
+    }
+  }
+
+  return context;
+}
+
+// Quality analysis system prompt (v2.2 framework + KB-aware + evidence_points)
+function buildQualityPrompt(kbContext: string) {
+  return `You are an AI Quality Analyst for 51Talk Adult LOB. Evaluate calls using Calibrated SOP Rules & Scoring Logic v2.2.
+
+SCORING WEIGHTS: Soft Skills (50%), Process Compliance (30%), Forms Audit (10%), Sales & Self-Help (10%).
 
 CARE Sequence (SS-CARE): Confirm→Acknowledge→Reassure→Explain. Must complete BEFORE solutions. +4 if followed, -4 if violated.
 Discovery Rule of 3 (SS-DISC): ≥3 discovery questions before solutions. +2 Process +2 Soft if met, -3 if not.
@@ -78,8 +127,12 @@ Empathy vs Sympathy (SS-ESA): Use empathy not sympathy/pity. +2 for empathy, -2 
 Willingness (SS-WTH): Offer + Demonstrate + Confirm. +3 Soft if all present.
 Call Flow (SS-FLOW): Greeting→Discovery→Problem Solving→App Guidance→Referral→Wrap-up. +2 Process if correct.
 Referral (SS-RTS): Pain Point Probe→Benefit Framing→CTA with Opt-out→Link Delivery. +2 Value Enablement.
+${kbContext}
 
-Output comprehensive JSON with: summary, customer_tone_analysis, agent_tone_analysis, root_cause, customer_feedback_analysis, care_sequence_analysis, soft_skills_rules, common_concern_handling, sla_compliance, nlp_signals_detected, coaching_auto_flags, category_scores, rule_evaluations, weighted_total_score, strengths, improvements, coaching_recommendations.`;
+CRITICAL: In your category_scores output, each category MUST include an "evidence_points" array with 2-4 specific observations from the transcript that justify the score. These should be clear, concise bullet-point style strings.
+
+Output comprehensive JSON with: summary, customer_tone_analysis, agent_tone_analysis, root_cause, customer_feedback_analysis, care_sequence_analysis, soft_skills_rules, common_concern_handling, sla_compliance, nlp_signals_detected, coaching_auto_flags, category_scores (with evidence_points per category), rule_evaluations, weighted_total_score, strengths, improvements, coaching_recommendations.`;
+}
 
 const COACHING_PROMPT = `Generate coaching points for a customer service agent. Focus on: behaviors not personality, specific examples, prioritize by impact, actionable recommendations.
 
@@ -168,6 +221,15 @@ serve(async (req) => {
     const agentCrmName = agentProfile?.crm_name || agentName || 'Unknown';
     const resolvedAgentName = agentProfile?.name || agentName || 'Unknown';
 
+    // Fetch KB context for quality analysis
+    let kbContext = '';
+    try {
+      kbContext = await fetchKBContext(adminClient);
+      console.log(`KB context fetched: ${kbContext.length} chars`);
+    } catch (e) {
+      console.warn('Failed to fetch KB context, proceeding without:', e);
+    }
+
     // ========== STEP 1: TRANSCRIBE ==========
     console.log("Step 1: Transcribing audio...");
     const transcribeData = await callAI([
@@ -196,11 +258,12 @@ serve(async (req) => {
       });
     }
 
-    // ========== STEP 2: QUALITY ANALYSIS ==========
-    console.log("Step 2: Analyzing call quality...");
+    // ========== STEP 2: QUALITY ANALYSIS (KB-AWARE) ==========
+    console.log("Step 2: Analyzing call quality with KB context...");
+    const qualityPrompt = buildQualityPrompt(kbContext);
     const analysisData = await callAI([
-      { role: "system", content: QUALITY_PROMPT },
-      { role: "user", content: `Analyze this 51Talk Adult LOB call.\n\nAGENT: ${resolvedAgentName}\n\nTRANSCRIPT:\n${transcript}\n\nProvide comprehensive analysis in JSON format.` }
+      { role: "system", content: qualityPrompt },
+      { role: "user", content: `Analyze this 51Talk Adult LOB call.\n\nAGENT: ${resolvedAgentName}\n\nTRANSCRIPT:\n${transcript}\n\nProvide comprehensive analysis in JSON format. IMPORTANT: Include evidence_points arrays in each category_scores entry.` }
     ], { response_format: { type: "json_object" } });
 
     let analysis;
