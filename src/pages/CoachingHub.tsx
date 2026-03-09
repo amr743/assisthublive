@@ -289,27 +289,71 @@ export default function CoachingHub() {
                         </div>
                       )}
 
+                      {/* Inline Audio Player */}
+                      {ticket.audit_id && auditArtifacts[ticket.id]?.audioUrl && (
+                        <Card className="border-muted">
+                          <CardHeader className="pb-2 py-3 px-4">
+                            <CardTitle className="text-sm flex items-center gap-2">
+                              <Volume2 className="h-4 w-4" /> Call Recording
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3">
+                            <audio controls className="w-full" src={auditArtifacts[ticket.id].audioUrl!}>
+                              Your browser does not support the audio element.
+                            </audio>
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      {/* Inline Remark Screenshot */}
+                      {ticket.audit_id && auditArtifacts[ticket.id]?.screenshotUrl && (
+                        <Card className="border-muted">
+                          <CardHeader className="pb-2 py-3 px-4">
+                            <CardTitle className="text-sm flex items-center gap-2">
+                              <ImageIcon className="h-4 w-4" /> Remark Screenshot
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3">
+                            <img
+                              src={auditArtifacts[ticket.id].screenshotUrl!}
+                              alt="Remark screenshot"
+                              className="w-full rounded-lg border max-h-[400px] object-contain"
+                            />
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      {/* Closing Remark & Submit */}
                       {showMarkReviewed && ticket.status !== 'completed' && (
-                        <Button
-                          variant="default"
-                          size="sm"
-                          className="w-full"
-                          onClick={() => {
-                            if (ticket.audit_id) {
-                              setSelectedAuditId(ticket.audit_id);
-                              setSelectedCoachingTicketId(ticket.id);
-                              setAuditDialogOpen(true);
-                            } else {
-                              handleMarkAsReviewed(ticket.id);
-                            }
-                          }}
-                        >
-                          {ticket.audit_id ? (
-                            <><FileText className="mr-2 h-4 w-4" /> View Audit & Close</>
-                          ) : (
-                            <><CheckCircle className="mr-2 h-4 w-4" /> Mark as Reviewed & Complete</>
-                          )}
-                        </Button>
+                        <Card className="border-primary/30">
+                          <CardHeader className="pb-2 py-3 px-4">
+                            <CardTitle className="text-sm">Close Coaching Ticket</CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3 space-y-3">
+                            <div>
+                              <Label htmlFor={`remark-${ticket.id}`} className="text-xs">Closing Remark</Label>
+                              <Textarea
+                                id={`remark-${ticket.id}`}
+                                placeholder="Write your closing remark before submitting..."
+                                value={closingRemarks[ticket.id] || ''}
+                                onChange={(e) => setClosingRemarks((prev) => ({ ...prev, [ticket.id]: e.target.value }))}
+                                rows={3}
+                              />
+                            </div>
+                            <Button
+                              className="w-full"
+                              size="sm"
+                              disabled={isClosing === ticket.id || !(closingRemarks[ticket.id]?.trim())}
+                              onClick={() => ticket.audit_id ? handleSubmitAndClose(ticket.id) : handleMarkAsReviewed(ticket.id)}
+                            >
+                              {isClosing === ticket.id ? (
+                                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Closing...</>
+                              ) : (
+                                <><Send className="h-4 w-4 mr-2" /> Submit & Close Ticket</>
+                              )}
+                            </Button>
+                          </CardContent>
+                        </Card>
                       )}
                     </div>
                   </CardContent>
