@@ -37,9 +37,9 @@ export default function CoachingHub() {
   const [teamTickets, setTeamTickets] = useState<CoachingTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
-  const [auditDialogOpen, setAuditDialogOpen] = useState(false);
-  const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
-  const [selectedCoachingTicketId, setSelectedCoachingTicketId] = useState<string | null>(null);
+  const [auditArtifacts, setAuditArtifacts] = useState<Record<string, { audioUrl: string | null; screenshotUrl: string | null; overallScore: number | null }>>({});
+  const [closingRemarks, setClosingRemarks] = useState<Record<string, string>>({});
+  const [isClosing, setIsClosing] = useState<string | null>(null);
 
   // Role-based access logic
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
