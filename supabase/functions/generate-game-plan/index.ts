@@ -296,7 +296,54 @@ async function buildGamePlanTasks(
     taskOrder++;
   }
 
-  // 3. Coaching tickets
+  // 3. IUR tasks — auto-generated from booked slots
+  const iurBookings = await getIURBookings(supabaseAdmin, userId, planDate);
+  const iurSlots = await getIURSlots(supabaseAdmin, userId, planDate);
+  
+  // Create a set of slot IDs that have bookings
+  const bookedSlotIds = new Set(iurBookings.map((b: any) => b.slot_id));
+  
+  // For booked slots: create tasks with student details
+  for (const booking of iurBookings) {
+    const slot = booking.iur_slots;
+    const customer = booking.customers;
+    if (!slot) continue;
+    
+    tasks.push({
+      task_type: 'follow_up',
+      title: `IUR Class: Unit ${slot.unit_number}`,
+      description: `IUR session for ${customer?.name || 'Student'} (${customer?.student_id || 'N/A'}) — Week ${booking.week_number}`,
+      customer_id: booking.customer_id,
+      scheduled_time: slot.slot_time,
+      priority: 0,
+      status: 'pending',
+      alarm_enabled: true,
+      is_locked: true,
+      source_type: 'iur_booking',
+      action_items: customer ? [{ student_id: customer.student_id, student_name: customer.name }] : []
+    });
+    taskOrder++;
+  }
+  
+  // For unbooked slots: create placeholder tasks
+  for (const slot of iurSlots) {
+    if (bookedSlotIds.has(slot.id)) continue; // already handled above
+    tasks.push({
+      task_type: 'follow_up',
+      title: `IUR Slot: Unit ${slot.unit_number} (Open)`,
+      description: `Open IUR slot — no student booked yet`,
+      scheduled_time: slot.slot_time,
+      priority: taskOrder,
+      status: 'pending',
+      alarm_enabled: false,
+      is_locked: false,
+      source_type: 'iur_slot',
+      action_items: []
+    });
+    taskOrder++;
+  }
+
+  // 4. Coaching tickets
   const coachingTickets = await getCoachingTickets(supabaseAdmin, userId, planDate);
   for (const ticket of coachingTickets) {
     tasks.push({
