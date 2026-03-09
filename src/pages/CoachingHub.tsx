@@ -421,7 +421,7 @@ export default function CoachingHub() {
     // Management roles
     return [
       { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
-      { value: 'team-overview', label: 'Team Coaching Overview', tickets: teamTickets, showMark: false },
+      { value: 'team-overview', label: 'Team Coaching Overview', tickets: teamTickets, showMark: true },
     ];
   };
 
