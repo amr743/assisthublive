@@ -504,17 +504,6 @@ export default function CoachingHub() {
       {/* Miro Process Maps - Admin only */}
       {role === 'admin' && <MiroBoardViewer />}
 
-      <AuditDetailDialog
-        open={auditDialogOpen}
-        onOpenChange={setAuditDialogOpen}
-        auditId={selectedAuditId}
-        coachingTicketId={selectedCoachingTicketId}
-        onClosed={() => {
-          fetchTickets();
-          setSelectedAuditId(null);
-          setSelectedCoachingTicketId(null);
-        }}
-      />
     </div>
   );
 }
