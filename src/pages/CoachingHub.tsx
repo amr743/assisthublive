@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3 } from 'lucide-react';
+import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3, FileText } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useMultiAgentQualityScores } from '@/hooks/useAgentQualityScore';
+import { AuditDetailDialog } from '@/components/audit/AuditDetailDialog';
 
 interface CoachingTicket {
   id: string;
@@ -25,6 +26,7 @@ interface CoachingTicket {
   created_by: string;
   agent_id: string;
   agent_name?: string;
+  audit_id: string | null;
 }
 
 export default function CoachingHub() {
@@ -34,6 +36,9 @@ export default function CoachingHub() {
   const [teamTickets, setTeamTickets] = useState<CoachingTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
+  const [auditDialogOpen, setAuditDialogOpen] = useState(false);
+  const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
+  const [selectedCoachingTicketId, setSelectedCoachingTicketId] = useState<string | null>(null);
 
   // Role-based access logic
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
@@ -227,10 +232,21 @@ export default function CoachingHub() {
                           variant="default"
                           size="sm"
                           className="w-full"
-                          onClick={() => handleMarkAsReviewed(ticket.id)}
+                          onClick={() => {
+                            if (ticket.audit_id) {
+                              setSelectedAuditId(ticket.audit_id);
+                              setSelectedCoachingTicketId(ticket.id);
+                              setAuditDialogOpen(true);
+                            } else {
+                              handleMarkAsReviewed(ticket.id);
+                            }
+                          }}
                         >
-                          <CheckCircle className="mr-2 h-4 w-4" />
-                          Mark as Reviewed & Complete
+                          {ticket.audit_id ? (
+                            <><FileText className="mr-2 h-4 w-4" /> View Audit & Close</>
+                          ) : (
+                            <><CheckCircle className="mr-2 h-4 w-4" /> Mark as Reviewed & Complete</>
+                          )}
                         </Button>
                       )}
                     </div>
@@ -381,6 +397,18 @@ export default function CoachingHub() {
 
       {/* Miro Process Maps */}
       <MiroBoardViewer />
+
+      <AuditDetailDialog
+        open={auditDialogOpen}
+        onOpenChange={setAuditDialogOpen}
+        auditId={selectedAuditId}
+        coachingTicketId={selectedCoachingTicketId}
+        onClosed={() => {
+          fetchTickets();
+          setSelectedAuditId(null);
+          setSelectedCoachingTicketId(null);
+        }}
+      />
     </div>
   );
 }

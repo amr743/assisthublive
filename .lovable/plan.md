@@ -1,37 +1,54 @@
 
 
-# Plan: Show Audio & Screenshot in Coaching Hub + Fix Audit Detail Audio Bucket
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
+## What Changes
 
-1. **Audio bucket mismatch in AuditDetailDialog**: Audio files are uploaded to `audit-uploads` bucket, but the dialog fetches signed URLs from `call-recordings`. Audio never loads.
-2. **CoachingHub lacks audit artifacts**: Tickets show coaching points/action items but no audio player, no remark screenshot, and no way to add a closing remark before completing.
-3. **No "View Audit" action in CoachingHub**: Viewers cannot see the full audit context before marking a ticket complete.
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-## Changes
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-### 1. Fix `AuditDetailDialog.tsx` — Audio bucket
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-Change the audio signed URL fetch from `call-recordings` to `audit-uploads` (line 73-76), matching where files are actually stored.
+**Files to change:**
 
-### 2. Update `CoachingHub.tsx` — Add audit detail viewing
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-- Import and render `AuditDetailDialog`
-- Fetch `audit_id` alongside each coaching ticket (already stored as FK)
-- Replace the simple "Mark as Reviewed & Complete" button with a "View Audit & Close" button that opens `AuditDetailDialog` with the `coachingTicketId`, allowing the viewer to:
-  - Listen to the uploaded audio
-  - See the remark screenshot
-  - Read the AI analysis report
-  - Write a closing remark
-  - Submit & close the ticket from within the dialog
-- Keep the existing collapsible coaching points/action items display
+### 2. Detailed changes in Planner.tsx
 
-### 3. Update coaching ticket query
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-Add `audit_id` to the `CoachingTicket` interface and the Supabase select query so we can pass it to `AuditDetailDialog`.
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-## Files Modified
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
 
-- `src/components/audit/AuditDetailDialog.tsx` — fix audio bucket from `call-recordings` to `audit-uploads`
-- `src/pages/CoachingHub.tsx` — add `audit_id` to ticket type/query, integrate `AuditDetailDialog`, replace "Mark as Reviewed" with "View Audit & Close" button that opens the dialog
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
