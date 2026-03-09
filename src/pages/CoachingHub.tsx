@@ -395,8 +395,8 @@ export default function CoachingHub() {
       </Card>
       )}
 
-      {/* Miro Process Maps */}
-      <MiroBoardViewer />
+      {/* Miro Process Maps - Admin only */}
+      {role === 'admin' && <MiroBoardViewer />}
 
       <AuditDetailDialog
         open={auditDialogOpen}
