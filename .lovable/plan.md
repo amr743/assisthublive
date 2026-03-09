@@ -1,55 +1,54 @@
 
 
-# Plan: Sync Quality Score to DPR After Coaching Submission
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
+## What Changes
 
-When a coaching ticket is submitted, a `call_audits` record is created with `overall_score`, but this score is never written back to `dpr_reports.quality_score`. The DPR table's quality column stays at 0 or whatever was last imported.
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-## Solution
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-After inserting the `call_audits` record and `coaching_tickets` in `CoachingTicketTab.handleSubmit()`, compute the agent's **average quality score** from all their `call_audits` records (where `overall_score IS NOT NULL`) and update:
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-1. `dpr_reports.quality_score` and `dpr_reports.total_audits` for the agent's latest report row
-2. `agent_metrics.quality_score_avg` and `agent_metrics.total_audits` for the same agent
+**Files to change:**
 
-This ensures the DPR report table immediately reflects the updated quality score after each coaching session.
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-## Changes
+### 2. Detailed changes in Planner.tsx
 
-### `src/components/monitor/CoachingTicketTab.tsx`
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-After the coaching ticket insert (around line 257), add a quality sync block:
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-```typescript
-// Compute agent's average quality from all audits
-const { data: allAudits } = await supabase
-  .from('call_audits')
-  .select('overall_score')
-  .eq('agent_id', auditData.agentId)
-  .not('overall_score', 'is', null);
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
 
-if (allAudits && allAudits.length > 0) {
-  const avgScore = allAudits.reduce((s, a) => s + (a.overall_score || 0), 0) / allAudits.length;
-  const totalAudits = allAudits.length;
+### 3. PlannerCalendar.tsx
 
-  // Update latest dpr_reports row
-  await supabase
-    .from('dpr_reports')
-    .update({ quality_score: Math.round(avgScore * 10) / 10, total_audits: totalAudits })
-    .eq('agent_id', auditData.agentId)
-    .order('report_date', { ascending: false })
-    .limit(1);
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
 
-  // Sync to agent_metrics
-  await supabase
-    .from('agent_metrics')
-    .update({ quality_score_avg: Math.round(avgScore * 10) / 10, total_audits: totalAudits })
-    .eq('user_id', auditData.agentId);
-}
-```
+### 4. ActiveTaskCard.tsx
 
-## Files Modified
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
 
-- `src/components/monitor/CoachingTicketTab.tsx` — add quality score sync after coaching ticket insert
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
