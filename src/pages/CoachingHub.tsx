@@ -168,7 +168,7 @@ export default function CoachingHub() {
   };
 
   const pendingCount = myTickets.filter((t) => t.status === 'pending').length;
-  const completedCount = myTickets.filter((t) => t.status === 'completed').length;
+  const completedCount = myTickets.filter((t) => ['completed', 'coached', 'closed'].includes(t.status)).length;
   const totalMinutes = myTickets.filter((t) => t.status !== 'completed').reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
 
   // Collect unique agent IDs from all tickets for quality score lookup
