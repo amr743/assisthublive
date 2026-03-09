@@ -215,6 +215,7 @@ export default function SharePointDatabase() {
               <TabsList>
                 <TabsTrigger value="leads">Leads Database</TabsTrigger>
                 <TabsTrigger value="iur">IUR Report</TabsTrigger>
+                <TabsTrigger value="iur-slots">IUR Slots</TabsTrigger>
                 <TabsTrigger value="referral">Referral Report</TabsTrigger>
               </TabsList>
               <TabsContent value="leads">
@@ -222,6 +223,9 @@ export default function SharePointDatabase() {
               </TabsContent>
               <TabsContent value="iur">
                 <IURImporter />
+              </TabsContent>
+              <TabsContent value="iur-slots">
+                <IURSlotsImporter />
               </TabsContent>
               <TabsContent value="referral">
                 <ReferralImporter />
