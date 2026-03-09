@@ -256,6 +256,37 @@ export function CoachingTicketTab({
 
       if (error) throw error;
 
+      // Sync quality score to DPR and agent_metrics
+      try {
+        const { data: allAudits } = await supabase
+          .from('call_audits')
+          .select('overall_score')
+          .eq('agent_id', auditData.agentId)
+          .not('overall_score', 'is', null);
+
+        if (allAudits && allAudits.length > 0) {
+          const avgScore = allAudits.reduce((s, a) => s + (a.overall_score || 0), 0) / allAudits.length;
+          const totalAudits = allAudits.length;
+          const roundedScore = Math.round(avgScore * 10) / 10;
+
+          await supabase
+            .from('dpr_reports')
+            .update({ quality_score: roundedScore, total_audits: totalAudits })
+            .eq('agent_id', auditData.agentId)
+            .order('report_date', { ascending: false })
+            .limit(1);
+
+          await supabase
+            .from('agent_metrics')
+            .update({ quality_score_avg: roundedScore, total_audits: totalAudits })
+            .eq('user_id', auditData.agentId);
+
+          console.log(`Quality score synced: ${roundedScore}% (${totalAudits} audits)`);
+        }
+      } catch (syncError) {
+        console.error('Quality score sync failed:', syncError);
+      }
+
       // Send email notification for low scores (below 70%)
       if (agentProfile?.email && auditData.overallScore < 70) {
         try {
