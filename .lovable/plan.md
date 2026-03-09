@@ -1,54 +1,61 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+# Plan: IUR Slots Bulk Import + Booking-to-Plan Auto-Generation
 
-## What Changes
+## Overview
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+Three connected features:
+1. **Admin bulk import of IUR slots** from the Excel report (useraccount → CRM name, name → unit, start_time → slot date/time)
+2. **Customer ID visibility** in IUR page slots when booked, and in planner task details
+3. **Auto-generate IUR tasks** in daily game plans based on booked slots (no AI prompt needed)
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+## Data Flow
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+```text
+Excel Upload → match useraccount to profiles.crm_name → parse unit from "name" column
+→ parse date+time from start_time(ymdhms) → insert into iur_slots for each matched user
 
-**Files to change:**
+Customer books via IUR Booking Dialog → iur_bookings row created
+→ IUR page shows customer name/ID on the slot
+→ Game plan generator queries iur_bookings for plan_date → auto-creates IUR tasks with student details
+```
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+## Changes
 
-### 2. Detailed changes in Planner.tsx
+### 1. New Component: `src/components/sharepoint/IURSlotsImporter.tsx`
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+An admin-only importer component (similar pattern to existing IURImporter) that:
+- Parses the uploaded Excel file
+- Extracts columns: `useraccount` (CRM name), `name` (e.g. "Level 1 Unit 2" → extract unit number), `start_time(ymdhms)` (e.g. "20260308 23:00:00" → date "2026-03-08", time "23:00")
+- Handles rows where `useraccount` or `name` is empty by carrying forward the last non-empty value (the Excel has merged cells)
+- Matches `useraccount` to `profiles.crm_name` to get `user_id`
+- Shows preview table with match status
+- Bulk inserts into `iur_slots` (slot_date, slot_time, unit_number, user_id)
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
+### 2. Add "IUR Slots" tab in SharePoint Import section (`SharePointDatabase.tsx`)
 
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+Add a new tab trigger "IUR Slots" next to existing Leads/IUR/Referral tabs, rendering `<IURSlotsImporter />`.
 
-### 3. PlannerCalendar.tsx
+### 3. Update IUR Page to show booked customer info (`IntensiveUnitReview.tsx`)
 
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
+Currently bookings are fetched with `eq('booked_by', user.id)`. The customer info (name, student_id) is already joined. Ensure the slot card displays the customer name and student ID prominently when a booking exists.
 
-### 4. ActiveTaskCard.tsx
+### 4. Update Game Plan Generator (`generate-game-plan/index.ts`)
 
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
+Add a new step (after follow-ups, before coaching) in `buildGamePlanTasks`:
+- Query `iur_bookings` joined with `iur_slots` and `customers` where `booked_by = userId` and `slot_date = planDate`
+- For each booked slot, auto-create a task with `task_type: 'follow_up'` (or a dedicated type), title "IUR Class: Unit X", scheduled_time from slot, and action_items containing the student details
+- These tasks are auto-generated without needing AI prompt input
 
-### Task interface update
+### 5. Update Publish Team Plan (`publish-team-plan/index.ts`)
 
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+Mirror the same IUR booking task logic from step 4 so published plans also include IUR tasks.
+
+## Files Modified
+
+- **New**: `src/components/sharepoint/IURSlotsImporter.tsx` — bulk Excel importer for IUR slots
+- `src/pages/SharePointDatabase.tsx` — add IUR Slots import tab
+- `src/pages/IntensiveUnitReview.tsx` — display customer ID/name on booked slots more prominently
+- `supabase/functions/generate-game-plan/index.ts` — auto-generate IUR tasks from bookings
+- `supabase/functions/publish-team-plan/index.ts` — same IUR task auto-generation for published plans
 
