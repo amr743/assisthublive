@@ -22,12 +22,20 @@ interface ScorecardItemData {
   notes: string;
 }
 
+interface CoachingReportResult {
+  points: { id: string; title: string; description: string; priority: 'high' | 'medium' | 'low'; category: string }[];
+  actionItems: { id: string; action: string; due_in_days: number; measurable_outcome: string }[];
+  minutes: number;
+}
+
 interface QualityScorecardTabProps {
   scorecardData: Record<string, ScorecardItemData>;
   analysis: any;
+  remarkAnalysis?: any;
   agentId?: string;
   agentName?: string;
   onScorecardChange: (data: Record<string, ScorecardItemData>) => void;
+  onGenerateCoachingReport?: (coaching: CoachingReportResult) => void;
 }
 
 export function QualityScorecardTab({
