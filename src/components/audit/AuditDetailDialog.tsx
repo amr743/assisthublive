@@ -71,7 +71,7 @@ export function AuditDetailDialog({
       // Generate signed URLs for private bucket files
       if (data.audio_url) {
         const { data: signedData } = await supabase.storage
-          .from('call-recordings')
+          .from('audit-uploads')
           .createSignedUrl(data.audio_url, 3600);
         if (signedData) setAudioSignedUrl(signedData.signedUrl);
       }

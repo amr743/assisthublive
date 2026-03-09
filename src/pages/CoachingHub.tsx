@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3 } from 'lucide-react';
+import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3, FileText } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useMultiAgentQualityScores } from '@/hooks/useAgentQualityScore';
+import { AuditDetailDialog } from '@/components/audit/AuditDetailDialog';
 
 interface CoachingTicket {
   id: string;
@@ -25,6 +26,7 @@ interface CoachingTicket {
   created_by: string;
   agent_id: string;
   agent_name?: string;
+  audit_id: string | null;
 }
 
 export default function CoachingHub() {
