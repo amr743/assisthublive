@@ -37,7 +37,7 @@ export default function CoachingHub() {
   const [teamTickets, setTeamTickets] = useState<CoachingTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
-  const [auditArtifacts, setAuditArtifacts] = useState<Record<string, { audioUrl: string | null; screenshotUrl: string | null; overallScore: number | null }>>({});
+  const [auditArtifacts, setAuditArtifacts] = useState<Record<string, { audioUrl: string | null; screenshotUrl: string | null; overallScore: number | null; customerId: string | null; studentId: string | null }>>({});
   const [closingRemarks, setClosingRemarks] = useState<Record<string, string>>({});
   const [isClosing, setIsClosing] = useState<string | null>(null);
 
@@ -97,7 +97,7 @@ export default function CoachingHub() {
       try {
         const { data, error } = await supabase
           .from('call_audits')
-          .select('audio_url, remark_screenshot_url, overall_score')
+          .select('audio_url, remark_screenshot_url, overall_score, customer_id, student_id')
           .eq('id', ticket.audit_id!)
           .single();
         if (error) throw error;
@@ -114,7 +114,7 @@ export default function CoachingHub() {
           if (signed) screenshotUrl = signed.signedUrl;
         }
 
-        setAuditArtifacts((prev) => ({ ...prev, [expandedTicket]: { audioUrl, screenshotUrl, overallScore: data.overall_score } }));
+        setAuditArtifacts((prev) => ({ ...prev, [expandedTicket]: { audioUrl, screenshotUrl, overallScore: data.overall_score, customerId: data.customer_id, studentId: data.student_id } }));
       } catch (err) {
         console.error('Error fetching audit artifacts:', err);
       }
@@ -148,9 +148,10 @@ export default function CoachingHub() {
       const { error } = await supabase
         .from('coaching_tickets')
         .update({
-          status: 'closed' as any,
+          status: 'coached' as any,
           completed_at: new Date().toISOString(),
-        })
+          closing_remark: remark,
+        } as any)
         .eq('id', ticketId);
       if (error) throw error;
 
@@ -167,7 +168,7 @@ export default function CoachingHub() {
   };
 
   const pendingCount = myTickets.filter((t) => t.status === 'pending').length;
-  const completedCount = myTickets.filter((t) => t.status === 'completed').length;
+  const completedCount = myTickets.filter((t) => ['completed', 'coached', 'closed'].includes(t.status)).length;
   const totalMinutes = myTickets.filter((t) => t.status !== 'completed').reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
 
   // Collect unique agent IDs from all tickets for quality score lookup
@@ -191,6 +192,8 @@ export default function CoachingHub() {
     pending: 'bg-warning/10 text-warning border-warning/20',
     scheduled: 'bg-secondary/10 text-secondary border-secondary/20',
     completed: 'bg-success/10 text-success border-success/20',
+    coached: 'bg-primary/10 text-primary border-primary/20',
+    closed: 'bg-muted text-muted-foreground border-muted',
   };
 
   const priorityColors: Record<string, string> = {
@@ -323,11 +326,43 @@ export default function CoachingHub() {
                         </Card>
                       )}
 
-                      {/* Closing Remark & Submit */}
-                      {showMarkReviewed && ticket.status !== 'completed' && (
+                      {/* Customer / Student ID from audit */}
+                      {ticket.audit_id && auditArtifacts[ticket.id] && (auditArtifacts[ticket.id].customerId || auditArtifacts[ticket.id].studentId) && (
+                        <div className="flex gap-4 text-sm">
+                          {auditArtifacts[ticket.id].studentId && (
+                            <div>
+                              <span className="text-muted-foreground">Student ID: </span>
+                              <span className="font-medium">{auditArtifacts[ticket.id].studentId}</span>
+                            </div>
+                          )}
+                          {auditArtifacts[ticket.id].customerId && (
+                            <div>
+                              <span className="text-muted-foreground">Customer ID: </span>
+                              <span className="font-medium">{auditArtifacts[ticket.id].customerId}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Read-only closing remark for coached/closed tickets */}
+                      {['coached', 'closed', 'completed'].includes(ticket.status) && (ticket as any).closing_remark && (
+                        <Card className="border-muted">
+                          <CardHeader className="pb-2 py-3 px-4">
+                            <CardTitle className="text-sm flex items-center gap-2">
+                              <FileText className="h-4 w-4" /> Agent Closing Remark
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3">
+                            <p className="text-sm text-muted-foreground whitespace-pre-wrap">{(ticket as any).closing_remark}</p>
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      {/* Closing Remark & Submit — only for non-closed tickets */}
+                      {showMarkReviewed && !['completed', 'coached', 'closed'].includes(ticket.status) && (
                         <Card className="border-primary/30">
                           <CardHeader className="pb-2 py-3 px-4">
-                            <CardTitle className="text-sm">Close Coaching Ticket</CardTitle>
+                            <CardTitle className="text-sm">Complete & Close Ticket</CardTitle>
                           </CardHeader>
                           <CardContent className="px-4 pb-3 space-y-3">
                             <div>
@@ -344,12 +379,12 @@ export default function CoachingHub() {
                               className="w-full"
                               size="sm"
                               disabled={isClosing === ticket.id || !(closingRemarks[ticket.id]?.trim())}
-                              onClick={() => ticket.audit_id ? handleSubmitAndClose(ticket.id) : handleMarkAsReviewed(ticket.id)}
+                              onClick={() => handleSubmitAndClose(ticket.id)}
                             >
                               {isClosing === ticket.id ? (
                                 <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Closing...</>
                               ) : (
-                                <><Send className="h-4 w-4 mr-2" /> Submit & Close Ticket</>
+                                <><Send className="h-4 w-4 mr-2" /> Complete & Close Ticket</>
                               )}
                             </Button>
                           </CardContent>

@@ -1,42 +1,54 @@
 
 
-# Plan: Coaching Ticket Close Flow with "Coached" Status
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
+## What Changes
 
-1. When an agent closes a coaching ticket, the closing remark is not persisted to the database — `handleSubmitAndClose` updates status but doesn't save the remark text.
-2. The ticket doesn't appear under "closed" for both agent and team leader — tickets with status `closed` are not shown because `statusColors` only maps `pending`, `scheduled`, `completed`.
-3. Team leaders cannot see the closing remark or the customer ID from the monitor audit.
-4. No "coached" status exists in the enum.
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-## Changes
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-### 1. Database Migration
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-- Add `coached` value to the `coaching_status` enum
-- Add `closing_remark` text column to `coaching_tickets` table (to persist the agent's remark)
+**Files to change:**
 
-### 2. `src/pages/CoachingHub.tsx`
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-**Save closing remark on close:**
-- Update `handleSubmitAndClose` to persist `closingRemarks[ticketId]` into the new `closing_remark` column and set status to `'closed'`
+### 2. Detailed changes in Planner.tsx
 
-**Show closed/coached tickets for both agent and team leader:**
-- Add `statusColors` entries for `closed` and `coached`
-- In `renderTicketList`, show the closing remark when present (read-only for team leaders)
-- Show customer ID from the linked `call_audits` record (already fetched via `auditArtifacts`)
-- Fetch `student_id` and `customer_id` alongside existing audit artifact fields
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-**Agent "Mark as Coached" flow:**
-- For the agent's own pending tickets, show "Complete & Close" button that sets status to `'coached'`
-- This replaces the current `handleMarkAsReviewed` which sets `completed`
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-**Team leader view:**
-- Display the closing remark (read-only) and customer ID on expanded coached/closed tickets
-- Team leader can view but the close action remains on agent side
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
 
-### 3. Files Modified
+### 3. PlannerCalendar.tsx
 
-- **Database migration** — add `coached` to `coaching_status` enum, add `closing_remark` column
-- `src/pages/CoachingHub.tsx` — persist remark, show customer info, handle coached status, display remark to TL
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
