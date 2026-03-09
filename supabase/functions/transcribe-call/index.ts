@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.0";
 import { authenticateRequest, authErrorResponse } from "../_shared/auth.ts";
 import { validators, validationErrorResponse } from "../_shared/validation.ts";
 import { encode as base64Encode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
+import { decode as base64Decode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -10,7 +11,7 @@ const corsHeaders = {
 };
 
 const LOVABLE_GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
-const OPENAI_API = "https://api.openai.com/v1/chat/completions";
+const OPENAI_WHISPER_API = "https://api.openai.com/v1/audio/transcriptions";
 
 function getAdminClient() {
   return createClient(
@@ -41,115 +42,7 @@ async function downloadAudioFromStorage(storagePath: string, bucket: string): Pr
   return audioBase64;
 }
 
-async function callAIWithFallback(messages: any[], options: { temperature?: number; max_tokens?: number } = {}) {
-  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-  const OPENAI_API_KEY = Deno.env.get("assisthub");
-
-  if (LOVABLE_API_KEY) {
-    try {
-      const response = await fetch(LOVABLE_GATEWAY, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${LOVABLE_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "google/gemini-3-flash-preview",
-          messages,
-          temperature: options.temperature ?? 0.1,
-          max_tokens: options.max_tokens ?? 1000,
-        }),
-      });
-
-      if (response.ok) {
-        return { data: await response.json(), usedFallback: false };
-      }
-
-      if (response.status !== 429 && response.status !== 402) {
-        const errorText = await response.text();
-        throw new Error(`Lovable AI error: ${response.status} - ${errorText}`);
-      }
-
-      console.log(`Lovable AI rate limited (${response.status}), trying OpenAI fallback...`);
-    } catch (error) {
-      if (!OPENAI_API_KEY) throw error;
-      console.error("Lovable AI error, trying fallback:", error);
-    }
-  }
-
-  if (!OPENAI_API_KEY) {
-    throw new Error("AI service unavailable - no API keys configured");
-  }
-
-  console.log("Using OpenAI fallback with assisthub key");
-  
-  const response = await fetch(OPENAI_API, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "gpt-4o-mini",
-      messages,
-      temperature: options.temperature ?? 0.1,
-      max_tokens: options.max_tokens ?? 1000,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`OpenAI error: ${response.status} - ${errorText}`);
-  }
-
-  return { data: await response.json(), usedFallback: true };
-}
-
-serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
-
-  try {
-    // AUTHENTICATION CHECK
-    const auth = await authenticateRequest(req);
-    if (auth.error) {
-      return authErrorResponse(auth.error);
-    }
-
-    const body = await req.json();
-    const { audio, storagePath, bucket } = body;
-
-    // Resolve audio base64 from either direct upload or storage path
-    let audioBase64: string;
-
-    if (storagePath && bucket) {
-      // Download from Supabase Storage (preferred for large files)
-      audioBase64 = await downloadAudioFromStorage(storagePath, bucket);
-    } else if (audio && typeof audio === 'string') {
-      audioBase64 = audio;
-    } else {
-      return validationErrorResponse(['Provide either { storagePath, bucket } or { audio } (base64 string)']);
-    }
-
-    // Reject very small segments (likely empty/corrupt) - minimum ~5KB for useful audio
-    const MIN_BASE64_SIZE = 5000;
-    if (audioBase64.length < MIN_BASE64_SIZE) {
-      console.log(`Audio segment too small (${audioBase64.length} chars), skipping transcription`);
-      return new Response(
-        JSON.stringify({ text: "", skipped: true, reason: "segment_too_small" }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    const audioSizeKB = (audioBase64.length * 0.75 / 1024).toFixed(1);
-    console.log(`Transcribing audio for user: ${auth.user?.id}, base64 length: ${audioBase64.length}, ~${audioSizeKB}KB audio`);
-
-    // Use Gemini for transcription with multi-language support
-    const messages = [
-      {
-        role: "system",
-        content: `You are an expert multilingual transcription assistant specializing in:
+const TRANSCRIPTION_SYSTEM_PROMPT = `You are an expert multilingual transcription assistant specializing in:
 - Egyptian Arabic (عامية مصرية) - Common colloquial expressions, slang, and dialects from Egypt
 - Saudi Arabic (لهجة سعودية) - Gulf Arabic dialect including formal and informal registers  
 - English (Standard/Business) - Clear business English as used in customer service
@@ -167,38 +60,145 @@ INSTRUCTIONS:
 LANGUAGE DETECTION CUES:
 - Egyptian Arabic: "ايوه", "عايز", "كده", "يعني", "ماشي"
 - Saudi Arabic: "ايش", "وش", "كيف حالك", "طيب", "زين"
-- English: Standard English words and phrases`,
+- English: Standard English words and phrases`;
+
+async function transcribeWithLovableAI(audioBase64: string): Promise<{ text: string; usedFallback: false } | null> {
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+  if (!LOVABLE_API_KEY) return null;
+
+  try {
+    const response = await fetch(LOVABLE_GATEWAY, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${LOVABLE_API_KEY}`,
+        "Content-Type": "application/json",
       },
-      {
-        role: "user",
-        content: [
+      body: JSON.stringify({
+        model: "google/gemini-2.5-flash",
+        messages: [
+          { role: "system", content: TRANSCRIPTION_SYSTEM_PROMPT },
           {
-            type: "text",
-            text: "Transcribe this audio segment, detecting whether it's in Egyptian Arabic, Saudi Arabic, or English:",
-          },
-          {
-            type: "input_audio",
-            input_audio: {
-              data: audioBase64,
-              format: "wav",
-            },
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: "Transcribe this audio segment, detecting whether it's in Egyptian Arabic, Saudi Arabic, or English:",
+              },
+              {
+                type: "image_url",
+                image_url: {
+                  url: `data:audio/wav;base64,${audioBase64}`,
+                },
+              },
+            ],
           },
         ],
-      },
-    ];
+        temperature: 0.1,
+        max_tokens: 4000,
+      }),
+    });
 
-    const { data, usedFallback } = await callAIWithFallback(messages, { temperature: 0.1, max_tokens: 1000 });
-    
-    if (usedFallback) {
-      console.log("Note: OpenAI fallback used - audio transcription may not work as expected");
+    if (response.ok) {
+      const data = await response.json();
+      const text = data.choices?.[0]?.message?.content || "";
+      return { text, usedFallback: false };
     }
 
-    const text = data.choices?.[0]?.message?.content || "";
+    if (response.status === 429 || response.status === 402) {
+      console.log(`Lovable AI rate limited (${response.status}), trying OpenAI Whisper fallback...`);
+      return null;
+    }
 
-    console.log(`Transcription result (${text.length} chars):`, text.substring(0, 100));
+    const errorText = await response.text();
+    console.error(`Lovable AI error: ${response.status} - ${errorText}`);
+    return null;
+  } catch (error) {
+    console.error("Lovable AI error, trying fallback:", error);
+    return null;
+  }
+}
+
+async function transcribeWithWhisper(audioBase64: string): Promise<{ text: string; usedFallback: true }> {
+  const OPENAI_API_KEY = Deno.env.get("assisthub");
+  if (!OPENAI_API_KEY) {
+    throw new Error("AI service unavailable - rate limited and no fallback configured");
+  }
+
+  console.log("Using OpenAI Whisper fallback for transcription");
+
+  // Decode base64 to binary
+  const audioBytes = base64Decode(audioBase64);
+
+  // Build multipart form data with the audio file
+  const formData = new FormData();
+  const blob = new Blob([audioBytes], { type: "audio/wav" });
+  formData.append("file", blob, "audio.wav");
+  formData.append("model", "whisper-1");
+  formData.append("language", "ar"); // hint Arabic but Whisper auto-detects
+
+  const response = await fetch(OPENAI_WHISPER_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+    },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Whisper API error: ${response.status} - ${errorText}`);
+  }
+
+  const data = await response.json();
+  return { text: data.text || "", usedFallback: true };
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  try {
+    const auth = await authenticateRequest(req);
+    if (auth.error) {
+      return authErrorResponse(auth.error);
+    }
+
+    const body = await req.json();
+    const { audio, storagePath, bucket } = body;
+
+    let audioBase64: string;
+
+    if (storagePath && bucket) {
+      audioBase64 = await downloadAudioFromStorage(storagePath, bucket);
+    } else if (audio && typeof audio === 'string') {
+      audioBase64 = audio;
+    } else {
+      return validationErrorResponse(['Provide either { storagePath, bucket } or { audio } (base64 string)']);
+    }
+
+    const MIN_BASE64_SIZE = 5000;
+    if (audioBase64.length < MIN_BASE64_SIZE) {
+      console.log(`Audio segment too small (${audioBase64.length} chars), skipping transcription`);
+      return new Response(
+        JSON.stringify({ text: "", skipped: true, reason: "segment_too_small" }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const audioSizeKB = (audioBase64.length * 0.75 / 1024).toFixed(1);
+    console.log(`Transcribing audio for user: ${auth.user?.id}, ~${audioSizeKB}KB audio`);
+
+    // Try Lovable AI (Gemini) first, fall back to OpenAI Whisper
+    let result = await transcribeWithLovableAI(audioBase64);
+    if (!result) {
+      result = await transcribeWithWhisper(audioBase64);
+    }
+
+    console.log(`Transcription result (${result.text.length} chars, fallback=${result.usedFallback}):`, result.text.substring(0, 100));
 
     return new Response(
-      JSON.stringify({ text, usedFallback }),
+      JSON.stringify({ text: result.text, usedFallback: result.usedFallback }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
