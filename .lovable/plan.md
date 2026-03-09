@@ -1,54 +1,73 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+# Plan: Audit History Detail View with Audio, Screenshot, Report, and Close Flow
 
-## What Changes
+## Summary
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+When a coaching ticket is submitted from the Monitor tab, save a `call_audits` record with the audio URL, remark screenshot, transcript, AI analysis, and scorecard data. Link the coaching ticket to that audit via `audit_id`. In the Audit History page, the "View Details" button opens a dialog showing all attached artifacts and a remark + submit flow that closes the coaching ticket.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+## Database Changes
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+1. **Add `closed` to `coaching_status` enum** -- so tickets can be marked `closed` (distinct from `completed` which means "reviewed by agent").
 
-**Files to change:**
+```sql
+ALTER TYPE public.coaching_status ADD VALUE IF NOT EXISTS 'closed';
+```
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+## Code Changes
 
-### 2. Detailed changes in Planner.tsx
+### 1. `src/components/monitor/CoachingTicketTab.tsx` -- Save audit record on submit
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+Before inserting the coaching ticket, insert a `call_audits` record with all the Monitor tab state (audio URL, remark screenshot URL, transcript, AI analysis, scorecard data, overall score). Then link the returned `audit_id` to the coaching ticket insert.
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
+The parent `Monitor.tsx` already passes `auditData` with `audioUrl`, `analysis`, `transcript`, plus we need to also pass `remarkData.screenshotUrl`, `remarkData.remarkAnalysis`, and `scorecardData` down to `CoachingTicketTab`. Update the props interface to accept these additional fields.
 
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+### 2. `src/pages/Monitor.tsx` -- Pass remark/scorecard data to CoachingTicketTab
 
-### 3. PlannerCalendar.tsx
+Extend the `auditData` prop passed to `CoachingTicketTab` to include `audioUrl`, `transcript`, `remarkScreenshotUrl`, `remarkAnalysis`, `scorecardData` so the submit handler can persist everything.
 
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
+### 3. New component: `src/components/audit/AuditDetailDialog.tsx`
 
-### 4. ActiveTaskCard.tsx
+A dialog that:
+- Fetches `call_audits` record by ID (with audio_url, remark_screenshot_url, ai_analysis, transcript, scorecard_data)
+- Shows an audio player for the call recording
+- Shows the remark screenshot as an image
+- Renders the AI analysis report using `AIAnalysisReport` component
+- Shows a remark textarea + submit button
+- On submit: updates the linked `coaching_tickets` status to `closed`, sets `completed_at`, saves the remark text, and closes the dialog
 
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
+### 4. `src/pages/AuditHistory.tsx` -- Wire up View Details
 
-### Task interface update
+- In both "Closed Audits" and "Closed Coaching" tabs, replace the no-op "View Details" button with `AuditDetailDialog`
+- For coaching tickets, fetch the linked `audit_id` and pass it to the dialog
+- Update the closed coaching query to include `audit_id` in the select
+- Add `closed` status to the coaching tab display (show both `completed` and `closed` tickets)
+- After a coaching ticket is closed via the dialog, refresh the list
 
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+### 5. `src/pages/AuditHistory.tsx` -- Closed Coaching filter update
+
+Change the coaching query from `eq('status', 'completed')` to `in('status', ['completed', 'closed'])` so closed tickets also appear.
+
+## Flow
+
+```text
+Monitor Tab                    Audit History
+┌─────────────┐               ┌──────────────────┐
+│ Upload audio│               │ Closed Audits    │
+│ Analyze     │──submit──►    │  [View Details]──►│ AuditDetailDialog
+│ Scorecard   │   creates     │                  │  - Audio player
+│ Coaching    │   call_audit  │ Closed Coaching  │  - Screenshot
+│  [Submit]   │   + coaching  │  [View Details]──►│  - AI Report
+└─────────────┘   ticket      │                  │  - Remark field
+                  linked      │                  │  - [Submit] → close
+                              └──────────────────┘
+```
+
+## Files Modified/Created
+
+- `src/pages/Monitor.tsx` -- pass additional data to CoachingTicketTab
+- `src/components/monitor/CoachingTicketTab.tsx` -- create call_audit record, link audit_id
+- `src/components/audit/AuditDetailDialog.tsx` -- **new** detail dialog with audio, screenshot, report, remark, close
+- `src/pages/AuditHistory.tsx` -- wire View Details buttons, include closed status
+- Migration: add `closed` to `coaching_status` enum
 
