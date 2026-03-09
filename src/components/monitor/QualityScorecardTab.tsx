@@ -79,6 +79,31 @@ export function QualityScorecardTab({
     fetchAttributes();
   }, []);
 
+  // Auto-fill forms_audit attributes when remarkAnalysis is available
+  useEffect(() => {
+    if (!remarkAnalysis || attributes.length === 0) return;
+    
+    const formsAuditAttrs = attributes.filter((a) => a.category === 'forms_audit');
+    if (formsAuditAttrs.length === 0) return;
+    
+    // Check if already filled
+    const alreadyFilled = formsAuditAttrs.every((a) => scorecardData[a.id]?.passed !== null && scorecardData[a.id]?.passed !== undefined);
+    if (alreadyFilled) return;
+    
+    const remarkScore = remarkAnalysis.overall_score ?? remarkAnalysis.score ?? 0;
+    const passed = remarkScore >= 70;
+    const summary = remarkAnalysis.summary || remarkAnalysis.overall_summary || `Remark audit score: ${remarkScore}%`;
+    
+    const updated = { ...scorecardData };
+    formsAuditAttrs.forEach((attr) => {
+      updated[attr.id] = {
+        passed,
+        notes: `Remark Audit (${remarkScore}%): ${summary}`,
+      };
+    });
+    onScorecardChange(updated);
+  }, [remarkAnalysis, attributes]);
+
   const handleItemChange = (attributeId: string, data: ScorecardItemData) => {
     onScorecardChange({
       ...scorecardData,
