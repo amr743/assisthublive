@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.0";
 import { validators, sanitizeForAI, sanitizeJsonb, validateAIAnalysisStructure, validationErrorResponse, VALID_CALL_TYPES } from "../_shared/validation.ts";
 
 const corsHeaders = {
@@ -11,7 +12,83 @@ const MAX_TRANSCRIPT_LENGTH = 50000;
 const MAX_REMARK_LENGTH = 5000;
 const MAX_AGENT_NAME_LENGTH = 200;
 
-const QUALITY_ANALYST_PROMPT = `You are an AI Quality Analyst for 51Talk Adult LOB with expertise in customer relations analysis. You evaluate calls using the Calibrated SOP Rules & Scoring Logic v2.2 framework.
+function getAdminClient() {
+  return createClient(
+    Deno.env.get('SUPABASE_URL') ?? '',
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+}
+
+async function fetchKBContext(adminClient: any) {
+  // Fetch quality attributes with their linked KB articles
+  const { data: attributes } = await adminClient
+    .from('quality_attributes')
+    .select('id, name, description, category, weight, is_active, kb_article_id')
+    .eq('is_active', true)
+    .order('category')
+    .order('sort_order');
+
+  if (!attributes || attributes.length === 0) {
+    return { attributesContext: '', kbContext: '' };
+  }
+
+  // Collect KB article IDs
+  const kbArticleIds = attributes
+    .filter((a: any) => a.kb_article_id)
+    .map((a: any) => a.kb_article_id);
+
+  let kbArticles: any[] = [];
+  if (kbArticleIds.length > 0) {
+    const { data } = await adminClient
+      .from('knowledge_articles')
+      .select('id, title, summary, content, article_number, category')
+      .in('id', kbArticleIds)
+      .eq('is_published', true);
+    kbArticles = data || [];
+  }
+
+  // Build attributes context grouped by category
+  const byCategory: Record<string, any[]> = {};
+  for (const attr of attributes) {
+    if (!byCategory[attr.category]) byCategory[attr.category] = [];
+    byCategory[attr.category].push(attr);
+  }
+
+  let attributesContext = '\n═══════════════════════════════════════════════════════════════════════════════\n';
+  attributesContext += '                    QUALITY ATTRIBUTES FROM DATABASE\n';
+  attributesContext += '═══════════════════════════════════════════════════════════════════════════════\n\n';
+
+  for (const [category, attrs] of Object.entries(byCategory)) {
+    attributesContext += `**${category.toUpperCase()}** (Weight: ${attrs[0]?.weight || 0}%)\n`;
+    for (const attr of attrs) {
+      attributesContext += `  - ${attr.name}: ${attr.description || 'No description'}\n`;
+    }
+    attributesContext += '\n';
+  }
+
+  // Build KB articles context
+  let kbContext = '';
+  if (kbArticles.length > 0) {
+    kbContext = '\n═══════════════════════════════════════════════════════════════════════════════\n';
+    kbContext += '                    KNOWLEDGE BASE GUIDELINES\n';
+    kbContext += '═══════════════════════════════════════════════════════════════════════════════\n\n';
+    kbContext += 'Use these KB articles as authoritative quality guidelines when evaluating:\n\n';
+
+    for (const article of kbArticles) {
+      kbContext += `[${article.article_number || 'KB'}] ${article.title}\n`;
+      if (article.summary) kbContext += `Summary: ${article.summary}\n`;
+      // Trim content to avoid token overflow
+      const content = (article.content || '').substring(0, 1500);
+      if (content) kbContext += `Content: ${content}\n`;
+      kbContext += '\n';
+    }
+  }
+
+  return { attributesContext, kbContext };
+}
+
+const BASE_QUALITY_ANALYST_PROMPT = `You are an AI Quality Analyst for 51Talk Adult LOB with expertise in customer relations analysis. You evaluate calls using the Calibrated SOP Rules & Scoring Logic v2.2 framework.
 
 ═══════════════════════════════════════════════════════════════════════════════
                           ANALYSIS CAPABILITIES
@@ -122,84 +199,39 @@ Expected order:
 The referral must be a SERVICE, not a sales pitch. Follow the "Needs-Based Referral" approach:
 
 **Step 1: PAIN POINT PROBE (Discovery)**
-- "Do you have friends or family who also want to improve their English?"
-- "Have you ever wished you had a study buddy to practice with?"
-- "Does anyone in your network struggle with English communication at work?"
-
-**Step 2: BENEFIT FRAMING (Value)**
-- Frame referral as HELPING the customer AND their friend:
-  - "A study partner could help you both stay motivated and practice together"
-  - "Your friend could enjoy the same progress you're making"
-  - "Learning together creates accountability and makes it more fun"
-- NEVER frame as "we want more customers" or "you get rewards"
-- Lead with BENEFIT TO FRIEND first, then mention rewards as bonus
-
-**Step 3: CTA WITH OPT-OUT (Respect)**
-- "Would you like me to send your referral link? No pressure at all."
-- "I can share your personalized link, or we can skip this for now - what works for you?"
-- "If you think of anyone later, your referral page is always in the app"
-- MUST offer opt-out gracefully - never pushy
-
+**Step 2: BENEFIT FRAMING (Value)** - Lead with BENEFIT TO FRIEND first
+**Step 3: CTA WITH OPT-OUT (Respect)** - MUST offer opt-out gracefully
 **Step 4: LINK DELIVERY (Action)**
-- If YES: "I'll send your referral link via WhatsApp right after this call"
-- Explain: "They'll get a free trial class, and once they enroll, you'll receive [reward]"
-- If NO/MAYBE: "No problem! The link is always available in your app under 'Referrals'"
 
 **SCORING:**
 - Proper 4-step flow with opt-out respected: +2 Value Enablement
 - Benefit-first framing used: +1 bonus
 - Pushy approach / no opt-out: -2 points
-- Reward-first framing (instead of benefit): -1 point
-
-**NLP DETECTION SIGNALS:**
-- Positive: "your friend could benefit", "study together", "no pressure", "if you'd like"
-- Negative: "you get rewards", "sign up now", "limited time", forced urgency
-
-**TIMING GUIDELINE:**
-- Referral conversation should happen AFTER concern is resolved
-- Never during active problem-solving
-- Ideal: During wrap-up phase, after confirming customer satisfaction
 
 ═══════════════════════════════════════════════════════════════════════════════
                      COMMON CONCERNS HANDLING (CCS-1 to CCS-10)
 ═══════════════════════════════════════════════════════════════════════════════
 
-**CCS-1: Scheduling/Cancellation** - Explain cancellation policy + Guide rebook + Send tutorial link
-**CCS-2: Teacher Change/Availability** - Clarify Fixed Schedule = consistent TIME not same teacher
-**CCS-3: No Improvement** - Use Magic Mirror/progress tools + Reinforce Preview/Review + Offer oral test
-**CCS-4: Repetition Complaints** - Explain Spiral learning model
-**CCS-5: Level Mismatch** - Verify latest placement test + Offer new Oral/Grammar test
-**CCS-6: Class Duration Dispute** - Clarify 25-min standard
-**CCS-7: Referral Privacy** - Process anonymously + Set privacy flag
-**CCS-8: Referral/Reward Inquiry** - Explain referral flow + Guide to App Referral Page
-**CCS-9: Camera/Mic Troubleshooting** - Follow app troubleshooting order + Escalate to tech if unresolved
-**CCS-10: Payment/Upgrade** - Review Order Info + Clarify upgrade layout + Coordinate with SS
+CCS-1: Scheduling/Cancellation, CCS-2: Teacher Change, CCS-3: No Improvement, CCS-4: Repetition,
+CCS-5: Level Mismatch, CCS-6: Duration Dispute, CCS-7: Referral Privacy, CCS-8: Referral Inquiry,
+CCS-9: Camera/Mic Troubleshooting, CCS-10: Payment/Upgrade
 
 ═══════════════════════════════════════════════════════════════════════════════
                           WEIGHTED SCORING SYSTEM
 ═══════════════════════════════════════════════════════════════════════════════
 
 **ATTRIBUTE 1 - SOFT SKILLS (50% weight)**
-- Showing Empathy, Acknowledgment, Reassurance, Solutions-oriented, Ownership, Willingness
-+ Rule bonuses: SS-CARE (+4), SS-ESA (+2), SS-OWN (+3), SS-WTH (+3), SS-DISC (+2)
-- Rule penalties: CARE violation (-4), Pseudo-apology (-2), Missing ownership (-3)
-
 **ATTRIBUTE 2 - PROCESS COMPLIANCE (30% weight)**
-- Company policy mentioning, Taking right action on system, Solving customer concern
-+ Rule bonuses: SS-DISC (+2), SS-FLOW (+2), CCS rules (+1-2 each)
-- Rule penalties: <3 discovery (-3), Skipped step (-2)
-
 **ATTRIBUTE 3 - FORMS AUDIT (10% weight)**
-- Writing proper clear remark on account
-+ Rule bonus: SS-OWN ownership logging (+1)
+**ATTRIBUTE 4 - SALES & SELF-HELP (10% weight)**
+`;
 
-**ATTRIBUTE 4 - CUSTOMER ENGAGEMENT (10% weight)**
-- Mentioning referrals, App guidance, FCR, Follow-up booking, Documentation
-+ Rule bonuses: SS-RTS (+2), App guidance (+3), FCR (+2)
-
+const EVIDENCE_OUTPUT_FORMAT = `
 ═══════════════════════════════════════════════════════════════════════════════
                           OUTPUT FORMAT (JSON)
 ═══════════════════════════════════════════════════════════════════════════════
+
+IMPORTANT: Each category_scores entry MUST include an "evidence_points" array with 2-4 specific observations from the transcript that justify the score. These should be clear, concise bullet-point style strings.
 
 {
   "summary": "2-3 sentence call summary",
@@ -278,6 +310,7 @@ The referral must be a SERVICE, not a sales pitch. Follow the "Needs-Based Refer
       "score": 0-100,
       "weight": 50,
       "weighted_contribution": number,
+      "evidence_points": ["Used CARE Framework: Acknowledged the mistake...", "High ownership: 'I'll try to do everything...'", "Empathetic tone: Validated the customer's busy schedule..."],
       "items": {
         "showing_empathy": {"passed": boolean, "evidence": "quote"},
         "acknowledgment": {"passed": boolean, "evidence": "quote"},
@@ -292,6 +325,7 @@ The referral must be a SERVICE, not a sales pitch. Follow the "Needs-Based Refer
       "score": 0-100,
       "weight": 30,
       "weighted_contribution": number,
+      "evidence_points": ["Adhered to freeze policies while finding an SOP-compliant workaround...", "Clarified organizational changes to explain the communication breakdown."],
       "items": {
         "policy_mentioning": {"passed": boolean, "evidence": "quote"},
         "right_system_action": {"passed": boolean, "evidence": "quote"},
@@ -304,6 +338,7 @@ The referral must be a SERVICE, not a sales pitch. Follow the "Needs-Based Refer
       "score": 0-100,
       "weight": 10,
       "weighted_contribution": number,
+      "evidence_points": ["Agent referenced previous notes indicating high continuity...", "Professional closure ensuring next steps were clear."],
       "items": {
         "proper_clear_remark": {"passed": boolean, "evidence": "description"}
       },
@@ -314,6 +349,7 @@ The referral must be a SERVICE, not a sales pitch. Follow the "Needs-Based Refer
       "score": 0-100,
       "weight": 10,
       "weighted_contribution": number,
+      "evidence_points": ["Service-Led Growth: Promoted upcoming platform features...", "App Guidance: Discussed the Broadcast feature..."],
       "items": {
         "referral_mention": {"passed": boolean, "evidence": "quote"},
         "app_guidance": {"passed": boolean, "evidence": "quote"},
@@ -441,6 +477,20 @@ serve(async (req) => {
     const sanitizedCallType = call_type || 'customer service';
     const sanitizedRemarkText = remark_text ? sanitizeForAI(remark_text).substring(0, MAX_REMARK_LENGTH) : null;
 
+    // Fetch KB context from database
+    const adminClient = getAdminClient();
+    let kbInjection = '';
+    try {
+      const { attributesContext, kbContext } = await fetchKBContext(adminClient);
+      kbInjection = attributesContext + kbContext;
+      console.log(`KB context injected: ${kbInjection.length} chars`);
+    } catch (e) {
+      console.warn('Failed to fetch KB context, proceeding without:', e);
+    }
+
+    // Build system prompt with KB context
+    const systemPrompt = BASE_QUALITY_ANALYST_PROMPT + kbInjection + EVIDENCE_OUTPUT_FORMAT;
+
     let userPrompt = `Analyze this 51Talk Adult LOB ${sanitizedCallType} call transcript using the v2.2 Calibrated SOP Rules & Scoring Logic framework.
 
 AGENT: ${sanitizedAgentName}
@@ -457,10 +507,10 @@ ${sanitizedRemarkText}`;
 
     userPrompt += `
 
-Provide your comprehensive analysis in the specified JSON format.`;
+Provide your comprehensive analysis in the specified JSON format. IMPORTANT: Include evidence_points arrays in each category_scores entry.`;
 
     const messages = [
-      { role: "system", content: QUALITY_ANALYST_PROMPT },
+      { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt }
     ];
 
@@ -491,13 +541,11 @@ Provide your comprehensive analysis in the specified JSON format.`;
     const validationResult = validateAIAnalysisStructure(analysis);
     if (!validationResult.valid) {
       console.warn("AI response structure validation warnings:", validationResult.errors);
-      // Don't reject, but log warnings - AI responses may vary
     }
     
-    // Sanitize the analysis object to prevent XSS if rendered
     const sanitizedAnalysis = sanitizeJsonb(analysis, 10, 0);
 
-    console.log("Call analysis completed successfully with v2.2 framework");
+    console.log("Call analysis completed successfully with v2.2 framework + KB context");
     
     return new Response(
       JSON.stringify({ analysis: sanitizedAnalysis, usedFallback }),
