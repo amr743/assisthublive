@@ -187,6 +187,15 @@ export default function Monitor() {
                 agentName: auditData.agentName,
                 analysis: auditData.analysis,
                 overallScore: calculateOverallScore(),
+                audioUrl: auditData.audioUrl,
+                audioStoragePath: auditData.audioStoragePath,
+                transcript: auditData.transcript,
+                studentId: auditData.studentId,
+                studentName: auditData.studentName,
+                customerId: auditData.customerId,
+                remarkScreenshotUrl: remarkData.screenshotUrl,
+                remarkAnalysis: remarkData.remarkAnalysis,
+                scorecardData,
               }}
               coachingData={coachingData}
               onCoachingChange={(data) => setCoachingData((prev) => ({ ...prev, ...data }))}

@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { AuditDetailDialog } from '@/components/audit/AuditDetailDialog';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
@@ -30,13 +31,12 @@ interface AuditRecord {
   status: string;
   overall_score: number | null;
   created_at: string;
-  agent_name?: string;
-  auditor_name?: string;
 }
 
 interface ClosedCoachingTicket {
   id: string;
   agent_id: string;
+  audit_id: string | null;
   status: string;
   completed_at: string | null;
   coaching_minutes: number | null;
@@ -52,9 +52,10 @@ export default function AuditHistory() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterScore, setFilterScore] = useState('all');
 
-  // Role-based access - Senior+ only
-  const isSeniorOrCoach = ['senior_agent', 'coach'].includes(role);
-  const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'quality', 'trainer'].includes(role);
+  // Detail dialog state
+  const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
+  const [selectedCoachingId, setSelectedCoachingId] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -62,7 +63,6 @@ export default function AuditHistory() {
 
   const fetchData = async () => {
     try {
-      // Fetch audits based on role (RLS handles filtering)
       const { data: auditData, error: auditError } = await supabase
         .from('call_audits')
         .select('*')
@@ -72,11 +72,10 @@ export default function AuditHistory() {
       if (auditError) throw auditError;
       setAudits(auditData || []);
 
-      // Fetch closed coaching tickets
       const { data: coachingData, error: coachingError } = await supabase
         .from('coaching_tickets')
-        .select('*')
-        .eq('status', 'completed')
+        .select('id, agent_id, audit_id, status, completed_at, coaching_minutes, created_at')
+        .in('status', ['completed', 'closed'])
         .order('completed_at', { ascending: false });
 
       if (coachingError) throw coachingError;
@@ -90,11 +89,7 @@ export default function AuditHistory() {
 
   const handleDeleteAudit = async (auditId: string) => {
     try {
-      const { error } = await supabase
-        .from('call_audits')
-        .delete()
-        .eq('id', auditId);
-      
+      const { error } = await supabase.from('call_audits').delete().eq('id', auditId);
       if (error) throw error;
       toast.success('Audit record deleted');
       fetchData();
@@ -106,11 +101,7 @@ export default function AuditHistory() {
 
   const handleDeleteCoaching = async (coachingId: string) => {
     try {
-      const { error } = await supabase
-        .from('coaching_tickets')
-        .delete()
-        .eq('id', coachingId);
-      
+      const { error } = await supabase.from('coaching_tickets').delete().eq('id', coachingId);
       if (error) throw error;
       toast.success('Coaching record deleted');
       fetchData();
@@ -118,6 +109,12 @@ export default function AuditHistory() {
       console.error('Error deleting coaching:', error);
       toast.error('Failed to delete coaching');
     }
+  };
+
+  const openAuditDetail = (auditId: string, coachingTicketId?: string | null) => {
+    setSelectedAuditId(auditId);
+    setSelectedCoachingId(coachingTicketId || null);
+    setDetailOpen(true);
   };
 
   const filteredAudits = audits.filter((audit) => {
@@ -133,6 +130,7 @@ export default function AuditHistory() {
     draft: 'bg-muted text-muted-foreground border-muted',
     completed: 'bg-success/10 text-success border-success/20',
     submitted: 'bg-secondary/10 text-secondary border-secondary/20',
+    closed: 'bg-primary/10 text-primary border-primary/20',
   };
 
   const getScoreColor = (score: number | null) => {
@@ -247,7 +245,7 @@ export default function AuditHistory() {
         </CardContent>
       </Card>
 
-      {/* Tabs for Audits and Coaching */}
+      {/* Tabs */}
       <Tabs defaultValue="audits" className="space-y-4">
         <TabsList>
           <TabsTrigger value="audits">Closed Audits</TabsTrigger>
@@ -278,9 +276,7 @@ export default function AuditHistory() {
                             {audit.overall_score ? `${audit.overall_score}%` : '--'}
                           </div>
                           <div>
-                            <p className="font-medium">
-                              Audit #{audit.id.slice(0, 8)}
-                            </p>
+                            <p className="font-medium">Audit #{audit.id.slice(0, 8)}</p>
                             <p className="text-sm text-muted-foreground flex items-center gap-2">
                               <Calendar className="h-3 w-3" />
                               {format(new Date(audit.created_at), 'MMM d, yyyy h:mm a')}
@@ -291,7 +287,9 @@ export default function AuditHistory() {
                           <Badge variant="outline" className={statusColors[audit.status]}>
                             {audit.status}
                           </Badge>
-                          <Button variant="outline" size="sm">View Details</Button>
+                          <Button variant="outline" size="sm" onClick={() => openAuditDetail(audit.id)}>
+                            View Details
+                          </Button>
                           {role === 'admin' && (
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
@@ -347,19 +345,33 @@ export default function AuditHistory() {
                         <div className="flex items-center gap-4">
                           <Heart className="h-5 w-5 text-secondary" />
                           <div>
-                            <p className="font-medium">
-                              Coaching #{coaching.id.slice(0, 8)}
-                            </p>
+                            <p className="font-medium">Coaching #{coaching.id.slice(0, 8)}</p>
                             <p className="text-sm text-muted-foreground">
-                              {coaching.coaching_minutes || 0} minutes • Completed {coaching.completed_at ? format(new Date(coaching.completed_at), 'MMM d, yyyy') : 'N/A'}
+                              {coaching.coaching_minutes || 0} minutes • {coaching.status === 'closed' ? 'Closed' : 'Completed'}{' '}
+                              {coaching.completed_at ? format(new Date(coaching.completed_at), 'MMM d, yyyy') : 'N/A'}
                             </p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="bg-success/10 text-success border-success/20">
-                            Completed
+                          <Badge variant="outline" className={statusColors[coaching.status] || statusColors.completed}>
+                            {coaching.status}
                           </Badge>
-                          <Button variant="outline" size="sm">View Details</Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              if (coaching.audit_id) {
+                                openAuditDetail(
+                                  coaching.audit_id,
+                                  coaching.status !== 'closed' ? coaching.id : null
+                                );
+                              } else {
+                                toast.info('No audit record linked to this coaching ticket.');
+                              }
+                            }}
+                          >
+                            View Details
+                          </Button>
                           {role === 'admin' && (
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
@@ -393,6 +405,15 @@ export default function AuditHistory() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Audit Detail Dialog */}
+      <AuditDetailDialog
+        open={detailOpen}
+        onOpenChange={setDetailOpen}
+        auditId={selectedAuditId}
+        coachingTicketId={selectedCoachingId}
+        onClosed={fetchData}
+      />
     </div>
   );
 }
