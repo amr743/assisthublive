@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3, FileText } from 'lucide-react';
+import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3, FileText, Volume2, Image as ImageIcon, Send, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
@@ -13,7 +15,6 @@ import { toast } from 'sonner';
 import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useMultiAgentQualityScores } from '@/hooks/useAgentQualityScore';
-import { AuditDetailDialog } from '@/components/audit/AuditDetailDialog';
 
 interface CoachingTicket {
   id: string;
@@ -36,9 +37,9 @@ export default function CoachingHub() {
   const [teamTickets, setTeamTickets] = useState<CoachingTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
-  const [auditDialogOpen, setAuditDialogOpen] = useState(false);
-  const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
-  const [selectedCoachingTicketId, setSelectedCoachingTicketId] = useState<string | null>(null);
+  const [auditArtifacts, setAuditArtifacts] = useState<Record<string, { audioUrl: string | null; screenshotUrl: string | null; overallScore: number | null }>>({});
+  const [closingRemarks, setClosingRemarks] = useState<Record<string, string>>({});
+  const [isClosing, setIsClosing] = useState<string | null>(null);
 
   // Role-based access logic
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
@@ -86,6 +87,41 @@ export default function CoachingHub() {
     }
   };
 
+  // Fetch audit artifacts when a ticket with audit_id is expanded
+  useEffect(() => {
+    if (!expandedTicket) return;
+    const ticket = [...myTickets, ...teamTickets].find((t) => t.id === expandedTicket);
+    if (!ticket?.audit_id || auditArtifacts[expandedTicket]) return;
+
+    const fetchArtifacts = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('call_audits')
+          .select('audio_url, remark_screenshot_url, overall_score')
+          .eq('id', ticket.audit_id!)
+          .single();
+        if (error) throw error;
+
+        let audioUrl: string | null = null;
+        let screenshotUrl: string | null = null;
+
+        if (data.audio_url) {
+          const { data: signed } = await supabase.storage.from('audit-uploads').createSignedUrl(data.audio_url, 3600);
+          if (signed) audioUrl = signed.signedUrl;
+        }
+        if (data.remark_screenshot_url) {
+          const { data: signed } = await supabase.storage.from('audit-uploads').createSignedUrl(data.remark_screenshot_url, 3600);
+          if (signed) screenshotUrl = signed.signedUrl;
+        }
+
+        setAuditArtifacts((prev) => ({ ...prev, [expandedTicket]: { audioUrl, screenshotUrl, overallScore: data.overall_score } }));
+      } catch (err) {
+        console.error('Error fetching audit artifacts:', err);
+      }
+    };
+    fetchArtifacts();
+  }, [expandedTicket, myTickets, teamTickets]);
+
   const handleMarkAsReviewed = async (ticketId: string) => {
     try {
       const { error } = await supabase
@@ -101,6 +137,32 @@ export default function CoachingHub() {
     } catch (error) {
       console.error('Error updating ticket:', error);
       toast.error('Failed to update ticket');
+    }
+  };
+
+  const handleSubmitAndClose = async (ticketId: string) => {
+    const remark = closingRemarks[ticketId]?.trim();
+    if (!remark) return;
+    setIsClosing(ticketId);
+    try {
+      const { error } = await supabase
+        .from('coaching_tickets')
+        .update({
+          status: 'closed' as any,
+          completed_at: new Date().toISOString(),
+        })
+        .eq('id', ticketId);
+      if (error) throw error;
+
+      logAction('close_coaching', `Closed coaching ticket with remark`, 'coaching_ticket', ticketId);
+      toast.success('Coaching ticket closed');
+      setClosingRemarks((prev) => ({ ...prev, [ticketId]: '' }));
+      fetchTickets();
+    } catch (error: any) {
+      console.error('Error closing ticket:', error);
+      toast.error('Failed to close ticket');
+    } finally {
+      setIsClosing(null);
     }
   };
 
@@ -227,27 +289,71 @@ export default function CoachingHub() {
                         </div>
                       )}
 
+                      {/* Inline Audio Player */}
+                      {ticket.audit_id && auditArtifacts[ticket.id]?.audioUrl && (
+                        <Card className="border-muted">
+                          <CardHeader className="pb-2 py-3 px-4">
+                            <CardTitle className="text-sm flex items-center gap-2">
+                              <Volume2 className="h-4 w-4" /> Call Recording
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3">
+                            <audio controls className="w-full" src={auditArtifacts[ticket.id].audioUrl!}>
+                              Your browser does not support the audio element.
+                            </audio>
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      {/* Inline Remark Screenshot */}
+                      {ticket.audit_id && auditArtifacts[ticket.id]?.screenshotUrl && (
+                        <Card className="border-muted">
+                          <CardHeader className="pb-2 py-3 px-4">
+                            <CardTitle className="text-sm flex items-center gap-2">
+                              <ImageIcon className="h-4 w-4" /> Remark Screenshot
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3">
+                            <img
+                              src={auditArtifacts[ticket.id].screenshotUrl!}
+                              alt="Remark screenshot"
+                              className="w-full rounded-lg border max-h-[400px] object-contain"
+                            />
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      {/* Closing Remark & Submit */}
                       {showMarkReviewed && ticket.status !== 'completed' && (
-                        <Button
-                          variant="default"
-                          size="sm"
-                          className="w-full"
-                          onClick={() => {
-                            if (ticket.audit_id) {
-                              setSelectedAuditId(ticket.audit_id);
-                              setSelectedCoachingTicketId(ticket.id);
-                              setAuditDialogOpen(true);
-                            } else {
-                              handleMarkAsReviewed(ticket.id);
-                            }
-                          }}
-                        >
-                          {ticket.audit_id ? (
-                            <><FileText className="mr-2 h-4 w-4" /> View Audit & Close</>
-                          ) : (
-                            <><CheckCircle className="mr-2 h-4 w-4" /> Mark as Reviewed & Complete</>
-                          )}
-                        </Button>
+                        <Card className="border-primary/30">
+                          <CardHeader className="pb-2 py-3 px-4">
+                            <CardTitle className="text-sm">Close Coaching Ticket</CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3 space-y-3">
+                            <div>
+                              <Label htmlFor={`remark-${ticket.id}`} className="text-xs">Closing Remark</Label>
+                              <Textarea
+                                id={`remark-${ticket.id}`}
+                                placeholder="Write your closing remark before submitting..."
+                                value={closingRemarks[ticket.id] || ''}
+                                onChange={(e) => setClosingRemarks((prev) => ({ ...prev, [ticket.id]: e.target.value }))}
+                                rows={3}
+                              />
+                            </div>
+                            <Button
+                              className="w-full"
+                              size="sm"
+                              disabled={isClosing === ticket.id || !(closingRemarks[ticket.id]?.trim())}
+                              onClick={() => ticket.audit_id ? handleSubmitAndClose(ticket.id) : handleMarkAsReviewed(ticket.id)}
+                            >
+                              {isClosing === ticket.id ? (
+                                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Closing...</>
+                              ) : (
+                                <><Send className="h-4 w-4 mr-2" /> Submit & Close Ticket</>
+                              )}
+                            </Button>
+                          </CardContent>
+                        </Card>
                       )}
                     </div>
                   </CardContent>
@@ -398,17 +504,6 @@ export default function CoachingHub() {
       {/* Miro Process Maps - Admin only */}
       {role === 'admin' && <MiroBoardViewer />}
 
-      <AuditDetailDialog
-        open={auditDialogOpen}
-        onOpenChange={setAuditDialogOpen}
-        auditId={selectedAuditId}
-        coachingTicketId={selectedCoachingTicketId}
-        onClosed={() => {
-          fetchTickets();
-          setSelectedAuditId(null);
-          setSelectedCoachingTicketId(null);
-        }}
-      />
     </div>
   );
 }

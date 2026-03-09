@@ -1,61 +1,54 @@
 
 
-# Plan: Inline Audio, Screenshot & Closing Remark in Coaching Ticket Cards
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
+## What Changes
 
-When a coaching ticket is expanded in the Coaching Hub, it only shows coaching points and action items. The uploaded audio recording and remark screenshot from the audit are hidden behind a separate dialog. The user wants these artifacts visible directly in the ticket card, along with a closing remark textarea and submit button -- all inline, no extra dialog needed.
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-## Changes
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-### `src/pages/CoachingHub.tsx`
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-1. **Fetch audit artifacts when ticket expands**: When `expandedTicket` changes to a ticket with an `audit_id`, fetch the `call_audits` record and generate signed URLs for `audio_url` and `remark_screenshot_url` from the `audit-uploads` bucket.
+**Files to change:**
 
-2. **Render inline in `renderTicketList`**: After the action items section, add:
-   - Audio player card (if audio exists)
-   - Remark screenshot image card (if screenshot exists)
-   - Closing remark textarea
-   - Submit & Close button (replaces the current "View Audit & Close" button)
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-3. **Add inline close handler**: Move the close logic (currently in `AuditDetailDialog`) into the page -- update coaching ticket status to `closed`, save the closure remark, refresh tickets.
+### 2. Detailed changes in Planner.tsx
 
-4. **Remove `AuditDetailDialog` usage**: The dialog is no longer needed since everything is inline.
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-### State additions
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-```typescript
-const [auditArtifacts, setAuditArtifacts] = useState<Record<string, {
-  audioUrl: string | null;
-  screenshotUrl: string | null;
-  overallScore: number | null;
-}>>({});
-const [closingRemarks, setClosingRemarks] = useState<Record<string, string>>({});
-const [isClosing, setIsClosing] = useState<string | null>(null);
-```
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
 
-### Inline UI (inside CollapsibleContent, after action items)
+### 3. PlannerCalendar.tsx
 
-```text
-┌─────────────────────────────────────┐
-│ Coaching Points                     │
-│ ...                                 │
-│ Action Items                        │
-│ ...                                 │
-│ ┌─ Call Recording ────────────────┐ │
-│ │ [audio player]                  │ │
-│ └─────────────────────────────────┘ │
-│ ┌─ Remark Screenshot ────────────┐ │
-│ │ [image]                        │ │
-│ └─────────────────────────────────┘ │
-│ ┌─ Close Coaching Ticket ────────┐ │
-│ │ [textarea: closing remark]     │ │
-│ │ [Submit & Close Ticket button] │ │
-│ └─────────────────────────────────┘ │
-└─────────────────────────────────────┘
-```
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
 
-## Files Modified
+### 4. ActiveTaskCard.tsx
 
-- `src/pages/CoachingHub.tsx` — add artifact fetching, inline audio/screenshot/remark UI, inline close handler; remove AuditDetailDialog
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
