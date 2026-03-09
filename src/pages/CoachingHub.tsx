@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3, FileText } from 'lucide-react';
+import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3, FileText, Volume2, Image as ImageIcon, Send, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { format } from 'date-fns';
@@ -13,7 +15,6 @@ import { toast } from 'sonner';
 import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useMultiAgentQualityScores } from '@/hooks/useAgentQualityScore';
-import { AuditDetailDialog } from '@/components/audit/AuditDetailDialog';
 
 interface CoachingTicket {
   id: string;
