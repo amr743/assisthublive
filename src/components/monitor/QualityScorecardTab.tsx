@@ -401,6 +401,28 @@ export function QualityScorecardTab({
           })}
         </CardContent>
       </Card>
+
+      {/* Generate AI Coaching Report Button */}
+      {onGenerateCoachingReport && (
+        <Button
+          onClick={handleGenerateCoachingReport}
+          disabled={isGeneratingReport || Object.keys(scorecardData).length === 0}
+          size="lg"
+          className="w-full"
+        >
+          {isGeneratingReport ? (
+            <>
+              <Loader2 className="h-5 w-5 mr-2 animate-spin" />
+              Generating AI Coaching Report...
+            </>
+          ) : (
+            <>
+              <Wand2 className="h-5 w-5 mr-2" />
+              Generate AI Coaching Report
+            </>
+          )}
+        </Button>
+      )}
     </div>
   );
 }
