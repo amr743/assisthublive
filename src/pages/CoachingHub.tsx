@@ -232,10 +232,21 @@ export default function CoachingHub() {
                           variant="default"
                           size="sm"
                           className="w-full"
-                          onClick={() => handleMarkAsReviewed(ticket.id)}
+                          onClick={() => {
+                            if (ticket.audit_id) {
+                              setSelectedAuditId(ticket.audit_id);
+                              setSelectedCoachingTicketId(ticket.id);
+                              setAuditDialogOpen(true);
+                            } else {
+                              handleMarkAsReviewed(ticket.id);
+                            }
+                          }}
                         >
-                          <CheckCircle className="mr-2 h-4 w-4" />
-                          Mark as Reviewed & Complete
+                          {ticket.audit_id ? (
+                            <><FileText className="mr-2 h-4 w-4" /> View Audit & Close</>
+                          ) : (
+                            <><CheckCircle className="mr-2 h-4 w-4" /> Mark as Reviewed & Complete</>
+                          )}
                         </Button>
                       )}
                     </div>
