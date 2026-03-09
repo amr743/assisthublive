@@ -41,14 +41,17 @@ interface QualityScorecardTabProps {
 export function QualityScorecardTab({
   scorecardData,
   analysis,
+  remarkAnalysis,
   agentId,
   agentName,
   onScorecardChange,
+  onGenerateCoachingReport,
 }: QualityScorecardTabProps) {
   const { averageScore, totalCalls, isLoading: isQualityLoading } = useAgentQualityScore(agentId || null);
   const [attributes, setAttributes] = useState<Attribute[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAutoFilling, setIsAutoFilling] = useState(false);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
 
   useEffect(() => {
     const fetchAttributes = async () => {
