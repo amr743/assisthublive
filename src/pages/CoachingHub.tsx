@@ -326,11 +326,43 @@ export default function CoachingHub() {
                         </Card>
                       )}
 
-                      {/* Closing Remark & Submit */}
-                      {showMarkReviewed && ticket.status !== 'completed' && (
+                      {/* Customer / Student ID from audit */}
+                      {ticket.audit_id && auditArtifacts[ticket.id] && (auditArtifacts[ticket.id].customerId || auditArtifacts[ticket.id].studentId) && (
+                        <div className="flex gap-4 text-sm">
+                          {auditArtifacts[ticket.id].studentId && (
+                            <div>
+                              <span className="text-muted-foreground">Student ID: </span>
+                              <span className="font-medium">{auditArtifacts[ticket.id].studentId}</span>
+                            </div>
+                          )}
+                          {auditArtifacts[ticket.id].customerId && (
+                            <div>
+                              <span className="text-muted-foreground">Customer ID: </span>
+                              <span className="font-medium">{auditArtifacts[ticket.id].customerId}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Read-only closing remark for coached/closed tickets */}
+                      {['coached', 'closed', 'completed'].includes(ticket.status) && (ticket as any).closing_remark && (
+                        <Card className="border-muted">
+                          <CardHeader className="pb-2 py-3 px-4">
+                            <CardTitle className="text-sm flex items-center gap-2">
+                              <FileText className="h-4 w-4" /> Agent Closing Remark
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3">
+                            <p className="text-sm text-muted-foreground whitespace-pre-wrap">{(ticket as any).closing_remark}</p>
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      {/* Closing Remark & Submit — only for non-closed tickets */}
+                      {showMarkReviewed && !['completed', 'coached', 'closed'].includes(ticket.status) && (
                         <Card className="border-primary/30">
                           <CardHeader className="pb-2 py-3 px-4">
-                            <CardTitle className="text-sm">Close Coaching Ticket</CardTitle>
+                            <CardTitle className="text-sm">Complete & Close Ticket</CardTitle>
                           </CardHeader>
                           <CardContent className="px-4 pb-3 space-y-3">
                             <div>
@@ -347,12 +379,12 @@ export default function CoachingHub() {
                               className="w-full"
                               size="sm"
                               disabled={isClosing === ticket.id || !(closingRemarks[ticket.id]?.trim())}
-                              onClick={() => ticket.audit_id ? handleSubmitAndClose(ticket.id) : handleMarkAsReviewed(ticket.id)}
+                              onClick={() => handleSubmitAndClose(ticket.id)}
                             >
                               {isClosing === ticket.id ? (
                                 <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Closing...</>
                               ) : (
-                                <><Send className="h-4 w-4 mr-2" /> Submit & Close Ticket</>
+                                <><Send className="h-4 w-4 mr-2" /> Complete & Close Ticket</>
                               )}
                             </Button>
                           </CardContent>
