@@ -185,6 +185,7 @@ export default function MyCustomers() {
 
   const consumptionValues = [...new Set(customers.map(c => c.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(customers.map(c => c.class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
+  const iurUnitValues = [...new Set(customers.map(c => c.iur_unit).filter(v => v != null && v !== ''))].sort() as string[];
 
   const formatRegDate = (d: string | null | undefined) => {
     if (!d) return '—';
