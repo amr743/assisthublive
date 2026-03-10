@@ -259,11 +259,12 @@ export function ReferralImporter() {
       setProgressLabel('Creating follow-up bank entries for not-found referrers...');
 
       // Collect unique CC names and lookup their user_ids
-      const uniqueCcNames = [...new Set(notFoundRecords.map(r => r.cc_name).filter(Boolean))];
-      const ccNameToUserId = new Map<string, string>();
+      // Use LP Name (the agent responsible) instead of CC Name
+      const uniqueLpNames = [...new Set(notFoundRecords.map(r => r.lp_name).filter(Boolean))];
+      const lpNameToUserId = new Map<string, string>();
 
-      for (let i = 0; i < uniqueCcNames.length; i += 50) {
-        const batch = uniqueCcNames.slice(i, i + 50);
+      for (let i = 0; i < uniqueLpNames.length; i += 50) {
+        const batch = uniqueLpNames.slice(i, i + 50);
         const { data } = await supabase
           .from('profiles')
           .select('user_id, crm_name')
@@ -271,13 +272,13 @@ export function ReferralImporter() {
 
         if (data) {
           for (const p of data) {
-            if (p.crm_name) ccNameToUserId.set(p.crm_name, p.user_id);
+            if (p.crm_name) lpNameToUserId.set(p.crm_name, p.user_id);
           }
         }
       }
 
       // Also try case-insensitive matching for unmatched
-      const unmatchedNames = uniqueCcNames.filter(n => !ccNameToUserId.has(n));
+      const unmatchedNames = uniqueLpNames.filter(n => !lpNameToUserId.has(n));
       for (const name of unmatchedNames) {
         const { data } = await supabase
           .from('profiles')
@@ -285,7 +286,7 @@ export function ReferralImporter() {
           .ilike('crm_name', name)
           .limit(1);
         if (data?.[0]?.crm_name) {
-          ccNameToUserId.set(name, data[0].user_id);
+          lpNameToUserId.set(name, data[0].user_id);
         }
       }
 
