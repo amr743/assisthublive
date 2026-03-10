@@ -296,15 +296,15 @@ export function ReferralImporter() {
       const followUpInserts: { customer_phone: string; customer_name: string | null; student_id: string | null; submitted_by: string; submitted_by_crm_name: string | null }[] = [];
 
       for (const rec of notFoundRecords) {
-        const userId = rec.cc_name ? ccNameToUserId.get(rec.cc_name) : null;
-        if (!userId) continue; // Skip if we can't resolve the CC name to a user
+        const userId = rec.lp_name ? lpNameToUserId.get(rec.lp_name) : null;
+        if (!userId) continue; // Skip if we can't resolve the LP name to a user
 
         followUpInserts.push({
-          customer_phone: rec.referral_student_id, // referral student ID as phone identifier
+          customer_phone: rec.referral_student_id,
           customer_name: rec.referral_student_name || null,
           student_id: rec.referral_student_id,
           submitted_by: userId,
-          submitted_by_crm_name: rec.cc_name || null,
+          submitted_by_crm_name: rec.lp_name || null,
         });
       }
 
