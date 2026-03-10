@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { calculateWeightedKPI, getReferralAchievementRate } from '@/lib/kpiCalculations';
 import { useKPITargets } from '@/hooks/useKPITargets';
+import { useReferralTargets } from '@/hooks/useReferralTargets';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
