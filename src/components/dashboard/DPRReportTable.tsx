@@ -59,6 +59,7 @@ export function DPRReportTable({
 }: DPRReportTableProps) {
   const { user } = useAuth();
   const { config: kpiConfig } = useKPITargets();
+  const { targetMap: refTargetMap } = useReferralTargets();
   const [data, setData] = useState<DPRData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [sortField, setSortField] = useState<string>('rank');
