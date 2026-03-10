@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
-import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3, FileText, Volume2, Image as ImageIcon, Send, Loader2 } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { Heart, Users, Calendar, Clock, CheckCircle, AlertCircle, ChevronDown, ChevronRight, Eye, BarChart3, FileText, Volume2, Image as ImageIcon, Send, Loader2, History } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,7 +28,11 @@ interface CoachingTicket {
   agent_id: string;
   agent_name?: string;
   audit_id: string | null;
+  closing_remark?: string | null;
 }
+
+const ACTIVE_STATUSES = ['pending', 'scheduled'];
+const HISTORY_STATUSES = ['coached', 'completed', 'closed'];
 
 export default function CoachingHub() {
   const { role } = useAuth();
@@ -40,6 +44,7 @@ export default function CoachingHub() {
   const [auditArtifacts, setAuditArtifacts] = useState<Record<string, { audioUrl: string | null; screenshotUrl: string | null; overallScore: number | null; customerId: string | null; studentId: string | null }>>({});
   const [closingRemarks, setClosingRemarks] = useState<Record<string, string>>({});
   const [isClosing, setIsClosing] = useState<string | null>(null);
+  const [activeSubTab, setActiveSubTab] = useState<string>('active');
 
   // Role-based access logic
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
@@ -47,16 +52,11 @@ export default function CoachingHub() {
   const isTrainer = role === 'trainer';
   const isManagement = ['team_leader', 'quality', 'operation_manager', 'business_line_manager', 'admin', 'lnd_management'].includes(role);
 
-  useEffect(() => {
-    fetchTickets();
-  }, [role]);
-
-  const fetchTickets = async () => {
+  const fetchTickets = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      // My coaching tickets (received as agent)
       const { data: receivedData, error: receivedError } = await supabase
         .from('coaching_tickets')
         .select('*')
@@ -66,11 +66,7 @@ export default function CoachingHub() {
       if (receivedError) throw receivedError;
       setMyTickets(receivedData || []);
 
-      // Team/hierarchy tickets based on role
       if (isSeniorOrCoach || isTrainer || isManagement) {
-        // For seniors/coaches: small team tickets they created
-        // For trainers: trainee tickets
-        // For management: all team tickets based on hierarchy
         const { data: teamData, error: teamError } = await supabase
           .from('coaching_tickets')
           .select('*')
@@ -85,7 +81,26 @@ export default function CoachingHub() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [role]);
+
+  useEffect(() => {
+    fetchTickets();
+  }, [fetchTickets]);
+
+  // Realtime subscription for coaching_tickets
+  const fetchRef = useRef(fetchTickets);
+  useEffect(() => { fetchRef.current = fetchTickets; }, [fetchTickets]);
+
+  useEffect(() => {
+    const channel = supabase
+      .channel('coaching-tickets-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'coaching_tickets' }, () => {
+        fetchRef.current();
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  }, []);
 
   // Fetch audit artifacts when a ticket with audit_id is expanded
   useEffect(() => {
@@ -133,7 +148,6 @@ export default function CoachingHub() {
 
       logAction('complete_coaching', `Marked coaching ticket as reviewed`, 'coaching_ticket', ticketId);
       toast.success('Coaching ticket marked as reviewed');
-      fetchTickets();
     } catch (error) {
       console.error('Error updating ticket:', error);
       toast.error('Failed to update ticket');
@@ -156,9 +170,9 @@ export default function CoachingHub() {
       if (error) throw error;
 
       logAction('close_coaching', `Closed coaching ticket with remark`, 'coaching_ticket', ticketId);
-      toast.success('Coaching ticket closed');
+      toast.success('Coaching ticket closed and moved to history');
       setClosingRemarks((prev) => ({ ...prev, [ticketId]: '' }));
-      fetchTickets();
+      setExpandedTicket(null);
     } catch (error: any) {
       console.error('Error closing ticket:', error);
       toast.error('Failed to close ticket');
@@ -167,9 +181,15 @@ export default function CoachingHub() {
     }
   };
 
-  const pendingCount = myTickets.filter((t) => t.status === 'pending').length;
-  const completedCount = myTickets.filter((t) => ['completed', 'coached', 'closed'].includes(t.status)).length;
-  const totalMinutes = myTickets.filter((t) => t.status !== 'completed').reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
+  // Split tickets into active and history
+  const myActiveTickets = useMemo(() => myTickets.filter(t => ACTIVE_STATUSES.includes(t.status)), [myTickets]);
+  const myHistoryTickets = useMemo(() => myTickets.filter(t => HISTORY_STATUSES.includes(t.status)), [myTickets]);
+  const teamActiveTickets = useMemo(() => teamTickets.filter(t => ACTIVE_STATUSES.includes(t.status)), [teamTickets]);
+  const teamHistoryTickets = useMemo(() => teamTickets.filter(t => HISTORY_STATUSES.includes(t.status)), [teamTickets]);
+
+  const pendingCount = myActiveTickets.length;
+  const completedCount = myHistoryTickets.length;
+  const totalMinutes = myActiveTickets.reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
 
   // Collect unique agent IDs from all tickets for quality score lookup
   const allAgentIds = useMemo(() => {
@@ -202,226 +222,253 @@ export default function CoachingHub() {
     low: 'bg-success/10 text-success border-success/20',
   };
 
-  const renderTicketList = (tickets: CoachingTicket[], showMarkReviewed: boolean) => (
-    <ScrollArea className="h-[500px]">
-      <div className="space-y-3 pr-4">
-        {tickets.length === 0 ? (
-          <p className="text-muted-foreground text-center py-8">
-            No coaching tickets found.
-          </p>
-        ) : (
-          tickets.map((ticket) => (
-            <Collapsible
-              key={ticket.id}
-              open={expandedTicket === ticket.id}
-              onOpenChange={(open) => setExpandedTicket(open ? ticket.id : null)}
-            >
-              <Card className="shadow-sm hover:shadow-md transition-shadow">
-                <CollapsibleTrigger className="w-full">
-                  <CardContent className="p-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        {expandedTicket === ticket.id ? (
-                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+  const renderTicketCard = (ticket: CoachingTicket, showMarkReviewed: boolean, isHistory: boolean) => (
+    <Collapsible
+      key={ticket.id}
+      open={expandedTicket === ticket.id}
+      onOpenChange={(open) => setExpandedTicket(open ? ticket.id : null)}
+    >
+      <Card className={`shadow-sm hover:shadow-md transition-shadow ${isHistory ? 'opacity-90' : ''}`}>
+        <CollapsibleTrigger className="w-full">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                {expandedTicket === ticket.id ? (
+                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                )}
+                <div className="text-left">
+                  <p className="font-medium text-sm">
+                    Coaching Session - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min
+                    {qualityScores[ticket.agent_id]?.totalCalls > 0 && (
+                      <span className={`ml-2 font-medium ${qualityScores[ticket.agent_id].averageScore >= 75 ? 'text-green-600' : qualityScores[ticket.agent_id].averageScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                        • Quality: {qualityScores[ticket.agent_id].averageScore.toFixed(1)}% ({qualityScores[ticket.agent_id].totalCalls} calls)
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <Badge variant="outline" className={statusColors[ticket.status]}>
+                {ticket.status}
+              </Badge>
+            </div>
+          </CardContent>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <CardContent className="pt-0 pb-4 px-4">
+            <div className="border-t pt-4 space-y-4">
+              {Array.isArray(ticket.coaching_points) && ticket.coaching_points.length > 0 && (
+                <div>
+                  <p className="text-sm font-medium mb-2">Coaching Points</p>
+                  <div className="space-y-2">
+                    {ticket.coaching_points.map((point: any, idx: number) => (
+                      <div key={idx} className="bg-muted/50 rounded-lg p-3">
+                        <div className="flex items-center gap-2 mb-1">
+                          <p className="font-medium text-sm">{point.title}</p>
+                          {point.priority && (
+                            <Badge variant="outline" className={priorityColors[point.priority]}>
+                              {point.priority}
+                            </Badge>
+                          )}
+                        </div>
+                        {point.description && (
+                          <p className="text-xs text-muted-foreground">{point.description}</p>
                         )}
-                        <div className="text-left">
-                          <p className="font-medium text-sm">
-                            Coaching Session - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
-                          </p>
-                        <p className="text-xs text-muted-foreground">
-                            {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min
-                            {qualityScores[ticket.agent_id]?.totalCalls > 0 && (
-                              <span className={`ml-2 font-medium ${qualityScores[ticket.agent_id].averageScore >= 75 ? 'text-green-600' : qualityScores[ticket.agent_id].averageScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
-                                • Quality: {qualityScores[ticket.agent_id].averageScore.toFixed(1)}% ({qualityScores[ticket.agent_id].totalCalls} calls)
-                              </span>
-                            )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {Array.isArray(ticket.action_items) && ticket.action_items.length > 0 && (
+                <div>
+                  <p className="text-sm font-medium mb-2">Action Items</p>
+                  <div className="space-y-2">
+                    {ticket.action_items.map((item: any, idx: number) => (
+                      <div key={idx} className="flex items-start gap-2 text-sm">
+                        <span className="text-primary font-bold">{idx + 1}.</span>
+                        <div>
+                          <p>{item.action}</p>
+                          <p className="text-xs text-muted-foreground">
+                            Due in {item.due_in_days} days
+                            {item.measurable_outcome && ` • ${item.measurable_outcome}`}
                           </p>
                         </div>
                       </div>
-                      <Badge variant="outline" className={statusColors[ticket.status]}>
-                        {ticket.status}
-                      </Badge>
-                    </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Inline Audio Player */}
+              {ticket.audit_id && auditArtifacts[ticket.id]?.audioUrl && (
+                <Card className="border-muted">
+                  <CardHeader className="pb-2 py-3 px-4">
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <Volume2 className="h-4 w-4" /> Call Recording
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="px-4 pb-3">
+                    <audio controls className="w-full" src={auditArtifacts[ticket.id].audioUrl!}>
+                      Your browser does not support the audio element.
+                    </audio>
                   </CardContent>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <CardContent className="pt-0 pb-4 px-4">
-                    <div className="border-t pt-4 space-y-4">
-                      {Array.isArray(ticket.coaching_points) && ticket.coaching_points.length > 0 && (
-                        <div>
-                          <p className="text-sm font-medium mb-2">Coaching Points</p>
-                          <div className="space-y-2">
-                            {ticket.coaching_points.map((point: any, idx: number) => (
-                              <div key={idx} className="bg-muted/50 rounded-lg p-3">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <p className="font-medium text-sm">{point.title}</p>
-                                  {point.priority && (
-                                    <Badge variant="outline" className={priorityColors[point.priority]}>
-                                      {point.priority}
-                                    </Badge>
-                                  )}
-                                </div>
-                                {point.description && (
-                                  <p className="text-xs text-muted-foreground">{point.description}</p>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                </Card>
+              )}
 
-                      {Array.isArray(ticket.action_items) && ticket.action_items.length > 0 && (
-                        <div>
-                          <p className="text-sm font-medium mb-2">Action Items</p>
-                          <div className="space-y-2">
-                            {ticket.action_items.map((item: any, idx: number) => (
-                              <div key={idx} className="flex items-start gap-2 text-sm">
-                                <span className="text-primary font-bold">{idx + 1}.</span>
-                                <div>
-                                  <p>{item.action}</p>
-                                  <p className="text-xs text-muted-foreground">
-                                    Due in {item.due_in_days} days
-                                    {item.measurable_outcome && ` • ${item.measurable_outcome}`}
-                                  </p>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Inline Audio Player */}
-                      {ticket.audit_id && auditArtifacts[ticket.id]?.audioUrl && (
-                        <Card className="border-muted">
-                          <CardHeader className="pb-2 py-3 px-4">
-                            <CardTitle className="text-sm flex items-center gap-2">
-                              <Volume2 className="h-4 w-4" /> Call Recording
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent className="px-4 pb-3">
-                            <audio controls className="w-full" src={auditArtifacts[ticket.id].audioUrl!}>
-                              Your browser does not support the audio element.
-                            </audio>
-                          </CardContent>
-                        </Card>
-                      )}
-
-                      {/* Inline Remark Screenshot */}
-                      {ticket.audit_id && auditArtifacts[ticket.id]?.screenshotUrl && (
-                        <Card className="border-muted">
-                          <CardHeader className="pb-2 py-3 px-4">
-                            <CardTitle className="text-sm flex items-center gap-2">
-                              <ImageIcon className="h-4 w-4" /> Remark Screenshot
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent className="px-4 pb-3">
-                            <img
-                              src={auditArtifacts[ticket.id].screenshotUrl!}
-                              alt="Remark screenshot"
-                              className="w-full rounded-lg border max-h-[400px] object-contain"
-                            />
-                          </CardContent>
-                        </Card>
-                      )}
-
-                      {/* Customer / Student ID from audit */}
-                      {ticket.audit_id && auditArtifacts[ticket.id] && (auditArtifacts[ticket.id].customerId || auditArtifacts[ticket.id].studentId) && (
-                        <div className="flex gap-4 text-sm">
-                          {auditArtifacts[ticket.id].studentId && (
-                            <div>
-                              <span className="text-muted-foreground">Student ID: </span>
-                              <span className="font-medium">{auditArtifacts[ticket.id].studentId}</span>
-                            </div>
-                          )}
-                          {auditArtifacts[ticket.id].customerId && (
-                            <div>
-                              <span className="text-muted-foreground">Customer ID: </span>
-                              <span className="font-medium">{auditArtifacts[ticket.id].customerId}</span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Read-only closing remark for coached/closed tickets */}
-                      {['coached', 'closed', 'completed'].includes(ticket.status) && (ticket as any).closing_remark && (
-                        <Card className="border-muted">
-                          <CardHeader className="pb-2 py-3 px-4">
-                            <CardTitle className="text-sm flex items-center gap-2">
-                              <FileText className="h-4 w-4" /> Agent Closing Remark
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent className="px-4 pb-3">
-                            <p className="text-sm text-muted-foreground whitespace-pre-wrap">{(ticket as any).closing_remark}</p>
-                          </CardContent>
-                        </Card>
-                      )}
-
-                      {/* Closing Remark & Submit — only for non-closed tickets */}
-                      {showMarkReviewed && !['completed', 'coached', 'closed'].includes(ticket.status) && (
-                        <Card className="border-primary/30">
-                          <CardHeader className="pb-2 py-3 px-4">
-                            <CardTitle className="text-sm">Complete & Close Ticket</CardTitle>
-                          </CardHeader>
-                          <CardContent className="px-4 pb-3 space-y-3">
-                            <div>
-                              <Label htmlFor={`remark-${ticket.id}`} className="text-xs">Closing Remark</Label>
-                              <Textarea
-                                id={`remark-${ticket.id}`}
-                                placeholder="Write your closing remark before submitting..."
-                                value={closingRemarks[ticket.id] || ''}
-                                onChange={(e) => setClosingRemarks((prev) => ({ ...prev, [ticket.id]: e.target.value }))}
-                                rows={3}
-                              />
-                            </div>
-                            <Button
-                              className="w-full"
-                              size="sm"
-                              disabled={isClosing === ticket.id || !(closingRemarks[ticket.id]?.trim())}
-                              onClick={() => handleSubmitAndClose(ticket.id)}
-                            >
-                              {isClosing === ticket.id ? (
-                                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Closing...</>
-                              ) : (
-                                <><Send className="h-4 w-4 mr-2" /> Complete & Close Ticket</>
-                              )}
-                            </Button>
-                          </CardContent>
-                        </Card>
-                      )}
-                    </div>
+              {/* Inline Remark Screenshot */}
+              {ticket.audit_id && auditArtifacts[ticket.id]?.screenshotUrl && (
+                <Card className="border-muted">
+                  <CardHeader className="pb-2 py-3 px-4">
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <ImageIcon className="h-4 w-4" /> Remark Screenshot
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="px-4 pb-3">
+                    <img
+                      src={auditArtifacts[ticket.id].screenshotUrl!}
+                      alt="Remark screenshot"
+                      className="w-full rounded-lg border max-h-[400px] object-contain"
+                    />
                   </CardContent>
-                </CollapsibleContent>
-              </Card>
-            </Collapsible>
-          ))
-        )}
-      </div>
-    </ScrollArea>
+                </Card>
+              )}
+
+              {/* Customer / Student ID from audit */}
+              {ticket.audit_id && auditArtifacts[ticket.id] && (auditArtifacts[ticket.id].customerId || auditArtifacts[ticket.id].studentId) && (
+                <div className="flex gap-4 text-sm">
+                  {auditArtifacts[ticket.id].studentId && (
+                    <div>
+                      <span className="text-muted-foreground">Student ID: </span>
+                      <span className="font-medium">{auditArtifacts[ticket.id].studentId}</span>
+                    </div>
+                  )}
+                  {auditArtifacts[ticket.id].customerId && (
+                    <div>
+                      <span className="text-muted-foreground">Customer ID: </span>
+                      <span className="font-medium">{auditArtifacts[ticket.id].customerId}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Read-only closing remark for history tickets */}
+              {isHistory && ticket.closing_remark && (
+                <Card className="border-muted">
+                  <CardHeader className="pb-2 py-3 px-4">
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <FileText className="h-4 w-4" /> Agent Closing Remark
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="px-4 pb-3">
+                    <p className="text-sm text-muted-foreground whitespace-pre-wrap">{ticket.closing_remark}</p>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Closing Remark & Submit — only for active tickets */}
+              {!isHistory && showMarkReviewed && (
+                <Card className="border-primary/30">
+                  <CardHeader className="pb-2 py-3 px-4">
+                    <CardTitle className="text-sm">Complete & Close Ticket</CardTitle>
+                  </CardHeader>
+                  <CardContent className="px-4 pb-3 space-y-3">
+                    <div>
+                      <Label htmlFor={`remark-${ticket.id}`} className="text-xs">Closing Remark</Label>
+                      <Textarea
+                        id={`remark-${ticket.id}`}
+                        placeholder="Write your closing remark before submitting..."
+                        value={closingRemarks[ticket.id] || ''}
+                        onChange={(e) => setClosingRemarks((prev) => ({ ...prev, [ticket.id]: e.target.value }))}
+                        rows={3}
+                      />
+                    </div>
+                    <Button
+                      className="w-full"
+                      size="sm"
+                      disabled={isClosing === ticket.id || !(closingRemarks[ticket.id]?.trim())}
+                      onClick={() => handleSubmitAndClose(ticket.id)}
+                    >
+                      {isClosing === ticket.id ? (
+                        <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Closing...</>
+                      ) : (
+                        <><Send className="h-4 w-4 mr-2" /> Complete & Close Ticket</>
+                      )}
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          </CardContent>
+        </CollapsibleContent>
+      </Card>
+    </Collapsible>
+  );
+
+  const renderTicketSection = (activeTickets: CoachingTicket[], historyTickets: CoachingTicket[], showMark: boolean) => (
+    <Tabs value={activeSubTab} onValueChange={setActiveSubTab} className="space-y-4">
+      <TabsList>
+        <TabsTrigger value="active" className="flex items-center gap-2">
+          <AlertCircle className="h-3.5 w-3.5" />
+          Active ({activeTickets.length})
+        </TabsTrigger>
+        <TabsTrigger value="history" className="flex items-center gap-2">
+          <History className="h-3.5 w-3.5" />
+          Coaching History ({historyTickets.length})
+        </TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="active">
+        <ScrollArea className="h-[500px]">
+          <div className="space-y-3 pr-4">
+            {activeTickets.length === 0 ? (
+              <p className="text-muted-foreground text-center py-8">No active coaching tickets.</p>
+            ) : (
+              activeTickets.map((ticket) => renderTicketCard(ticket, showMark, false))
+            )}
+          </div>
+        </ScrollArea>
+      </TabsContent>
+
+      <TabsContent value="history">
+        <ScrollArea className="h-[500px]">
+          <div className="space-y-3 pr-4">
+            {historyTickets.length === 0 ? (
+              <p className="text-muted-foreground text-center py-8">No coaching history yet.</p>
+            ) : (
+              historyTickets.map((ticket) => renderTicketCard(ticket, false, true))
+            )}
+          </div>
+        </ScrollArea>
+      </TabsContent>
+    </Tabs>
   );
 
   // Get tab configuration based on role
   const getTabConfig = () => {
     if (isAgentOrTrainee) {
-      return [{ value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true }];
+      return [{ value: 'my-tickets', label: 'My Coaching Hub', activeTickets: myActiveTickets, historyTickets: myHistoryTickets, showMark: true }];
     }
     if (isSeniorOrCoach) {
       return [
-        { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
-        { value: 'small-team', label: 'Team Coaching Hub', tickets: teamTickets, showMark: false },
+        { value: 'my-tickets', label: 'My Coaching Hub', activeTickets: myActiveTickets, historyTickets: myHistoryTickets, showMark: true },
+        { value: 'small-team', label: 'Team Coaching Hub', activeTickets: teamActiveTickets, historyTickets: teamHistoryTickets, showMark: false },
       ];
     }
     if (isTrainer) {
       return [
-        { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
-        { value: 'trainees', label: 'Trainee Coaching Hub', tickets: teamTickets, showMark: false },
+        { value: 'my-tickets', label: 'My Coaching Hub', activeTickets: myActiveTickets, historyTickets: myHistoryTickets, showMark: true },
+        { value: 'trainees', label: 'Trainee Coaching Hub', activeTickets: teamActiveTickets, historyTickets: teamHistoryTickets, showMark: false },
       ];
     }
     // Management roles
     return [
-      { value: 'my-tickets', label: 'My Coaching Hub', tickets: myTickets, showMark: true },
-      { value: 'team-overview', label: 'Team Coaching Overview', tickets: teamTickets, showMark: true },
+      { value: 'my-tickets', label: 'My Coaching Hub', activeTickets: myActiveTickets, historyTickets: myHistoryTickets, showMark: true },
+      { value: 'team-overview', label: 'Team Coaching Overview', activeTickets: teamActiveTickets, historyTickets: teamHistoryTickets, showMark: true },
     ];
   };
 
@@ -442,7 +489,7 @@ export default function CoachingHub() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{pendingCount}</div>
-            <p className="text-xs text-muted-foreground">Awaiting your review</p>
+            <p className="text-xs text-muted-foreground">Active tickets</p>
           </CardContent>
         </Card>
         <Card className="shadow-sm">
@@ -452,7 +499,7 @@ export default function CoachingHub() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{completedCount}</div>
-            <p className="text-xs text-muted-foreground">Sessions completed</p>
+            <p className="text-xs text-muted-foreground">In coaching history</p>
           </CardContent>
         </Card>
         <Card className="shadow-sm">
@@ -513,7 +560,7 @@ export default function CoachingHub() {
                   {isLoading ? (
                     <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
                   ) : (
-                    renderTicketList(tab.tickets, tab.showMark)
+                    renderTicketSection(tab.activeTickets, tab.historyTickets, tab.showMark)
                   )}
                 </CardContent>
               </Card>
@@ -530,10 +577,10 @@ export default function CoachingHub() {
             {isLoading ? (
               <p className="text-muted-foreground text-center py-8">Loading tickets...</p>
             ) : (
-            renderTicketList(myTickets, true)
-          )}
-        </CardContent>
-      </Card>
+              renderTicketSection(myActiveTickets, myHistoryTickets, true)
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {/* Miro Process Maps - Admin only */}
