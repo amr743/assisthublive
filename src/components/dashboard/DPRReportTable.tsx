@@ -187,6 +187,9 @@ export function DPRReportTable({
     }
   };
 
+  // Keep ref updated so realtime callback uses latest closure
+  useEffect(() => { fetchRef.current = fetchDPRData; });
+
   const fetchFromAgentMetrics = async () => {
     const { data: metricsData } = await supabase.from('agent_metrics').select('*');
     const { data: profiles } = await supabase.from('profiles').select('user_id, name, crm_name, team_id');
