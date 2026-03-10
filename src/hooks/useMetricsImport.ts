@@ -541,6 +541,7 @@ export function useMetricsImport() {
           baseData.referral_paid_target = row.referralPaidTarget || 0;
           baseData.referral_leads_gap = row.referralLeadsGap || 0;
           baseData.referral_paid_gap = row.referralPaidGap || 0;
+          // Will be overridden below with referral_targets lookup
         } else if (importType === 'iur') {
           baseData.iur_achievement_pct = row.iurAchievementPct || 0;
           baseData.iur_total_students = row.iurTotalStudents || 0;
