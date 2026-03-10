@@ -15,6 +15,7 @@ interface ReferralRecord {
   referral_student_name: string;
   referrer_student_id: string;
   cc_name: string;
+  lp_name: string;
 }
 
 interface ImportResult {
@@ -40,7 +41,7 @@ const findValue = (row: Record<string, any>, keys: string[]) => {
 };
 
 function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
-  return data.map(row => ({
+  const raw = data.map(row => ({
     referral_student_id: stripIdCommas(String(findValue(row, [
       'studentid', 'student_id', 'Student ID', 'sid', 'referralstudentid', 'referral_student_id',
       'referred_student_id', 'referredstudentid', 'userid', 'user_id', 'User ID',
@@ -59,7 +60,19 @@ function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
       'currentccname', 'current_cc_name', 'Current CC Name',
       'cc_name', 'ccname', 'cm_name', 'cmname',
     ]) || '').trim(),
-  })).filter(r => r.referral_student_id && r.referrer_student_id);
+    lp_name: String(findValue(row, [
+      'lpname', 'lp_name', 'LP Name', 'lp name',
+    ]) || '').trim(),
+  }));
+
+  // Forward-fill lp_name for merged cells
+  let lastLp = '';
+  for (const rec of raw) {
+    if (rec.lp_name) lastLp = rec.lp_name;
+    else rec.lp_name = lastLp;
+  }
+
+  return raw.filter(r => r.referral_student_id && r.referrer_student_id);
 }
 
 export function ReferralImporter() {
@@ -246,11 +259,12 @@ export function ReferralImporter() {
       setProgressLabel('Creating follow-up bank entries for not-found referrers...');
 
       // Collect unique CC names and lookup their user_ids
-      const uniqueCcNames = [...new Set(notFoundRecords.map(r => r.cc_name).filter(Boolean))];
-      const ccNameToUserId = new Map<string, string>();
+      // Use LP Name (the agent responsible) instead of CC Name
+      const uniqueLpNames = [...new Set(notFoundRecords.map(r => r.lp_name).filter(Boolean))];
+      const lpNameToUserId = new Map<string, string>();
 
-      for (let i = 0; i < uniqueCcNames.length; i += 50) {
-        const batch = uniqueCcNames.slice(i, i + 50);
+      for (let i = 0; i < uniqueLpNames.length; i += 50) {
+        const batch = uniqueLpNames.slice(i, i + 50);
         const { data } = await supabase
           .from('profiles')
           .select('user_id, crm_name')
@@ -258,13 +272,13 @@ export function ReferralImporter() {
 
         if (data) {
           for (const p of data) {
-            if (p.crm_name) ccNameToUserId.set(p.crm_name, p.user_id);
+            if (p.crm_name) lpNameToUserId.set(p.crm_name, p.user_id);
           }
         }
       }
 
       // Also try case-insensitive matching for unmatched
-      const unmatchedNames = uniqueCcNames.filter(n => !ccNameToUserId.has(n));
+      const unmatchedNames = uniqueLpNames.filter(n => !lpNameToUserId.has(n));
       for (const name of unmatchedNames) {
         const { data } = await supabase
           .from('profiles')
@@ -272,7 +286,7 @@ export function ReferralImporter() {
           .ilike('crm_name', name)
           .limit(1);
         if (data?.[0]?.crm_name) {
-          ccNameToUserId.set(name, data[0].user_id);
+          lpNameToUserId.set(name, data[0].user_id);
         }
       }
 
@@ -282,15 +296,15 @@ export function ReferralImporter() {
       const followUpInserts: { customer_phone: string; customer_name: string | null; student_id: string | null; submitted_by: string; submitted_by_crm_name: string | null }[] = [];
 
       for (const rec of notFoundRecords) {
-        const userId = rec.cc_name ? ccNameToUserId.get(rec.cc_name) : null;
-        if (!userId) continue; // Skip if we can't resolve the CC name to a user
+        const userId = rec.lp_name ? lpNameToUserId.get(rec.lp_name) : null;
+        if (!userId) continue; // Skip if we can't resolve the LP name to a user
 
         followUpInserts.push({
-          customer_phone: rec.referral_student_id, // referral student ID as phone identifier
+          customer_phone: rec.referral_student_id,
           customer_name: rec.referral_student_name || null,
           student_id: rec.referral_student_id,
           submitted_by: userId,
-          submitted_by_crm_name: rec.cc_name || null,
+          submitted_by_crm_name: rec.lp_name || null,
         });
       }
 
@@ -427,6 +441,7 @@ export function ReferralImporter() {
                       <p className="text-xs text-muted-foreground">Referred ID: {rec.referral_student_id}</p>
                     </div>
                     <div className="flex items-center gap-2">
+                      {rec.lp_name && <Badge variant="default" className="text-xs">LP: {rec.lp_name}</Badge>}
                       {rec.cc_name && <Badge variant="secondary" className="text-xs">CC: {rec.cc_name}</Badge>}
                       <Badge variant="outline">Referrer: {rec.referrer_student_id}</Badge>
                     </div>
