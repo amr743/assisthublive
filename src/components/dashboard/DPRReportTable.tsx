@@ -67,6 +67,17 @@ export function DPRReportTable({
     fetchDPRData();
   }, [user, agentIds]);
 
+  // Realtime: refresh DPR table when data changes
+  useEffect(() => {
+    const channel = supabase
+      .channel('dpr-table-updates')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dpr_reports' }, () => {
+        fetchDPRData();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [user, agentIds]);
+
   const fetchLiveQualityMap = async (ids?: string[]) => {
     let query = supabase
       .from('call_audits')
