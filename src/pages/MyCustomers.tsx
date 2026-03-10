@@ -65,6 +65,7 @@ export default function MyCustomers() {
   const [poolFilter, setPoolFilter] = useState<string>('all');
   const [consumptionFilter, setConsumptionFilter] = useState<string[]>([]);
   const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string[]>([]);
+  const [iurUnitFilter, setIurUnitFilter] = useState<string[]>([]);
   const [sortField, setSortField] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [cardFilter, setCardFilter] = useState<string | null>(null);
@@ -168,6 +169,10 @@ export default function MyCustomers() {
       result = result.filter(c => consumptionLastMonthFilter.includes(String(c.class_consumption_last_month ?? -999)));
     }
 
+    if (iurUnitFilter.length > 0) {
+      result = result.filter(c => c.iur_unit && iurUnitFilter.includes(c.iur_unit));
+    }
+
     result.sort((a, b) => {
       let aVal: any = a[sortField as keyof CustomerRow];
       let bVal: any = b[sortField as keyof CustomerRow];
@@ -180,10 +185,11 @@ export default function MyCustomers() {
     });
 
     setFilteredCustomers(result);
-  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, sortField, sortDir, customers, cardFilter]);
+  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter, sortField, sortDir, customers, cardFilter]);
 
   const consumptionValues = [...new Set(customers.map(c => c.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(customers.map(c => c.class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
+  const iurUnitValues = [...new Set(customers.map(c => c.iur_unit).filter(v => v != null && v !== ''))].sort() as string[];
 
   const formatRegDate = (d: string | null | undefined) => {
     if (!d) return '—';
@@ -266,6 +272,13 @@ export default function MyCustomers() {
               selected={consumptionLastMonthFilter}
               onSelectionChange={setConsumptionLastMonthFilter}
               className="w-[220px]"
+            />
+            <MultiSelectFilter
+              label="IUR Unit"
+              values={iurUnitValues}
+              selected={iurUnitFilter}
+              onSelectionChange={setIurUnitFilter}
+              className="w-[180px]"
             />
           </div>
         </CardContent>

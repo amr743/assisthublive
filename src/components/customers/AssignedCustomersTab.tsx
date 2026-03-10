@@ -71,6 +71,7 @@ export default function AssignedCustomersTab() {
   const [cardFilter, setCardFilter] = useState<string | null>(null);
   const [consumptionFilter, setConsumptionFilter] = useState<string[]>([]);
   const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string[]>([]);
+  const [iurUnitFilter, setIurUnitFilter] = useState<string[]>([]);
 
   const handleCardFilter = (filter: string) => {
     setCardFilter(prev => prev === filter ? null : filter);
@@ -155,6 +156,9 @@ export default function AssignedCustomersTab() {
         return consumptionLastMonthFilter.includes(String(v));
       });
     }
+    if (iurUnitFilter.length > 0) {
+      result = result.filter(l => l.iur_unit && iurUnitFilter.includes(l.iur_unit));
+    }
     result.sort((a, b) => {
       let aVal: any = (a as any)[sortField] ?? '';
       let bVal: any = (b as any)[sortField] ?? '';
@@ -163,10 +167,11 @@ export default function AssignedCustomersTab() {
       return sortDir === 'asc' ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1);
     });
     setFiltered(result);
-  }, [searchQuery, leads, sortField, sortDir, cardFilter, consumptionFilter, consumptionLastMonthFilter]);
+  }, [searchQuery, leads, sortField, sortDir, cardFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter]);
 
   const consumptionValues = [...new Set(leads.map(l => l.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(leads.map(l => l.class_consumption_last_month ?? l.customer_class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
+  const iurUnitValues = [...new Set(leads.map(l => l.iur_unit).filter(v => v != null && v !== ''))].sort() as string[];
 
   const handleSort = (field: string) => {
     if (sortField === field) setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
@@ -204,6 +209,13 @@ export default function AssignedCustomersTab() {
               selected={consumptionLastMonthFilter}
               onSelectionChange={setConsumptionLastMonthFilter}
               className="w-[220px]"
+            />
+            <MultiSelectFilter
+              label="IUR Unit"
+              values={iurUnitValues}
+              selected={iurUnitFilter}
+              onSelectionChange={setIurUnitFilter}
+              className="w-[180px]"
             />
           </div>
         </CardContent>
