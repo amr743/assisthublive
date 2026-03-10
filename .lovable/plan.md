@@ -1,54 +1,40 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+# Plan: Per-Agent Referral Targets for KPI Ranking
 
-## What Changes
+## Problem
+All agents currently have `referral_leads_target: 0` and `referral_paid_target: 0` in `dpr_reports`, making referral achievement rate meaningless (0/0). The user has specific per-agent targets (from the attached image) that need to be stored and applied to the KPI calculation.
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+## Changes
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+### 1. Database: Create `referral_targets` table
+New table storing monthly per-agent referral targets:
+- `id`, `agent_id` (uuid), `crm_name` (text), `month` (date), `leads_target` (int), `paid_target` (int), `created_by`, `created_at`, `updated_at`
+- Unique constraint on `(agent_id, month)`
+- RLS: authenticated can read, managers can insert/update
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+### 2. Database: Seed initial targets from the image
+Insert the 12 agent targets for March 2026 matching the uploaded image data (e.g., EGLP-Hassan01: leads 20, paid 3; EGLP-AmrWael: leads 16, paid 2; etc.)
 
-**Files to change:**
+### 3. `useMetricsImport.ts` — Auto-apply targets on referral import
+When importing referrals, after building upsert data:
+- Fetch `referral_targets` for the current month
+- For each matched agent, set `referral_leads_target` and `referral_paid_target` from the targets table
+- This ensures DPR reports always have correct targets
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+### 4. `DPRReportTable.tsx` — Apply targets to ranking calculation
+When computing KPI scores for ranking, fetch `referral_targets` for the report month and use `referral_paid_target` from the targets table (overriding the 0 in dpr_reports if needed). The `getReferralAchievementRate(paid_achieved, paid_target)` will then produce meaningful achievement rates.
 
-### 2. Detailed changes in Planner.tsx
+### 5. `RankingCard.tsx` — Same target lookup
+Fetch referral targets and pass correct `paid_target` to `getReferralAchievementRate()` so home page rankings reflect real achievement.
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+### 6. Referral Targets Management UI
+Add a simple management section in `KPITargetSettings.tsx` (or a new component) where admins can view/edit per-agent referral targets by month.
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
-
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
-
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+### Files Modified
+- Database migration (create table + seed data + update existing dpr_reports)
+- `src/hooks/useMetricsImport.ts` — apply targets on import
+- `src/components/dashboard/DPRReportTable.tsx` — use targets in ranking
+- `src/components/home/RankingCard.tsx` — use targets in ranking
+- `src/components/dashboard/KPITargetSettings.tsx` — add referral targets management UI
 
