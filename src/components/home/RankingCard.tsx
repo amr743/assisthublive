@@ -41,6 +41,17 @@ export function RankingCard() {
     fetchTopPerformers();
   }, [kpiConfig, profile?.team_id, role]);
 
+  // Realtime: re-rank when dpr_reports change
+  useEffect(() => {
+    const channel = supabase
+      .channel('ranking-dpr-updates')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dpr_reports' }, () => {
+        fetchTopPerformers();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [kpiConfig, profile?.team_id, role]);
+
   const fetchTopPerformers = async () => {
     try {
       const { data: latestReport } = await supabase
