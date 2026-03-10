@@ -15,6 +15,7 @@ interface ReferralRecord {
   referral_student_name: string;
   referrer_student_id: string;
   cc_name: string;
+  lp_name: string;
 }
 
 interface ImportResult {
