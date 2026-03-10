@@ -8,10 +8,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
-import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X, Download } from 'lucide-react';
+import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X, Download, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
 
@@ -42,12 +42,14 @@ interface AccessGrant {
 export function ReferralFollowUpBank() {
   const { user, role, profile } = useAuth();
   const crmName = profile?.crm_name;
-  const [entries, setEntries] = useState<FollowUpEntry[]>([]);
+  const [myEntries, setMyEntries] = useState<FollowUpEntry[]>([]);
+  const [teamEntries, setTeamEntries] = useState<FollowUpEntry[]>([]);
   const [accessGrants, setAccessGrants] = useState<AccessGrant[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editData, setEditData] = useState<{ follow_up_time: string; follow_up_status: string; disposition: string }>({ follow_up_time: '', follow_up_status: '', disposition: 'pending' });
+  const [activeTab, setActiveTab] = useState('my');
 
   // New entry form
   const [newPhone, setNewPhone] = useState('');
@@ -56,7 +58,6 @@ export function ReferralFollowUpBank() {
 
   // Access grant form
   const [grantCrmName, setGrantCrmName] = useState('');
-  const [accessDialogOpen, setAccessDialogOpen] = useState(false);
 
   const [canEdit, setCanEdit] = useState(false);
 
@@ -64,7 +65,10 @@ export function ReferralFollowUpBank() {
 
   useEffect(() => {
     fetchEntries();
-    if (isManager) fetchAccessGrants();
+    if (isManager) {
+      fetchAccessGrants();
+      fetchTeamEntries();
+    }
     checkEditAccess();
   }, [user?.id]);
 
@@ -82,15 +86,35 @@ export function ReferralFollowUpBank() {
   };
 
   const fetchEntries = async () => {
+    if (!user?.id) return;
     setLoading(true);
+
+    // All users see their own entries
     const { data, error } = await supabase
       .from('referral_followup_bank')
       .select('*')
+      .eq('submitted_by', user.id)
       .order('created_at', { ascending: false });
     
     if (error) { toast.error('Failed to load entries'); console.error(error); }
-    else setEntries((data as FollowUpEntry[]) || []);
+    else setMyEntries((data as FollowUpEntry[]) || []);
     setLoading(false);
+  };
+
+  const fetchTeamEntries = async () => {
+    if (!user?.id || !profile?.team_id) return;
+
+    // Get team member IDs
+    const { data: memberIds } = await supabase.rpc('get_team_member_ids', { _team_id: profile.team_id });
+    if (!memberIds || memberIds.length === 0) return;
+
+    const { data, error } = await supabase
+      .from('referral_followup_bank')
+      .select('*')
+      .in('submitted_by', memberIds)
+      .order('created_at', { ascending: false });
+
+    if (!error && data) setTeamEntries(data as FollowUpEntry[]);
   };
 
   const fetchAccessGrants = async () => {
@@ -119,6 +143,7 @@ export function ReferralFollowUpBank() {
       toast.success('Referral follow-up entry submitted');
       setNewPhone(''); setNewName(''); setNewStudentId('');
       fetchEntries();
+      if (isManager) fetchTeamEntries();
     }
     setSubmitting(false);
   };
@@ -143,13 +168,12 @@ export function ReferralFollowUpBank() {
     }).eq('id', editingId);
 
     if (error) { toast.error('Failed to update entry'); console.error(error); }
-    else { toast.success('Entry updated'); setEditingId(null); fetchEntries(); }
+    else { toast.success('Entry updated'); setEditingId(null); fetchEntries(); if (isManager) fetchTeamEntries(); }
   };
 
   const handleGrantAccess = async () => {
     if (!grantCrmName.trim() || !user?.id) return;
 
-    // Lookup user_id from crm_name
     const { data: profileData } = await supabase
       .from('profiles')
       .select('user_id')
@@ -196,7 +220,7 @@ export function ReferralFollowUpBank() {
     }
   };
 
-  const handleExportReport = () => {
+  const handleExportReport = (entries: FollowUpEntry[]) => {
     if (entries.length === 0) { toast.error('No entries to export'); return; }
     const rows = entries.map((e) => ({
       'Phone': e.customer_phone,
@@ -215,6 +239,95 @@ export function ReferralFollowUpBank() {
     XLSX.writeFile(wb, `Referral_FollowUp_Bank_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
     toast.success('Report exported');
   };
+
+  const renderEntriesTable = (entries: FollowUpEntry[], showSubmittedBy: boolean) => (
+    <div className="overflow-auto max-h-[600px]">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Phone</TableHead>
+            <TableHead>Name</TableHead>
+            <TableHead>Student ID</TableHead>
+            {showSubmittedBy && <TableHead>Submitted By</TableHead>}
+            <TableHead>Follow-Up Time</TableHead>
+            <TableHead>Follow-Up Status</TableHead>
+            <TableHead>Disposition</TableHead>
+            <TableHead>Updated By</TableHead>
+            <TableHead>Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {entries.map((entry) => (
+            <TableRow key={entry.id}>
+              <TableCell className="font-mono">{entry.customer_phone}</TableCell>
+              <TableCell>{entry.customer_name || '-'}</TableCell>
+              <TableCell>{entry.student_id || '-'}</TableCell>
+              {showSubmittedBy && <TableCell>{entry.submitted_by_crm_name || 'Unknown'}</TableCell>}
+
+              {editingId === entry.id ? (
+                <>
+                  <TableCell>
+                    <Input
+                      type="datetime-local"
+                      value={editData.follow_up_time}
+                      onChange={(e) => setEditData(prev => ({ ...prev, follow_up_time: e.target.value }))}
+                      className="w-[200px]"
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Textarea
+                      value={editData.follow_up_status}
+                      onChange={(e) => setEditData(prev => ({ ...prev, follow_up_status: e.target.value }))}
+                      placeholder="Remarks..."
+                      className="min-w-[180px] min-h-[60px]"
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Select value={editData.disposition} onValueChange={(v) => setEditData(prev => ({ ...prev, disposition: v }))}>
+                      <SelectTrigger className="w-[160px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="pending">Pending</SelectItem>
+                        <SelectItem value="interested">Interested</SelectItem>
+                        <SelectItem value="not_interested">Not Interested</SelectItem>
+                        <SelectItem value="dead_case">Dead Case</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </TableCell>
+                  <TableCell>{entry.updated_by_crm_name || '-'}</TableCell>
+                  <TableCell>
+                    <div className="flex gap-1">
+                      <Button size="sm" variant="default" onClick={saveEdit}><Save className="h-3 w-3" /></Button>
+                      <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}><X className="h-3 w-3" /></Button>
+                    </div>
+                  </TableCell>
+                </>
+              ) : (
+                <>
+                  <TableCell>{entry.follow_up_time ? format(new Date(entry.follow_up_time), 'MMM dd, yyyy HH:mm') : '-'}</TableCell>
+                  <TableCell className="max-w-[200px] truncate">{entry.follow_up_status || '-'}</TableCell>
+                  <TableCell>
+                    <Badge variant={dispositionColor(entry.disposition)}>{dispositionLabel(entry.disposition)}</Badge>
+                  </TableCell>
+                  <TableCell>{entry.updated_by_crm_name || '-'}</TableCell>
+                  <TableCell>
+                    {(canEdit || entry.submitted_by === user?.id) && (
+                      <Button size="sm" variant="ghost" onClick={() => startEdit(entry)}>
+                        <Edit2 className="h-3 w-3" />
+                      </Button>
+                    )}
+                  </TableCell>
+                </>
+              )}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+
+  const currentEntries = activeTab === 'team' ? teamEntries : myEntries;
 
   return (
     <div className="space-y-6">
@@ -293,105 +406,49 @@ export function ReferralFollowUpBank() {
           <CardTitle className="flex items-center gap-2">
             <Clock className="h-5 w-5" />
             Referral Follow-Up Entries
-            <Badge variant="outline" className="ml-2">{entries.length}</Badge>
+            <Badge variant="outline" className="ml-2">{currentEntries.length}</Badge>
           </CardTitle>
-          {isManager && entries.length > 0 && (
-            <Button variant="outline" size="sm" onClick={handleExportReport}>
+          {isManager && currentEntries.length > 0 && (
+            <Button variant="outline" size="sm" onClick={() => handleExportReport(currentEntries)}>
               <Download className="h-4 w-4 mr-2" />
               Export Report
             </Button>
           )}
         </CardHeader>
         <CardContent>
-          {loading ? (
-            <p className="text-muted-foreground text-center py-8">Loading...</p>
-          ) : entries.length === 0 ? (
-            <p className="text-muted-foreground text-center py-8">No entries yet. Submit the first referral follow-up above.</p>
+          {isManager ? (
+            <Tabs value={activeTab} onValueChange={setActiveTab}>
+              <TabsList className="mb-4">
+                <TabsTrigger value="my">
+                  <Phone className="h-4 w-4 mr-2" />
+                  My Entries ({myEntries.length})
+                </TabsTrigger>
+                <TabsTrigger value="team">
+                  <Users className="h-4 w-4 mr-2" />
+                  Team Entries ({teamEntries.length})
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="my">
+                {loading ? (
+                  <p className="text-muted-foreground text-center py-8">Loading...</p>
+                ) : myEntries.length === 0 ? (
+                  <p className="text-muted-foreground text-center py-8">No entries yet.</p>
+                ) : renderEntriesTable(myEntries, false)}
+              </TabsContent>
+              <TabsContent value="team">
+                {teamEntries.length === 0 ? (
+                  <p className="text-muted-foreground text-center py-8">No team entries found.</p>
+                ) : renderEntriesTable(teamEntries, true)}
+              </TabsContent>
+            </Tabs>
           ) : (
-            <div className="overflow-auto max-h-[600px]">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Phone</TableHead>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Student ID</TableHead>
-                    {(isManager || canEdit) && <TableHead>Submitted By</TableHead>}
-                    <TableHead>Follow-Up Time</TableHead>
-                    <TableHead>Follow-Up Status</TableHead>
-                    <TableHead>Disposition</TableHead>
-                    <TableHead>Updated By</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {entries.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell className="font-mono">{entry.customer_phone}</TableCell>
-                      <TableCell>{entry.customer_name || '-'}</TableCell>
-                      <TableCell>{entry.student_id || '-'}</TableCell>
-                      {(isManager || canEdit) && <TableCell>{entry.submitted_by_crm_name || 'Unknown'}</TableCell>}
-
-                      {editingId === entry.id ? (
-                        <>
-                          <TableCell>
-                            <Input
-                              type="datetime-local"
-                              value={editData.follow_up_time}
-                              onChange={(e) => setEditData(prev => ({ ...prev, follow_up_time: e.target.value }))}
-                              className="w-[200px]"
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <Textarea
-                              value={editData.follow_up_status}
-                              onChange={(e) => setEditData(prev => ({ ...prev, follow_up_status: e.target.value }))}
-                              placeholder="Remarks..."
-                              className="min-w-[180px] min-h-[60px]"
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <Select value={editData.disposition} onValueChange={(v) => setEditData(prev => ({ ...prev, disposition: v }))}>
-                              <SelectTrigger className="w-[160px]">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="pending">Pending</SelectItem>
-                                <SelectItem value="interested">Interested</SelectItem>
-                                <SelectItem value="not_interested">Not Interested</SelectItem>
-                                <SelectItem value="dead_case">Dead Case</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </TableCell>
-                          <TableCell>{entry.updated_by_crm_name || '-'}</TableCell>
-                          <TableCell>
-                            <div className="flex gap-1">
-                              <Button size="sm" variant="default" onClick={saveEdit}><Save className="h-3 w-3" /></Button>
-                              <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}><X className="h-3 w-3" /></Button>
-                            </div>
-                          </TableCell>
-                        </>
-                      ) : (
-                        <>
-                          <TableCell>{entry.follow_up_time ? format(new Date(entry.follow_up_time), 'MMM dd, yyyy HH:mm') : '-'}</TableCell>
-                          <TableCell className="max-w-[200px] truncate">{entry.follow_up_status || '-'}</TableCell>
-                          <TableCell>
-                            <Badge variant={dispositionColor(entry.disposition)}>{dispositionLabel(entry.disposition)}</Badge>
-                          </TableCell>
-                          <TableCell>{entry.updated_by_crm_name || '-'}</TableCell>
-                          <TableCell>
-                            {(canEdit || entry.submitted_by === user?.id) && (
-                              <Button size="sm" variant="ghost" onClick={() => startEdit(entry)}>
-                                <Edit2 className="h-3 w-3" />
-                              </Button>
-                            )}
-                          </TableCell>
-                        </>
-                      )}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <>
+              {loading ? (
+                <p className="text-muted-foreground text-center py-8">Loading...</p>
+              ) : myEntries.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">No entries yet. Submit the first referral follow-up above.</p>
+              ) : renderEntriesTable(myEntries, canEdit)}
+            </>
           )}
         </CardContent>
       </Card>
