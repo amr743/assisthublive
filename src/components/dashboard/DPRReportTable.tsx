@@ -65,6 +65,9 @@ export function DPRReportTable({
   const [sortField, setSortField] = useState<string>('rank');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
+  const fetchRef = useRef(fetchDPRData);
+  useEffect(() => { fetchRef.current = fetchDPRData; }, [user, agentIds, kpiConfig, refTargetMap]);
+
   useEffect(() => {
     fetchDPRData();
   }, [user, agentIds]);
@@ -74,11 +77,11 @@ export function DPRReportTable({
     const channel = supabase
       .channel('dpr-table-updates')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'dpr_reports' }, () => {
-        fetchDPRData();
+        fetchRef.current();
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [user, agentIds]);
+  }, []);
 
   const fetchLiveQualityMap = async (ids?: string[]) => {
     let query = supabase
