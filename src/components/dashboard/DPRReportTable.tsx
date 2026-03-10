@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { calculateSOPTotalScore } from './SOPBreakdownCard';
 import { calculateWeightedKPI, getReferralAchievementRate, KPITargetConfig } from '@/lib/kpiCalculations';
 import { useKPITargets } from '@/hooks/useKPITargets';
+import { useReferralTargets } from '@/hooks/useReferralTargets';
 
 interface DPRData {
   id: string;
