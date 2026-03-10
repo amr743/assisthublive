@@ -65,8 +65,7 @@ export function DPRReportTable({
   const [sortField, setSortField] = useState<string>('rank');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
-  const fetchRef = useRef(fetchDPRData);
-  useEffect(() => { fetchRef.current = fetchDPRData; }, [user, agentIds, kpiConfig, refTargetMap]);
+  const fetchRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     fetchDPRData();
