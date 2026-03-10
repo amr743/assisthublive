@@ -246,7 +246,10 @@ export function DPRReportTable({
   };
 
   const getWeightedKPI = (row: DPRData) => {
-    const refRate = getReferralAchievementRate(row.referral_paid_achieved, row.referral_paid_target);
+    // Use referral_targets table target if available, fallback to dpr_reports target
+    const refTarget = refTargetMap.get(row.agent_id);
+    const paidTarget = refTarget ? refTarget.paid_target : row.referral_paid_target;
+    const refRate = getReferralAchievementRate(row.referral_paid_achieved, paidTarget);
     return calculateWeightedKPI(
       row.iur_achievement_pct,
       row.sop_total_score,
