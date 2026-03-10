@@ -14,6 +14,7 @@ interface ReferralRecord {
   referral_student_id: string;
   referral_student_name: string;
   referrer_student_id: string;
+  cc_name: string;
 }
 
 interface ImportResult {
@@ -22,6 +23,7 @@ interface ImportResult {
   duplicates: number;
   notFound: number;
   failed: number;
+  followUpCreated: number;
   errors: string[];
 }
 
@@ -53,6 +55,10 @@ function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
       'referring_student_id', 'referringstudentid', 'cm_student_id',
       'customer_student_id', 'source_student_id',
     ]) || '')),
+    cc_name: String(findValue(row, [
+      'currentccname', 'current_cc_name', 'Current CC Name',
+      'cc_name', 'ccname', 'cm_name', 'cmname',
+    ]) || '').trim(),
   })).filter(r => r.referral_student_id && r.referrer_student_id);
 }
 
@@ -159,7 +165,7 @@ export function ReferralImporter() {
     setProgress(0);
     setResult(null);
 
-    const importResult: ImportResult = { total: allParsedData.length, inserted: 0, duplicates: 0, notFound: 0, failed: 0, errors: [] };
+    const importResult: ImportResult = { total: allParsedData.length, inserted: 0, duplicates: 0, notFound: 0, failed: 0, followUpCreated: 0, errors: [] };
 
     // Group referrals by referrer_student_id
     const byReferrer = new Map<string, ReferralRecord[]>();
@@ -187,18 +193,20 @@ export function ReferralImporter() {
           customerMap.set(c.student_id, c.id);
         }
       }
-      setProgress(Math.round(((i + batch.length) / referrerIds.length) * 30));
+      setProgress(Math.round(((i + batch.length) / referrerIds.length) * 20));
     }
 
-    // Insert referrals
+    // Insert referrals into customer_referrals
     let processed = 0;
     const insertBatch = 50;
     const allInserts: { customer_id: string; referral_student_id: string; referral_student_name: string | null; import_batch: string }[] = [];
+    const notFoundRecords: ReferralRecord[] = [];
 
     for (const [referrerId, records] of byReferrer.entries()) {
       const customerId = customerMap.get(referrerId);
       if (!customerId) {
         importResult.notFound += records.length;
+        notFoundRecords.push(...records);
         continue;
       }
       for (const rec of records) {
@@ -211,11 +219,11 @@ export function ReferralImporter() {
       }
     }
 
+    setProgressLabel('Importing referrals...');
     for (let i = 0; i < allInserts.length; i += insertBatch) {
       const batch = allInserts.slice(i, i + insertBatch);
       setProgressLabel(`Importing referrals... (${i + 1}-${Math.min(i + insertBatch, allInserts.length)})`);
 
-      // Use upsert with onConflict to skip duplicates
       const { data, error } = await supabase
         .from('customer_referrals' as any)
         .upsert(batch as any, { onConflict: 'customer_id,referral_student_id', ignoreDuplicates: true })
@@ -230,7 +238,104 @@ export function ReferralImporter() {
         importResult.duplicates += batch.length - insertedCount;
       }
 
-      setProgress(30 + Math.round(((i + batch.length) / allInserts.length) * 70));
+      setProgress(20 + Math.round(((i + batch.length) / Math.max(allInserts.length, 1)) * 40));
+    }
+
+    // Phase 2: Insert not-found records into referral_followup_bank
+    if (notFoundRecords.length > 0) {
+      setProgressLabel('Creating follow-up bank entries for not-found referrers...');
+
+      // Collect unique CC names and lookup their user_ids
+      const uniqueCcNames = [...new Set(notFoundRecords.map(r => r.cc_name).filter(Boolean))];
+      const ccNameToUserId = new Map<string, string>();
+
+      for (let i = 0; i < uniqueCcNames.length; i += 50) {
+        const batch = uniqueCcNames.slice(i, i + 50);
+        const { data } = await supabase
+          .from('profiles')
+          .select('user_id, crm_name')
+          .in('crm_name', batch);
+
+        if (data) {
+          for (const p of data) {
+            if (p.crm_name) ccNameToUserId.set(p.crm_name, p.user_id);
+          }
+        }
+      }
+
+      // Also try case-insensitive matching for unmatched
+      const unmatchedNames = uniqueCcNames.filter(n => !ccNameToUserId.has(n));
+      for (const name of unmatchedNames) {
+        const { data } = await supabase
+          .from('profiles')
+          .select('user_id, crm_name')
+          .ilike('crm_name', name)
+          .limit(1);
+        if (data?.[0]?.crm_name) {
+          ccNameToUserId.set(name, data[0].user_id);
+        }
+      }
+
+      setProgress(65);
+
+      // Build follow-up bank inserts
+      const followUpInserts: { customer_phone: string; customer_name: string | null; student_id: string | null; submitted_by: string; submitted_by_crm_name: string | null }[] = [];
+
+      for (const rec of notFoundRecords) {
+        const userId = rec.cc_name ? ccNameToUserId.get(rec.cc_name) : null;
+        if (!userId) continue; // Skip if we can't resolve the CC name to a user
+
+        followUpInserts.push({
+          customer_phone: rec.referral_student_id, // referral student ID as phone identifier
+          customer_name: rec.referral_student_name || null,
+          student_id: rec.referral_student_id,
+          submitted_by: userId,
+          submitted_by_crm_name: rec.cc_name || null,
+        });
+      }
+
+      // Deduplicate by student_id + submitted_by
+      const seen = new Set<string>();
+      const dedupedInserts = followUpInserts.filter(ins => {
+        const key = `${ins.student_id}|${ins.submitted_by}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+      // Insert in batches with ignoreDuplicates
+      for (let i = 0; i < dedupedInserts.length; i += 50) {
+        const batch = dedupedInserts.slice(i, i + 50);
+        const { data, error } = await supabase
+          .from('referral_followup_bank')
+          .upsert(batch as any, { onConflict: 'student_id,submitted_by', ignoreDuplicates: true })
+          .select();
+
+        if (error) {
+          // Try individual inserts if upsert fails (no unique constraint)
+          for (const item of batch) {
+            // Check if already exists
+            const { data: existing } = await supabase
+              .from('referral_followup_bank')
+              .select('id')
+              .eq('student_id', item.student_id || '')
+              .eq('submitted_by', item.submitted_by)
+              .limit(1);
+
+            if (existing && existing.length > 0) continue; // skip duplicate
+
+            const { error: insertErr } = await supabase
+              .from('referral_followup_bank')
+              .insert(item);
+
+            if (!insertErr) importResult.followUpCreated++;
+          }
+        } else {
+          importResult.followUpCreated += (data as any[])?.length || 0;
+        }
+
+        setProgress(70 + Math.round(((i + batch.length) / dedupedInserts.length) * 25));
+      }
     }
 
     // Log
@@ -248,11 +353,12 @@ export function ReferralImporter() {
     setResult(importResult);
     setIsImporting(false);
     setProgressLabel('');
+    setProgress(100);
 
     if (importResult.failed === 0) {
-      toast.success(`Imported ${importResult.inserted} referrals. ${importResult.duplicates} duplicates skipped. ${importResult.notFound} referrer IDs not found.`);
+      toast.success(`Imported ${importResult.inserted} referrals. ${importResult.duplicates} duplicates skipped. ${importResult.notFound} not found → ${importResult.followUpCreated} follow-up entries created.`);
     } else {
-      toast.warning(`Imported ${importResult.inserted} referrals (${importResult.failed} failed).`);
+      toast.warning(`Imported ${importResult.inserted} referrals (${importResult.failed} failed). ${importResult.followUpCreated} follow-up entries created.`);
     }
   };
 
@@ -265,6 +371,7 @@ export function ReferralImporter() {
         </CardTitle>
         <CardDescription>
           Upload the daily referral report to link referred students to their referring customer profiles (Referral Bank).
+          Referrer IDs not found in the system will be auto-added to the Referral Follow-Up Bank.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -276,7 +383,7 @@ export function ReferralImporter() {
             {isParsing ? 'Parsing...' : 'Select Referral Report'}
           </Button>
           <p className="text-xs text-muted-foreground mt-2">
-            Required columns: Student ID (referred), Referral Student ID (the referrer/customer in the system).
+            Required columns: Student ID (referred), Referral Student ID (the referrer/customer), Current CC Name (agent).
           </p>
         </div>
 
@@ -319,7 +426,10 @@ export function ReferralImporter() {
                       <p className="font-medium text-sm">{rec.referral_student_name || rec.referral_student_id}</p>
                       <p className="text-xs text-muted-foreground">Referred ID: {rec.referral_student_id}</p>
                     </div>
-                    <Badge variant="outline">Referrer: {rec.referrer_student_id}</Badge>
+                    <div className="flex items-center gap-2">
+                      {rec.cc_name && <Badge variant="secondary" className="text-xs">CC: {rec.cc_name}</Badge>}
+                      <Badge variant="outline">Referrer: {rec.referrer_student_id}</Badge>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -340,7 +450,7 @@ export function ReferralImporter() {
 
         {result && (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-primary">{result.inserted}</p>
                 <p className="text-xs text-muted-foreground">Imported</p>
@@ -354,10 +464,20 @@ export function ReferralImporter() {
                 <p className="text-xs text-muted-foreground">Not Found</p>
               </div>
               <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-chart-2">{result.followUpCreated}</p>
+                <p className="text-xs text-muted-foreground">Follow-Up Created</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-destructive">{result.failed}</p>
                 <p className="text-xs text-muted-foreground">Failed</p>
               </div>
             </div>
+            {result.followUpCreated > 0 && (
+              <div className="bg-chart-2/10 border border-chart-2/30 rounded-lg p-3 text-sm">
+                <CheckCircle className="h-4 w-4 inline mr-2 text-chart-2" />
+                {result.followUpCreated} not-found referrer records were added to the <strong>Referral Follow-Up Bank</strong> for agents to follow up.
+              </div>
+            )}
             {result.errors.length > 0 && (
               <div className="bg-destructive/10 rounded-lg p-3">
                 <p className="text-sm font-medium text-destructive mb-2">Errors:</p>
