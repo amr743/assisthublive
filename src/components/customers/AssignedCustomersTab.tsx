@@ -156,6 +156,9 @@ export default function AssignedCustomersTab() {
         return consumptionLastMonthFilter.includes(String(v));
       });
     }
+    if (iurUnitFilter.length > 0) {
+      result = result.filter(l => l.iur_unit && iurUnitFilter.includes(l.iur_unit));
+    }
     result.sort((a, b) => {
       let aVal: any = (a as any)[sortField] ?? '';
       let bVal: any = (b as any)[sortField] ?? '';
