@@ -1,54 +1,32 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+# Plan: Full Realtime Integration Between Metrics Dashboard and Home Ranking
 
-## What Changes
+## Current State
+Both `RankingCard` and `DPRReportTable` already subscribe to `dpr_reports` realtime changes. However, there are gaps that prevent immediate updates:
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+1. **`useReferralTargets`** — no realtime subscription. When admin edits referral targets, the ranking doesn't update until page reload.
+2. **`useKPITargets`** — no realtime subscription. When KPI weights/targets change, ranking doesn't update.
+3. **Stale closure bug** in `RankingCard` — the realtime callback captures a stale `fetchTopPerformers` reference, so changes to `refTargetMap` don't propagate to the subscription handler.
+4. **`kpi_target_settings`** table is not in the realtime publication.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+## Changes
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+### 1. `src/hooks/useReferralTargets.ts`
+Add realtime subscription to `referral_targets` table. When targets are added/updated, auto-refetch so `targetMap` updates immediately.
 
-**Files to change:**
+### 2. `src/hooks/useKPITargets.ts`
+Add realtime subscription to `kpi_target_settings` table. When weights/targets change, auto-refetch.
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+### 3. Database migration
+Add `kpi_target_settings` to the realtime publication (if not already there). `referral_targets` is already added.
 
-### 2. Detailed changes in Planner.tsx
+### 4. `src/components/home/RankingCard.tsx`
+Fix the stale closure: use a `useRef` for `fetchTopPerformers` so the realtime callback always calls the latest version with current `kpiConfig` and `refTargetMap`.
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+### 5. `src/components/dashboard/DPRReportTable.tsx`
+Same ref-based fix to ensure the realtime callback uses fresh data for KPI calculations.
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
-
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
-
-### 3. PlannerCalendar.tsx
-
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
-
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+### Result
+Any change in the Metrics Dashboard (import data, edit referral targets, update KPI weights) will immediately propagate to the Home page ranking board via realtime subscriptions — no page refresh needed.
 
