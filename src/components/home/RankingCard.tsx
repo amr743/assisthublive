@@ -41,7 +41,7 @@ export function RankingCard() {
 
   useEffect(() => {
     fetchTopPerformers();
-  }, [kpiConfig, profile?.team_id, role]);
+  }, [kpiConfig, refTargetMap, profile?.team_id, role]);
 
   // Realtime: re-rank when dpr_reports change
   useEffect(() => {
