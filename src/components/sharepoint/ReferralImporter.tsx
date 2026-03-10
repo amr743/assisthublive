@@ -41,7 +41,7 @@ const findValue = (row: Record<string, any>, keys: string[]) => {
 };
 
 function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
-  return data.map(row => ({
+  const raw = data.map(row => ({
     referral_student_id: stripIdCommas(String(findValue(row, [
       'studentid', 'student_id', 'Student ID', 'sid', 'referralstudentid', 'referral_student_id',
       'referred_student_id', 'referredstudentid', 'userid', 'user_id', 'User ID',
@@ -60,7 +60,19 @@ function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
       'currentccname', 'current_cc_name', 'Current CC Name',
       'cc_name', 'ccname', 'cm_name', 'cmname',
     ]) || '').trim(),
-  })).filter(r => r.referral_student_id && r.referrer_student_id);
+    lp_name: String(findValue(row, [
+      'lpname', 'lp_name', 'LP Name', 'lp name',
+    ]) || '').trim(),
+  }));
+
+  // Forward-fill lp_name for merged cells
+  let lastLp = '';
+  for (const rec of raw) {
+    if (rec.lp_name) lastLp = rec.lp_name;
+    else rec.lp_name = lastLp;
+  }
+
+  return raw.filter(r => r.referral_student_id && r.referrer_student_id);
 }
 
 export function ReferralImporter() {
