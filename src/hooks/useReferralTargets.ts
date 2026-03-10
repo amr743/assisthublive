@@ -36,6 +36,17 @@ export function useReferralTargets(month?: Date) {
     fetchTargets();
   }, [fetchTargets]);
 
+  // Realtime: auto-refetch when referral_targets change
+  useEffect(() => {
+    const channel = supabase
+      .channel('referral-targets-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'referral_targets' }, () => {
+        fetchTargets();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [fetchTargets]);
+
   const getTargetByCrmName = useCallback((crmName: string): ReferralTarget | undefined => {
     return targets.find(t => t.crm_name.toLowerCase() === crmName.toLowerCase());
   }, [targets]);

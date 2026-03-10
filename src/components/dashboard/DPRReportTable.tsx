@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { FileSpreadsheet, Download, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -65,6 +65,8 @@ export function DPRReportTable({
   const [sortField, setSortField] = useState<string>('rank');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
+  const fetchRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     fetchDPRData();
   }, [user, agentIds]);
@@ -74,11 +76,11 @@ export function DPRReportTable({
     const channel = supabase
       .channel('dpr-table-updates')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'dpr_reports' }, () => {
-        fetchDPRData();
+        fetchRef.current();
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [user, agentIds]);
+  }, []);
 
   const fetchLiveQualityMap = async (ids?: string[]) => {
     let query = supabase
@@ -184,6 +186,9 @@ export function DPRReportTable({
       setIsLoading(false);
     }
   };
+
+  // Keep ref updated so realtime callback uses latest closure
+  useEffect(() => { fetchRef.current = fetchDPRData; });
 
   const fetchFromAgentMetrics = async () => {
     const { data: metricsData } = await supabase.from('agent_metrics').select('*');

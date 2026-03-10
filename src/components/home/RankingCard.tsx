@@ -1,9 +1,8 @@
 import { Trophy, BookOpen, Users, ArrowRightLeft, GraduationCap, ClipboardCheck } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { calculateWeightedKPI, getReferralAchievementRate } from '@/lib/kpiCalculations';
 import { useKPITargets } from '@/hooks/useKPITargets';
 import { useReferralTargets } from '@/hooks/useReferralTargets';
@@ -39,22 +38,7 @@ export function RankingCard() {
   const { targetMap: refTargetMap } = useReferralTargets();
   const { role, profile } = useAuth();
 
-  useEffect(() => {
-    fetchTopPerformers();
-  }, [kpiConfig, refTargetMap, profile?.team_id, role]);
-
-  // Realtime: re-rank when dpr_reports change
-  useEffect(() => {
-    const channel = supabase
-      .channel('ranking-dpr-updates')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dpr_reports' }, () => {
-        fetchTopPerformers();
-      })
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [kpiConfig, profile?.team_id, role]);
-
-  const fetchTopPerformers = async () => {
+  const fetchTopPerformers = useCallback(async () => {
     try {
       const { data: latestReport } = await supabase
         .from('dpr_reports')
@@ -66,7 +50,6 @@ export function RankingCard() {
       const reportDate = latestReport?.report_date;
       if (!reportDate) { setLoading(false); return; }
 
-      // Team scoping for non-global roles
       let teamAgentIds: string[] | null = null;
       if (!GLOBAL_ROLES.includes(role) && profile?.team_id) {
         const { data: memberIds } = await supabase.rpc('get_team_member_ids', { _team_id: profile.team_id });
@@ -87,9 +70,7 @@ export function RankingCard() {
       const { data: reports } = await query;
       if (!reports || reports.length === 0) { setLoading(false); return; }
 
-      // Calculate ALL agents by weighted KPI
       const agentsWithKPI = reports.map(r => {
-        // Use referral_targets table target if available
         const refTarget = refTargetMap.get(r.agent_id);
         const paidTarget = refTarget ? refTarget.paid_target : (r.referral_paid_target ?? 0);
         const refRate = getReferralAchievementRate(r.referral_paid_achieved ?? 0, paidTarget);
@@ -106,7 +87,6 @@ export function RankingCard() {
 
       setRankedAgents(agentsWithKPI.slice(0, 3).map((a, i) => ({ ...a, rank: i + 1 })));
 
-      // Category top performers
       const topClassConsumption = reports.reduce((best, r) =>
         (Number(r.class_1_plus_pct) ?? 0) > (Number(best.class_1_plus_pct) ?? 0) ? r : best, reports[0]);
       const topReferral = reports.reduce((best, r) =>
@@ -137,7 +117,27 @@ export function RankingCard() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [kpiConfig, refTargetMap, profile?.team_id, role]);
+
+  // Keep a ref to the latest fetch function so realtime callbacks never go stale
+  const fetchRef = useRef(fetchTopPerformers);
+  useEffect(() => { fetchRef.current = fetchTopPerformers; }, [fetchTopPerformers]);
+
+  // Initial fetch + re-fetch when dependencies change
+  useEffect(() => {
+    fetchTopPerformers();
+  }, [fetchTopPerformers]);
+
+  // Realtime: re-rank when dpr_reports change
+  useEffect(() => {
+    const channel = supabase
+      .channel('ranking-dpr-updates')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dpr_reports' }, () => {
+        fetchRef.current();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, []);
 
   const scopeLabel = GLOBAL_ROLES.includes(role) ? 'All Teams' : 'Team Ranking';
 
