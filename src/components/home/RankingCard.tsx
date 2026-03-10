@@ -36,6 +36,7 @@ export function RankingCard() {
   const [rankedAgents, setRankedAgents] = useState<RankedAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const { config: kpiConfig } = useKPITargets();
+  const { targetMap: refTargetMap } = useReferralTargets();
   const { role, profile } = useAuth();
 
   useEffect(() => {
