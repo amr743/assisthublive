@@ -1,54 +1,49 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+# Plan: Auto-populate Follow-Up Bank from Referral Import + Scoped Visibility
 
-## What Changes
+## What's happening
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+The referral report Excel (e.g., `CM转介绍明细看板`) contains rows with `Student ID` (referred student), `Referral Student ID` (referrer), and `Current CC Name` (the agent). When imported via `ReferralImporter`, referrer IDs not found in the `customers` table are currently just counted as "Not Found" and discarded. The user wants those records auto-inserted into the **Referral Follow-Up Bank** so agents can follow up.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+Additionally, the Follow-Up Bank currently shows **all** entries to everyone. It should be scoped:
+- **Agents** see only their own submitted entries
+- **Team Leaders** see all entries from their team
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+## Changes
 
-**Files to change:**
+### 1. `src/components/sharepoint/ReferralImporter.tsx`
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+- Add `Current CC Name` to the parsed data model (`cc_name` field)
+- After the main import loop, collect all "not found" referrer records with their `cc_name`
+- Batch-lookup `cc_name` → `user_id` from `profiles`
+- Insert not-found records into `referral_followup_bank` with:
+  - `customer_phone` = referred Student ID (as identifier)
+  - `customer_name` = referred student name
+  - `student_id` = referred Student ID
+  - `submitted_by` = matched user_id from CC Name
+  - `submitted_by_crm_name` = CC Name
+- Use upsert on `(student_id, submitted_by)` or `ignoreDuplicates` to avoid re-inserting on re-import
+- Show count of follow-up bank entries created in the result summary
 
-### 2. Detailed changes in Planner.tsx
+### 2. `src/components/dashboard/ReferralFollowUpBank.tsx`
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+- **Agent view**: Filter `fetchEntries` with `.eq('submitted_by', user.id)` for non-manager roles
+- **Team Leader view**: Use `get_team_member_ids` RPC to get team member IDs, then filter with `.in('submitted_by', memberIds)`
+- Add a toggle/tab for TLs: "My Entries" vs "Team Entries"
+- Keep export scoped to visible entries
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
+### 3. No database migration needed
 
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+The `referral_followup_bank` table already has all needed columns (`student_id`, `submitted_by`, `submitted_by_crm_name`). RLS already allows authenticated inserts where `submitted_by = auth.uid()`. For the importer (which runs as the logged-in admin/manager), inserts are allowed since the submitter is set to the matched user — but since RLS requires `submitted_by = auth.uid()`, we need to handle this: the import will set `submitted_by` to the current user (importer) and store the CC Name in `submitted_by_crm_name`, so entries are attributed to the importer but tagged with the agent's CRM name. Alternatively, we add a new RLS policy allowing managers to insert on behalf of others.
 
-### 3. PlannerCalendar.tsx
+### 4. Database Migration (small)
 
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
+- Add RLS policy: managers (TL+) can insert into `referral_followup_bank` for any `submitted_by` value
+- This allows the importer (run by admin/TL) to create entries attributed to individual agents
 
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+### Files Modified
+- `src/components/sharepoint/ReferralImporter.tsx` — parse CC Name, insert not-found into follow-up bank
+- `src/components/dashboard/ReferralFollowUpBank.tsx` — scope visibility by role, add team toggle for TL
+- Database migration — add manager insert policy
 
