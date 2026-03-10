@@ -2795,6 +2795,42 @@ export type Database = {
         }
         Relationships: []
       }
+      referral_targets: {
+        Row: {
+          agent_id: string
+          created_at: string
+          created_by: string | null
+          crm_name: string
+          id: string
+          leads_target: number
+          month: string
+          paid_target: number
+          updated_at: string
+        }
+        Insert: {
+          agent_id: string
+          created_at?: string
+          created_by?: string | null
+          crm_name: string
+          id?: string
+          leads_target?: number
+          month: string
+          paid_target?: number
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string
+          created_at?: string
+          created_by?: string | null
+          crm_name?: string
+          id?: string
+          leads_target?: number
+          month?: string
+          paid_target?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       role_hierarchy: {
         Row: {
           created_at: string

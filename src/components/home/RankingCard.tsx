@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { calculateWeightedKPI, getReferralAchievementRate } from '@/lib/kpiCalculations';
 import { useKPITargets } from '@/hooks/useKPITargets';
+import { useReferralTargets } from '@/hooks/useReferralTargets';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
@@ -35,11 +36,12 @@ export function RankingCard() {
   const [rankedAgents, setRankedAgents] = useState<RankedAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const { config: kpiConfig } = useKPITargets();
+  const { targetMap: refTargetMap } = useReferralTargets();
   const { role, profile } = useAuth();
 
   useEffect(() => {
     fetchTopPerformers();
-  }, [kpiConfig, profile?.team_id, role]);
+  }, [kpiConfig, refTargetMap, profile?.team_id, role]);
 
   // Realtime: re-rank when dpr_reports change
   useEffect(() => {
@@ -87,7 +89,10 @@ export function RankingCard() {
 
       // Calculate ALL agents by weighted KPI
       const agentsWithKPI = reports.map(r => {
-        const refRate = getReferralAchievementRate(r.referral_paid_achieved ?? 0, r.referral_paid_target ?? 0);
+        // Use referral_targets table target if available
+        const refTarget = refTargetMap.get(r.agent_id);
+        const paidTarget = refTarget ? refTarget.paid_target : (r.referral_paid_target ?? 0);
+        const refRate = getReferralAchievementRate(r.referral_paid_achieved ?? 0, paidTarget);
         const kpi = calculateWeightedKPI(
           Number(r.iur_achievement_pct) || 0,
           Number(r.sop_total_score) || 0,

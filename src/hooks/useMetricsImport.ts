@@ -541,6 +541,7 @@ export function useMetricsImport() {
           baseData.referral_paid_target = row.referralPaidTarget || 0;
           baseData.referral_leads_gap = row.referralLeadsGap || 0;
           baseData.referral_paid_gap = row.referralPaidGap || 0;
+          // Will be overridden below with referral_targets lookup
         } else if (importType === 'iur') {
           baseData.iur_achievement_pct = row.iurAchievementPct || 0;
           baseData.iur_total_students = row.iurTotalStudents || 0;
@@ -560,6 +561,26 @@ export function useMetricsImport() {
 
         return baseData;
       });
+
+      // Auto-apply referral targets from referral_targets table
+      if (importType === 'referrals') {
+        const currentMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01`;
+        const { data: refTargets } = await supabase
+          .from('referral_targets')
+          .select('crm_name, leads_target, paid_target')
+          .eq('month', currentMonth);
+
+        if (refTargets && refTargets.length > 0) {
+          const targetMap = new Map(refTargets.map((t: any) => [t.crm_name.toLowerCase(), t]));
+          for (const row of upsertData) {
+            const target = targetMap.get((row.agent_crm_name || '').toLowerCase());
+            if (target) {
+              row.referral_leads_target = (target as any).leads_target;
+              row.referral_paid_target = (target as any).paid_target;
+            }
+          }
+        }
+      }
 
       const { error: upsertError } = await supabase
         .from('dpr_reports')

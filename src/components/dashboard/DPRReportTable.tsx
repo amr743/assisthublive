@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { calculateSOPTotalScore } from './SOPBreakdownCard';
 import { calculateWeightedKPI, getReferralAchievementRate, KPITargetConfig } from '@/lib/kpiCalculations';
 import { useKPITargets } from '@/hooks/useKPITargets';
+import { useReferralTargets } from '@/hooks/useReferralTargets';
 
 interface DPRData {
   id: string;
@@ -58,6 +59,7 @@ export function DPRReportTable({
 }: DPRReportTableProps) {
   const { user } = useAuth();
   const { config: kpiConfig } = useKPITargets();
+  const { targetMap: refTargetMap } = useReferralTargets();
   const [data, setData] = useState<DPRData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [sortField, setSortField] = useState<string>('rank');
@@ -244,7 +246,10 @@ export function DPRReportTable({
   };
 
   const getWeightedKPI = (row: DPRData) => {
-    const refRate = getReferralAchievementRate(row.referral_paid_achieved, row.referral_paid_target);
+    // Use referral_targets table target if available, fallback to dpr_reports target
+    const refTarget = refTargetMap.get(row.agent_id);
+    const paidTarget = refTarget ? refTarget.paid_target : row.referral_paid_target;
+    const refRate = getReferralAchievementRate(row.referral_paid_achieved, paidTarget);
     return calculateWeightedKPI(
       row.iur_achievement_pct,
       row.sop_total_score,

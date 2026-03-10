@@ -13,6 +13,7 @@ import { ExportReportsPanel } from '@/components/dashboard/ExportReportsPanel';
 import { MetricsExcelImporter } from '@/components/dashboard/MetricsExcelImporter';
 import { ProductivityKPIView } from '@/components/dashboard/ProductivityKPIView';
 import { KPITargetSettings } from '@/components/dashboard/KPITargetSettings';
+import { ReferralTargetsManager } from '@/components/dashboard/ReferralTargetsManager';
 import { DPRHistoryExport } from '@/components/dashboard/DPRHistoryExport';
 import { KPITargetTrendsChart } from '@/components/dashboard/KPITargetTrendsChart';
 
@@ -207,6 +208,7 @@ export default function MetricsDashboard() {
           <TabsContent value="kpi-settings">
             <div className="space-y-6">
               <KPITargetSettings />
+              <ReferralTargetsManager />
               <KPITargetTrendsChart />
             </div>
           </TabsContent>
