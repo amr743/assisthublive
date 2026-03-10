@@ -11,7 +11,6 @@ export function useKPITargets(month?: Date) {
 
   const fetchTargets = useCallback(async () => {
     try {
-      // Try to get the specific month's config
       const { data } = await supabase
         .from('kpi_target_settings')
         .select('*')
@@ -31,7 +30,6 @@ export function useKPITargets(month?: Date) {
           qualityGateway: Number(data.quality_gateway) || DEFAULT_KPI_CONFIG.qualityGateway,
         });
       } else {
-        // Fall back to most recent config
         const { data: latest } = await supabase
           .from('kpi_target_settings')
           .select('*')
@@ -65,6 +63,17 @@ export function useKPITargets(month?: Date) {
 
   useEffect(() => {
     fetchTargets();
+  }, [fetchTargets]);
+
+  // Realtime: auto-refetch when kpi_target_settings change
+  useEffect(() => {
+    const channel = supabase
+      .channel('kpi-targets-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'kpi_target_settings' }, () => {
+        fetchTargets();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
   }, [fetchTargets]);
 
   return { config, loading, refetch: fetchTargets };
