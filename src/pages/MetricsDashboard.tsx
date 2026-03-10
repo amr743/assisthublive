@@ -208,6 +208,7 @@ export default function MetricsDashboard() {
           <TabsContent value="kpi-settings">
             <div className="space-y-6">
               <KPITargetSettings />
+              <ReferralTargetsManager />
               <KPITargetTrendsChart />
             </div>
           </TabsContent>
