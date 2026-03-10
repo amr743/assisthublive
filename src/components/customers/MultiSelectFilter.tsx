@@ -12,7 +12,7 @@ import {
 
 interface MultiSelectFilterProps {
   label: string;
-  values: number[];
+  values: (number | string)[];
   selected: string[];
   onSelectionChange: (selected: string[]) => void;
   className?: string;

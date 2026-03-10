@@ -226,6 +226,13 @@ export default function TeamCustomersTab() {
               onSelectionChange={setConsumptionLastMonthFilter}
               className="w-[220px]"
             />
+            <MultiSelectFilter
+              label="IUR Unit"
+              values={iurUnitValues}
+              selected={iurUnitFilter}
+              onSelectionChange={setIurUnitFilter}
+              className="w-[180px]"
+            />
           </div>
         </CardContent>
       </Card>
