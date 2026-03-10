@@ -441,6 +441,7 @@ export function ReferralImporter() {
                       <p className="text-xs text-muted-foreground">Referred ID: {rec.referral_student_id}</p>
                     </div>
                     <div className="flex items-center gap-2">
+                      {rec.lp_name && <Badge variant="default" className="text-xs">LP: {rec.lp_name}</Badge>}
                       {rec.cc_name && <Badge variant="secondary" className="text-xs">CC: {rec.cc_name}</Badge>}
                       <Badge variant="outline">Referrer: {rec.referrer_student_id}</Badge>
                     </div>
