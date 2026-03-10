@@ -164,7 +164,7 @@ export default function AssignedCustomersTab() {
       return sortDir === 'asc' ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1);
     });
     setFiltered(result);
-  }, [searchQuery, leads, sortField, sortDir, cardFilter, consumptionFilter, consumptionLastMonthFilter]);
+  }, [searchQuery, leads, sortField, sortDir, cardFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter]);
 
   const consumptionValues = [...new Set(leads.map(l => l.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(leads.map(l => l.class_consumption_last_month ?? l.customer_class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
