@@ -16,16 +16,138 @@ interface GeneratedTask {
   priority: number;
 }
 
+interface IURSlot {
+  id: string;
+  slot_time: string;
+  slot_date: string;
+  unit_number: number;
+}
+
+/**
+ * Fetch IUR slots for a user on a given date and build blocked time windows
+ */
+async function fetchBlockedIURWindows(
+  targetUserId: string,
+  planDate: string
+): Promise<{ blockedTimes: string[]; blockedPromptText: string }> {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+  if (!supabaseUrl || !serviceKey) {
+    console.warn("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY — skipping IUR check");
+    return { blockedTimes: [], blockedPromptText: "" };
+  }
+
+  const supabase = createClient(supabaseUrl, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  // Fetch IUR slots for the target user on the plan date
+  const { data: slots, error: slotsError } = await supabase
+    .from("iur_slots")
+    .select("id, slot_time, slot_date, unit_number")
+    .eq("user_id", targetUserId)
+    .eq("slot_date", planDate);
+
+  if (slotsError) {
+    console.error("Error fetching IUR slots:", slotsError.message);
+    return { blockedTimes: [], blockedPromptText: "" };
+  }
+
+  if (!slots || slots.length === 0) {
+    return { blockedTimes: [], blockedPromptText: "" };
+  }
+
+  // Fetch bookings for these slots to include student names
+  const slotIds = slots.map((s: IURSlot) => s.id);
+  const { data: bookings } = await supabase
+    .from("iur_bookings")
+    .select("slot_id, customers(name)")
+    .in("slot_id", slotIds);
+
+  const bookingMap = new Map<string, string>();
+  if (bookings) {
+    for (const b of bookings) {
+      const customerName = (b.customers as any)?.name;
+      if (customerName) bookingMap.set(b.slot_id, customerName);
+    }
+  }
+
+  // Build blocked time entries (HH:MM format) with 30-min default duration
+  const blockedTimes: string[] = [];
+  const blockedDescriptions: string[] = [];
+
+  for (const slot of slots as IURSlot[]) {
+    const time = slot.slot_time?.substring(0, 5); // "HH:MM"
+    if (!time) continue;
+
+    blockedTimes.push(time);
+
+    const studentName = bookingMap.get(slot.id);
+    const label = studentName
+      ? `${time} (IUR Unit ${slot.unit_number} — ${studentName})`
+      : `${time} (IUR Unit ${slot.unit_number} — Open Slot)`;
+    blockedDescriptions.push(label);
+  }
+
+  const blockedPromptText = blockedDescriptions.length > 0
+    ? `\n\nIMPORTANT: The following time slots are BLOCKED for IUR (Intensive Unit Review) sessions. Do NOT schedule any tasks during these times:\n${blockedDescriptions.join("\n")}\nEach IUR session lasts 30 minutes. Avoid scheduling anything that overlaps with these windows.`
+    : "";
+
+  console.log(`Found ${blockedTimes.length} blocked IUR slots for user ${targetUserId} on ${planDate}`);
+
+  return { blockedTimes, blockedPromptText };
+}
+
+/**
+ * Check if a task's scheduled_time overlaps with any blocked IUR window (30-min duration)
+ */
+function isTimeBlocked(taskTime: string, blockedTimes: string[]): boolean {
+  if (!taskTime || blockedTimes.length === 0) return false;
+
+  const [taskH, taskM] = taskTime.split(":").map(Number);
+  if (isNaN(taskH) || isNaN(taskM)) return false;
+  const taskMinutes = taskH * 60 + taskM;
+
+  for (const blocked of blockedTimes) {
+    const [bH, bM] = blocked.split(":").map(Number);
+    if (isNaN(bH) || isNaN(bM)) continue;
+    const blockStart = bH * 60 + bM;
+    const blockEnd = blockStart + 30; // 30-min IUR duration
+
+    // Task overlaps if it starts during the blocked window
+    if (taskMinutes >= blockStart && taskMinutes < blockEnd) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   try {
-    const { prompt, targetUserId, targetCrmName } = await req.json();
+    const { prompt, targetUserId, targetCrmName, planDate } = await req.json();
 
     if (!prompt) {
       throw new Error("Prompt is required");
+    }
+
+    // Determine the plan date (default to today)
+    const effectiveDate = planDate || new Date().toISOString().split("T")[0];
+    const effectiveUserId = targetUserId || null;
+
+    // Fetch blocked IUR windows if we have a target user
+    let blockedTimes: string[] = [];
+    let blockedPromptText = "";
+
+    if (effectiveUserId) {
+      const iurResult = await fetchBlockedIURWindows(effectiveUserId, effectiveDate);
+      blockedTimes = iurResult.blockedTimes;
+      blockedPromptText = iurResult.blockedPromptText;
     }
 
     const systemPrompt = `You are a daily work plan generator for a call center. Parse the user's natural language description into structured tasks.
@@ -52,7 +174,7 @@ Guidelines:
 For quantity mentions (e.g., "20 leads"), create ONE task with quantity in title.
 Break time mentions should be reflected in task scheduling gaps.
 
-Return a JSON array of tasks.`;
+Return a JSON array of tasks.${blockedPromptText}`;
 
     const userPrompt = `Parse this plan description into structured tasks:\n\n"${prompt}"`;
 
@@ -127,6 +249,16 @@ Return a JSON array of tasks.`;
       priority: Math.min(Math.max(task.priority || index + 1, 1), 5)
     }));
 
+    // Post-filter: remove any tasks that overlap with blocked IUR windows
+    if (blockedTimes.length > 0) {
+      const beforeCount = tasks.length;
+      tasks = tasks.filter(task => !isTimeBlocked(task.scheduled_time, blockedTimes));
+      const removed = beforeCount - tasks.length;
+      if (removed > 0) {
+        console.log(`Post-filter removed ${removed} tasks that overlapped with IUR slots`);
+      }
+    }
+
     // Sort by scheduled time
     tasks.sort((a, b) => a.scheduled_time.localeCompare(b.scheduled_time));
 
@@ -137,7 +269,8 @@ Return a JSON array of tasks.`;
         success: true, 
         tasks,
         targetUserId,
-        targetCrmName
+        targetCrmName,
+        blockedSlots: blockedTimes.length
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

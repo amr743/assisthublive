@@ -1,33 +1,54 @@
 
 
-# Plan: Auto-Remove AI Tasks That Overlap IUR Slots
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
-When management uses the AI plan generator, the AI doesn't know about existing IUR slots. It may schedule tasks during IUR times, causing overlaps.
+## What Changes
 
-## Solution
-Modify the `ai-generate-plan` edge function to:
-1. **Fetch IUR slots** for the target user on the plan date (requires `targetUserId` + today's date)
-2. **Inject blocked time windows** into the AI system prompt so the model avoids those times
-3. **Post-filter** any AI-generated tasks that still overlap with IUR slot times (safety net)
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-### Changes
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-**`supabase/functions/ai-generate-plan/index.ts`**
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-- Add Supabase admin client creation (using `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`)
-- Query `iur_slots` for `targetUserId` on today's date
-- Query `iur_bookings` for booked slots to include student names
-- Build a "blocked times" string like: `"BLOCKED: 10:00-10:30 (IUR Unit 5), 14:00-14:30 (IUR Unit 12)"`
-- Append to system prompt: `"IMPORTANT: The following time slots are BLOCKED for IUR sessions. Do NOT schedule any tasks during these times: {blockedTimes}"`
-- After AI generates tasks, filter out any whose `scheduled_time` falls within a blocked window (using 30-min default IUR duration)
-- Pass `planDate` in the request body (default to today if not provided)
+**Files to change:**
 
-**`src/components/planner/AIPlannerChat.tsx`**
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-- Include today's date as `planDate` in the request body sent to `ai-generate-plan`
+### 2. Detailed changes in Planner.tsx
 
-### Files Modified
-- `supabase/functions/ai-generate-plan/index.ts` — fetch IUR slots, inject into prompt, post-filter
-- `src/components/planner/AIPlannerChat.tsx` — pass `planDate` in request
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
+
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
