@@ -86,56 +86,56 @@ export default function TeamCustomersTab() {
     return () => { supabase.removeChannel(channel); };
   }, [user]);
 
-  const PAGE_SIZE = 500;
+  const PAGE_SIZE = 1000;
 
-  const fetchCustomers = async (loadMore = false) => {
+  const fetchCustomers = async () => {
     if (!user) return;
-    if (loadMore) {
-      setLoadingMore(true);
-    } else {
-      setIsLoading(true);
-    }
+    setIsLoading(true);
     try {
-      const offset = loadMore ? customers.length : 0;
-      const { data, count, error } = await supabase
-        .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date', { count: 'exact' })
-        .order('updated_at', { ascending: false })
-        .range(offset, offset + PAGE_SIZE - 1);
-
-      if (error) throw error;
-      const rows = (data || []) as unknown as CustomerRow[];
+      let allRows: CustomerRow[] = [];
+      let offset = 0;
+      let total = 0;
+      while (true) {
+        const { data, count, error } = await supabase
+          .from('customers')
+          .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date', { count: offset === 0 ? 'exact' : undefined })
+          .order('updated_at', { ascending: false })
+          .range(offset, offset + PAGE_SIZE - 1);
+        if (error) throw error;
+        const rows = (data || []) as unknown as CustomerRow[];
+        allRows = [...allRows, ...rows];
+        if (offset === 0) total = count ?? 0;
+        if (rows.length < PAGE_SIZE) break;
+        offset += PAGE_SIZE;
+      }
 
       // Get creator profiles to map created_by to crm_name for LP-Name column
-      const creatorIds = [...new Set(rows.map(r => r.created_by))];
-      const { data: profilesData } = await supabase
-        .from('profiles')
-        .select('user_id, crm_name')
-        .in('user_id', creatorIds);
-
+      const creatorIds = [...new Set(allRows.map(r => r.created_by))];
+      const BATCH = 500;
       const profileMap: Record<string, string | null> = {};
-      (profilesData || []).forEach((p: any) => {
-        profileMap[p.user_id] = p.crm_name;
-      });
+      for (let i = 0; i < creatorIds.length; i += BATCH) {
+        const batch = creatorIds.slice(i, i + BATCH);
+        const { data: profilesData } = await supabase
+          .from('profiles')
+          .select('user_id, crm_name')
+          .in('user_id', batch);
+        (profilesData || []).forEach((p: any) => {
+          profileMap[p.user_id] = p.crm_name;
+        });
+      }
 
-      const enrichedRows = rows.map(r => ({
+      const enrichedRows = allRows.map(r => ({
         ...r,
         lp_name: profileMap[r.created_by] || null,
       }));
 
-      if (loadMore) {
-        setCustomers(prev => [...prev, ...enrichedRows]);
-      } else {
-        setCustomers(enrichedRows);
-      }
-      setTotalCount(count ?? 0);
-      setHasMore(rows.length === PAGE_SIZE);
+      setCustomers(enrichedRows);
+      setTotalCount(total);
     } catch (error: any) {
       console.error('Error fetching team customers:', error);
       toast.error('Failed to load team customers');
     } finally {
       setIsLoading(false);
-      setLoadingMore(false);
     }
   };
 
