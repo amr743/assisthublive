@@ -597,7 +597,12 @@ export default function Planner() {
         }
       }
 
-      setCalendarTasks(followUpTasks);
+      // Also inject IUR slots/bookings for the calendar date
+      const iurVirtualTasks = await fetchIURVirtualTasks(authUser.id, dateStr);
+      const followUpTitles = new Set(followUpTasks.map(t => t.title));
+      const uniqueIUR = iurVirtualTasks.filter(t => !followUpTitles.has(t.title));
+
+      setCalendarTasks([...followUpTasks, ...uniqueIUR]);
     } catch (error) {
       console.error('Error fetching follow-ups:', error);
     }
