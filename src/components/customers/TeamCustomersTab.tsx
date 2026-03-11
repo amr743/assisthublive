@@ -66,6 +66,8 @@ export default function TeamCustomersTab() {
   const [consumptionFilter, setConsumptionFilter] = useState<string[]>([]);
   const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string[]>([]);
   const [iurUnitFilter, setIurUnitFilter] = useState<string[]>([]);
+  const [poolMultiFilter, setPoolMultiFilter] = useState<string[]>([]);
+  const [lpNameFilter, setLpNameFilter] = useState<string[]>([]);
   const [remarkCache, setRemarkCache] = useState<Record<string, { text: string; date: string } | null>>({});
 
   const handleCardFilter = (filter: string) => {
