@@ -3847,6 +3847,42 @@ export type Database = {
           team_name: string
         }[]
       }
+      update_customer_freeze_months: {
+        Args: { _customer_id: string; _freeze_months: string[] }
+        Returns: {
+          age: number
+          behavior_remark: string | null
+          class_consumption_last_month: number | null
+          class_consumption_pct: number | null
+          created_at: string
+          created_by: string
+          fixed_schedule_data: Json | null
+          follow_up_day: string | null
+          follow_up_plan: Database["public"]["Enums"]["follow_up_plan"] | null
+          follow_up_time: string | null
+          freeze_months: string[]
+          goal_description: string | null
+          goal_type: Database["public"]["Enums"]["goal_type"] | null
+          has_fixed_schedule: boolean
+          id: string
+          iur_booking_status: string | null
+          iur_unit: string | null
+          name: string
+          phone: string
+          pool_category: string | null
+          potential: string | null
+          registration_date: string | null
+          student_id: string
+          student_level: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "customers"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
     }
     Enums: {
       app_role:

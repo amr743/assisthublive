@@ -85,27 +85,34 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
   const [isSaving, setIsSaving] = useState(false);
   const freezeMonths = customer.freeze_months || [];
 
-  const handleAddFreeze = async () => {
-    if (!selectedMonth || freezeMonths.includes(selectedMonth)) return;
+  const persistFreezeMonths = async (months: string[], successMessage?: string) => {
     setIsSaving(true);
-    const updated = [...freezeMonths, selectedMonth].sort();
     try {
-      const { data, error } = await supabase
-        .from('customers')
-        .update({ freeze_months: updated })
-        .eq('id', customer.id)
-        .select()
-        .single();
+      const { data, error } = await supabase.rpc('update_customer_freeze_months' as never, {
+        _customer_id: customer.id,
+        _freeze_months: months,
+      } as never);
 
       if (error) throw error;
 
-      onUpdate(data as Customer);
-      setSelectedMonth('');
-      toast({ title: 'Freeze Added', description: `Frozen for ${formatMonthLabel(selectedMonth)}` });
+      let updatedCustomer: Customer | null = null;
+      const rows = Array.isArray(data) ? data : [];
+
+      if (rows.length > 0) {
+        updatedCustomer = (rows[0] ?? null) as Customer | null;
+      } else {
+        updatedCustomer = (data as Customer | null) ?? null;
+      }
+
+      if (!updatedCustomer) throw new Error('Freeze update completed but no customer payload was returned');
+      onUpdate(updatedCustomer);
+      if (successMessage) {
+        toast({ title: 'Freeze Updated', description: successMessage });
+      }
     } catch (error) {
       toast({
         title: 'Error',
-        description: getSupabaseErrorMessage(error, 'Failed to add freeze'),
+        description: getSupabaseErrorMessage(error, 'Failed to update freeze months'),
         variant: 'destructive',
       });
     } finally {
@@ -113,29 +120,17 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
     }
   };
 
+  const handleAddFreeze = async () => {
+    if (!selectedMonth || freezeMonths.includes(selectedMonth)) return;
+    const monthLabel = formatMonthLabel(selectedMonth);
+    const updated = [...freezeMonths, selectedMonth].sort();
+    await persistFreezeMonths(updated, `Frozen for ${monthLabel}`);
+    setSelectedMonth('');
+  };
+
   const handleRemoveFreeze = async (month: string) => {
-    setIsSaving(true);
     const updated = freezeMonths.filter((m: string) => m !== month);
-    try {
-      const { data, error } = await supabase
-        .from('customers')
-        .update({ freeze_months: updated })
-        .eq('id', customer.id)
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      onUpdate(data as Customer);
-    } catch (error) {
-      toast({
-        title: 'Error',
-        description: getSupabaseErrorMessage(error, 'Failed to remove freeze'),
-        variant: 'destructive',
-      });
-    } finally {
-      setIsSaving(false);
-    }
+    await persistFreezeMonths(updated);
   };
 
   return (
