@@ -32,6 +32,7 @@ interface ImportResult {
   updated: number;
   failed: number;
   removed: number;
+  profilesRemoved: number;
   profilesCreated: number;
   profilesUpdated: number;
   errors: string[];
@@ -330,6 +331,7 @@ export function LeadsImporter() {
       updated: 0,
       failed: 0,
       removed: 0,
+      profilesRemoved: 0,
       profilesCreated: 0,
       profilesUpdated: 0,
       errors: [],
@@ -467,6 +469,40 @@ export function LeadsImporter() {
       console.error('Stale leads cleanup failed:', err.message);
     }
 
+    // Phase 2.5: Remove orphan customer profiles not in the new file
+    setProgressLabel('Cleaning up orphan customer profiles...');
+    try {
+      let allCustomerRecords: { id: string; student_id: string }[] = [];
+      let cFrom = 0;
+      while (true) {
+        const { data: page } = await supabase
+          .from('customers')
+          .select('id, student_id')
+          .not('student_id', 'is', null)
+          .range(cFrom, cFrom + 999);
+        if (!page || page.length === 0) break;
+        allCustomerRecords.push(...page.map((r: any) => ({ id: r.id, student_id: r.student_id })));
+        if (page.length < 1000) break;
+        cFrom += 1000;
+      }
+
+      const orphanIds = allCustomerRecords
+        .filter(c => c.student_id && !uploadedStudentIds.has(c.student_id))
+        .map(c => c.id);
+
+      for (let i = 0; i < orphanIds.length; i += 100) {
+        const batch = orphanIds.slice(i, i + 100);
+        const { error } = await supabase.from('customers').delete().in('id', batch);
+        if (!error) {
+          importResult.profilesRemoved += batch.length;
+        } else {
+          console.error('Orphan customer cleanup error:', error.message);
+        }
+      }
+    } catch (err: any) {
+      console.error('Orphan customer cleanup failed:', err.message);
+    }
+
     setProgress(90);
 
     // Phase 3: Log to data_flow_logs
@@ -489,9 +525,9 @@ export function LeadsImporter() {
     setProgressLabel('');
 
     if (importResult.failed === 0) {
-      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale. Customer profiles auto-synced by backend.`);
+      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale leads & ${importResult.profilesRemoved} orphan profiles.`);
     } else {
-      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale.`);
+      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale leads & ${importResult.profilesRemoved} orphan profiles.`);
     }
   };
 
@@ -660,7 +696,7 @@ export function LeadsImporter() {
         {/* Results */}
         {result && (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-primary">{result.imported}</p>
                 <p className="text-xs text-muted-foreground">Leads Imported</p>
@@ -671,11 +707,15 @@ export function LeadsImporter() {
               </div>
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-accent-foreground">{result.removed}</p>
-                <p className="text-xs text-muted-foreground">Stale Removed</p>
+                <p className="text-xs text-muted-foreground">Stale Leads Removed</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-accent-foreground">{result.profilesRemoved}</p>
+                <p className="text-xs text-muted-foreground">Profiles Cleaned</p>
               </div>
             </div>
             <p className="text-xs text-muted-foreground text-center">
-              Customer profiles are auto-synced by the backend trigger.
+              Only customers from the latest file are visible. Matching profiles preserved automatically.
             </p>
 
             {result.errors.length > 0 && (
