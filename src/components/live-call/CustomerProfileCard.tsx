@@ -96,8 +96,10 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
       if (error) throw error;
 
       let updatedCustomer: Customer | null = null;
-      if (Array.isArray(data)) {
-        updatedCustomer = (data[0] ?? null) as Customer | null;
+      const rows = Array.isArray(data) ? data : [];
+
+      if (rows.length > 0) {
+        updatedCustomer = (rows[0] ?? null) as Customer | null;
       } else {
         updatedCustomer = (data as Customer | null) ?? null;
       }
