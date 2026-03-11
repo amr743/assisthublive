@@ -313,6 +313,14 @@ export default function Planner() {
         setPlanExists(false);
         setCurrentPlanId(null);
         setPlanHistory([]);
+
+        // Even without a plan, show IUR slots as tasks
+        const iurVirtualTasks = await fetchIURVirtualTasks(authUser.id, today);
+        if (iurVirtualTasks.length > 0) {
+          setTasks(iurVirtualTasks);
+        } else {
+          setTasks([]);
+        }
       }
     } catch (error) {
       console.error('Error fetching plan:', error);
