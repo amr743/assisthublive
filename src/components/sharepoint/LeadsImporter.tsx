@@ -469,6 +469,40 @@ export function LeadsImporter() {
       console.error('Stale leads cleanup failed:', err.message);
     }
 
+    // Phase 2.5: Remove orphan customer profiles not in the new file
+    setProgressLabel('Cleaning up orphan customer profiles...');
+    try {
+      let allCustomerRecords: { id: string; student_id: string }[] = [];
+      let cFrom = 0;
+      while (true) {
+        const { data: page } = await supabase
+          .from('customers')
+          .select('id, student_id')
+          .not('student_id', 'is', null)
+          .range(cFrom, cFrom + 999);
+        if (!page || page.length === 0) break;
+        allCustomerRecords.push(...page.map((r: any) => ({ id: r.id, student_id: r.student_id })));
+        if (page.length < 1000) break;
+        cFrom += 1000;
+      }
+
+      const orphanIds = allCustomerRecords
+        .filter(c => c.student_id && !uploadedStudentIds.has(c.student_id))
+        .map(c => c.id);
+
+      for (let i = 0; i < orphanIds.length; i += 100) {
+        const batch = orphanIds.slice(i, i + 100);
+        const { error } = await supabase.from('customers').delete().in('id', batch);
+        if (!error) {
+          importResult.profilesRemoved += batch.length;
+        } else {
+          console.error('Orphan customer cleanup error:', error.message);
+        }
+      }
+    } catch (err: any) {
+      console.error('Orphan customer cleanup failed:', err.message);
+    }
+
     setProgress(90);
 
     // Phase 3: Log to data_flow_logs
