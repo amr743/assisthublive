@@ -265,21 +265,17 @@ export default function Planner() {
         if (tasksData) {
           const now = new Date();
           
-          setTasks(tasksData.map(t => {
+          const mappedPlanTasks = tasksData.map(t => {
             let is_overdue = false;
             let is_past_due = false;
             
             if (t.scheduled_time && t.status !== 'completed') {
-              // Compute end time from scheduled_time + duration
               const todayStr = now.toISOString().split('T')[0];
               const [sh, sm] = t.scheduled_time.split(':');
               const endTime = new Date(`${todayStr}T${sh}:${sm}:00`);
               endTime.setMinutes(endTime.getMinutes() + (t.estimated_duration_minutes || 30));
-              
-              // Overdue: current time past end time and not completed
               is_overdue = now > endTime;
               
-              // Past Due: task was started late (after its scheduled start time)
               if (t.actual_start_time) {
                 const scheduledStart = new Date(`${todayStr}T${sh}:${sm}:00`);
                 const actualStart = new Date(t.actual_start_time);
@@ -293,7 +289,17 @@ export default function Planner() {
               is_past_due,
               action_items: Array.isArray(t.action_items) ? t.action_items : []
             };
-          }));
+          });
+
+          // Auto-inject IUR slots/bookings as virtual tasks
+          const iurVirtualTasks = await fetchIURVirtualTasks(authUser.id, today);
+          const existingIURSources = new Set(
+            mappedPlanTasks
+              .filter(t => t.source_type === 'iur_booking' || t.source_type === 'iur_slot')
+              .map(t => t.title)
+          );
+          const uniqueIUR = iurVirtualTasks.filter(t => !existingIURSources.has(t.title));
+          setTasks([...mappedPlanTasks, ...uniqueIUR]);
         }
 
         const rules = planData.plan_rules as { poolDistributions?: PoolDistribution[] } | null;
