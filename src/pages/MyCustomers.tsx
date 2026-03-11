@@ -19,6 +19,7 @@ import AssignedCustomersTab from '@/components/customers/AssignedCustomersTab';
 import TeamCustomersTab from '@/components/customers/TeamCustomersTab';
 import { BulkReassignDialog } from '@/components/customers/BulkReassignDialog';
 import { PoolBadge } from '@/components/customers/PoolBadge';
+import { computePoolCategory } from '@/lib/poolUtils';
 
 
 interface CustomerRow {
