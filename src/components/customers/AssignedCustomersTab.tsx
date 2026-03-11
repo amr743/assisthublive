@@ -73,6 +73,8 @@ export default function AssignedCustomersTab() {
   const [consumptionFilter, setConsumptionFilter] = useState<string[]>([]);
   const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string[]>([]);
   const [iurUnitFilter, setIurUnitFilter] = useState<string[]>([]);
+  const [poolMultiFilter, setPoolMultiFilter] = useState<string[]>([]);
+  const [lpNameFilter, setLpNameFilter] = useState<string[]>([]);
 
   const handleCardFilter = (filter: string) => {
     setCardFilter(prev => prev === filter ? null : filter);
