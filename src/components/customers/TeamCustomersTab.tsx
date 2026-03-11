@@ -14,6 +14,7 @@ import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { PoolBadge } from '@/components/customers/PoolBadge';
+import { computePoolCategory } from '@/lib/poolUtils';
 
 
 interface CustomerRow {
@@ -65,6 +66,8 @@ export default function TeamCustomersTab() {
   const [consumptionFilter, setConsumptionFilter] = useState<string[]>([]);
   const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string[]>([]);
   const [iurUnitFilter, setIurUnitFilter] = useState<string[]>([]);
+  const [poolMultiFilter, setPoolMultiFilter] = useState<string[]>([]);
+  const [lpNameFilter, setLpNameFilter] = useState<string[]>([]);
   const [remarkCache, setRemarkCache] = useState<Record<string, { text: string; date: string } | null>>({});
 
   const handleCardFilter = (filter: string) => {
@@ -172,6 +175,12 @@ export default function TeamCustomersTab() {
     if (iurUnitFilter.length > 0) {
       result = result.filter(c => c.iur_unit && iurUnitFilter.includes(c.iur_unit));
     }
+    if (poolMultiFilter.length > 0) {
+      result = result.filter(c => poolMultiFilter.includes(computePoolCategory(c.registration_date)));
+    }
+    if (lpNameFilter.length > 0) {
+      result = result.filter(c => c.lp_name && lpNameFilter.includes(c.lp_name));
+    }
     result.sort((a, b) => {
       let aVal: any = a[sortField as keyof CustomerRow];
       let bVal: any = b[sortField as keyof CustomerRow];
@@ -182,11 +191,12 @@ export default function TeamCustomersTab() {
       return sortDir === 'asc' ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1);
     });
     setFilteredCustomers(result);
-  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter, sortField, sortDir, customers, cardFilter]);
+  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter, poolMultiFilter, lpNameFilter, sortField, sortDir, customers, cardFilter]);
 
   const consumptionValues = [...new Set(customers.map(c => c.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(customers.map(c => c.class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const iurUnitValues = [...new Set(customers.map(c => c.iur_unit).filter(v => v != null && v !== ''))].sort() as string[];
+  const lpNameValues = [...new Set(customers.map(c => c.lp_name).filter(v => v != null && v !== ''))].sort() as string[];
 
   const formatRegDate = (d: string | null | undefined) => {
     if (!d) return '—';
@@ -235,6 +245,20 @@ export default function TeamCustomersTab() {
               selected={iurUnitFilter}
               onSelectionChange={setIurUnitFilter}
               className="w-[180px]"
+            />
+            <MultiSelectFilter
+              label="Pool"
+              values={['M0', 'M1', 'UPGRADE', 'PERIOD']}
+              selected={poolMultiFilter}
+              onSelectionChange={setPoolMultiFilter}
+              className="w-[180px]"
+            />
+            <MultiSelectFilter
+              label="LP-Name"
+              values={lpNameValues}
+              selected={lpNameFilter}
+              onSelectionChange={setLpNameFilter}
+              className="w-[200px]"
             />
           </div>
         </CardContent>

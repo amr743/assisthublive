@@ -19,6 +19,7 @@ import AssignedCustomersTab from '@/components/customers/AssignedCustomersTab';
 import TeamCustomersTab from '@/components/customers/TeamCustomersTab';
 import { BulkReassignDialog } from '@/components/customers/BulkReassignDialog';
 import { PoolBadge } from '@/components/customers/PoolBadge';
+import { computePoolCategory } from '@/lib/poolUtils';
 
 
 interface CustomerRow {
@@ -66,6 +67,7 @@ export default function MyCustomers() {
   const [consumptionFilter, setConsumptionFilter] = useState<string[]>([]);
   const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string[]>([]);
   const [iurUnitFilter, setIurUnitFilter] = useState<string[]>([]);
+  const [poolMultiFilter, setPoolMultiFilter] = useState<string[]>([]);
   const [sortField, setSortField] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [cardFilter, setCardFilter] = useState<string | null>(null);
@@ -173,6 +175,10 @@ export default function MyCustomers() {
       result = result.filter(c => c.iur_unit && iurUnitFilter.includes(c.iur_unit));
     }
 
+    if (poolMultiFilter.length > 0) {
+      result = result.filter(c => poolMultiFilter.includes(computePoolCategory(c.registration_date)));
+    }
+
     result.sort((a, b) => {
       let aVal: any = a[sortField as keyof CustomerRow];
       let bVal: any = b[sortField as keyof CustomerRow];
@@ -185,7 +191,7 @@ export default function MyCustomers() {
     });
 
     setFilteredCustomers(result);
-  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter, sortField, sortDir, customers, cardFilter]);
+  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter, poolMultiFilter, sortField, sortDir, customers, cardFilter]);
 
   const consumptionValues = [...new Set(customers.map(c => c.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(customers.map(c => c.class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
@@ -278,6 +284,13 @@ export default function MyCustomers() {
               values={iurUnitValues}
               selected={iurUnitFilter}
               onSelectionChange={setIurUnitFilter}
+              className="w-[180px]"
+            />
+            <MultiSelectFilter
+              label="Pool"
+              values={['M0', 'M1', 'UPGRADE', 'PERIOD']}
+              selected={poolMultiFilter}
+              onSelectionChange={setPoolMultiFilter}
               className="w-[180px]"
             />
           </div>
