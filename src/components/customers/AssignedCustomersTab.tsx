@@ -227,6 +227,20 @@ export default function AssignedCustomersTab() {
               onSelectionChange={setIurUnitFilter}
               className="w-[180px]"
             />
+            <MultiSelectFilter
+              label="Pool"
+              values={['M0', 'M1', 'UPGRADE', 'PERIOD']}
+              selected={poolMultiFilter}
+              onSelectionChange={setPoolMultiFilter}
+              className="w-[180px]"
+            />
+            <MultiSelectFilter
+              label="LP-Name"
+              values={lpNameValues}
+              selected={lpNameFilter}
+              onSelectionChange={setLpNameFilter}
+              className="w-[200px]"
+            />
           </div>
         </CardContent>
       </Card>

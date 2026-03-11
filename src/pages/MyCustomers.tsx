@@ -286,6 +286,13 @@ export default function MyCustomers() {
               onSelectionChange={setIurUnitFilter}
               className="w-[180px]"
             />
+            <MultiSelectFilter
+              label="Pool"
+              values={['M0', 'M1', 'UPGRADE', 'PERIOD']}
+              selected={poolMultiFilter}
+              onSelectionChange={setPoolMultiFilter}
+              className="w-[180px]"
+            />
           </div>
         </CardContent>
       </Card>
