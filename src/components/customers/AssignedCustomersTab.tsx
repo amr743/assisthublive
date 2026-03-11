@@ -103,12 +103,18 @@ export default function AssignedCustomersTab() {
       if (error) throw error;
       const rawLeads = (data || []) as LeadRow[];
 
-      // Enrich with customer data
+      // Enrich with customer data (batch to avoid .in() limit)
       const studentIds = rawLeads.map(l => l.student_id);
-      const { data: customersData } = await supabase
-        .from('customers')
-        .select('id, student_id, name, has_fixed_schedule, iur_unit, iur_booking_status, freeze_months, class_consumption_pct, class_consumption_last_month, follow_up_plan, follow_up_day, potential, updated_at')
-        .in('student_id', studentIds);
+      const BATCH = 500;
+      let customersData: any[] = [];
+      for (let i = 0; i < studentIds.length; i += BATCH) {
+        const batch = studentIds.slice(i, i + BATCH);
+        const { data } = await supabase
+          .from('customers')
+          .select('id, student_id, name, has_fixed_schedule, iur_unit, iur_booking_status, freeze_months, class_consumption_pct, class_consumption_last_month, follow_up_plan, follow_up_day, potential, updated_at')
+          .in('student_id', batch);
+        customersData = [...customersData, ...(data || [])];
+      }
 
       const customerMap: Record<string, any> = {};
       (customersData || []).forEach((c: any) => {

@@ -526,17 +526,6 @@ export default function MyCustomers() {
               </Table>
             </ScrollArea>
           )}
-          {hasMore && (
-            <div className="flex justify-center pt-4">
-              <Button
-                variant="outline"
-                onClick={() => fetchCustomers(true)}
-                disabled={loadingMore}
-              >
-                {loadingMore ? 'Loading...' : `Load More (${customers.length} of ${totalCount})`}
-              </Button>
-            </div>
-          )}
         </CardContent>
       </Card>
     </div>
