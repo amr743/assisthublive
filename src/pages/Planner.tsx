@@ -364,12 +364,12 @@ export default function Planner() {
 
           // Auto-inject IUR slots/bookings as virtual tasks
           const iurVirtualTasks = await fetchIURVirtualTasks(authUser.id, today);
-          const existingIURSources = new Set(
+          const existingIURKeys = new Set(
             mappedPlanTasks
               .filter(t => t.source_type === 'iur_booking' || t.source_type === 'iur_slot')
-              .map(t => t.title)
+              .map(t => `${t.source_type}::${t.scheduled_time || t.title}`)
           );
-          const uniqueIUR = iurVirtualTasks.filter(t => !existingIURSources.has(t.title));
+          const uniqueIUR = iurVirtualTasks.filter(t => !existingIURKeys.has(`${t.source_type}::${t.scheduled_time || t.title}`));
           setTasks([...mappedPlanTasks, ...uniqueIUR]);
         }
 
