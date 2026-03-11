@@ -59,6 +59,9 @@ export default function TeamCustomersTab() {
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [filteredCustomers, setFilteredCustomers] = useState<CustomerRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [poolFilter, setPoolFilter] = useState<string>('all');
   const [sortField, setSortField] = useState<string>('updated_at');
