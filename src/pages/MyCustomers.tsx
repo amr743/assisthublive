@@ -61,6 +61,9 @@ export default function MyCustomers() {
   const { logAction } = useAuditLog();
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [filteredCustomers, setFilteredCustomers] = useState<CustomerRow[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [poolFilter, setPoolFilter] = useState<string>('all');
@@ -91,26 +94,39 @@ export default function MyCustomers() {
     return () => { supabase.removeChannel(channel); };
   }, [user]);
 
-  const fetchCustomers = async () => {
+  const PAGE_SIZE = 500;
+
+  const fetchCustomers = async (loadMore = false) => {
     if (!user) return;
-    setIsLoading(true);
+    if (loadMore) {
+      setLoadingMore(true);
+    } else {
+      setIsLoading(true);
+    }
     try {
-      const { data, error } = await supabase
+      const offset = loadMore ? customers.length : 0;
+      const { data, count, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date', { count: 'exact' })
         .order('updated_at', { ascending: false })
-        .limit(500);
+        .range(offset, offset + PAGE_SIZE - 1);
 
       if (error) throw error;
       const rows = ((data || []) as unknown as CustomerRow[]);
 
-      setCustomers(rows);
-      setFilteredCustomers(rows);
+      if (loadMore) {
+        setCustomers(prev => [...prev, ...rows]);
+      } else {
+        setCustomers(rows);
+      }
+      setTotalCount(count ?? 0);
+      setHasMore(rows.length === PAGE_SIZE);
     } catch (error: any) {
       console.error('Error fetching customers:', error);
       toast.error('Failed to load customers');
     } finally {
       setIsLoading(false);
+      setLoadingMore(false);
     }
   };
 
@@ -375,7 +391,7 @@ export default function MyCustomers() {
         <CardHeader>
           <CardTitle>Customer Profiles</CardTitle>
           <CardDescription>
-            {filteredCustomers.length} of {customers.length} customers shown
+            Showing {customers.length} of {totalCount} total customers{filteredCustomers.length !== customers.length ? ` (${filteredCustomers.length} after filters)` : ''}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -515,6 +531,17 @@ export default function MyCustomers() {
                 </TableBody>
               </Table>
             </ScrollArea>
+          )}
+          {hasMore && (
+            <div className="flex justify-center pt-4">
+              <Button
+                variant="outline"
+                onClick={() => fetchCustomers(true)}
+                disabled={loadingMore}
+              >
+                {loadingMore ? 'Loading...' : `Load More (${customers.length} of ${totalCount})`}
+              </Button>
+            </div>
           )}
         </CardContent>
       </Card>

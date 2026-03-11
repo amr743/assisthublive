@@ -1,63 +1,54 @@
 
 
-# Plan: Add "View More / Load All" to My Customers
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
-All customer views are capped at 500 rows (`.limit(500)`). Admins import all leads, but users only see the first 500. Users need a way to load all their data.
+## What Changes
 
-## Approach
-Add pagination with a "Load More" button at the bottom of each customer table. Initially fetch 500 rows, then load 500 more on each click until all data is exhausted. Also show a count indicator ("Showing X of Y").
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-## Changes
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-### 1. `src/pages/MyCustomers.tsx` (non-TL view)
-- Add `hasMore` state, track total via a separate `.select('id', { count: 'exact', head: true })` query
-- Change `fetchCustomers` to accept an `offset` parameter, append results
-- Add "Load More" button below the table when `hasMore` is true
-- Show "Showing X of Y total" in the card description
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-### 2. `src/components/customers/AssignedCustomersTab.tsx`
-- The RPC `get_leads_by_cm_name` already returns all matching leads (no limit) — no change needed here unless data is large
-- Add a similar "Load More" pattern for the enrichment query if needed
+**Files to change:**
 
-### 3. `src/components/customers/TeamCustomersTab.tsx`
-- Same pagination pattern as MyCustomers.tsx: offset-based loading with "Load More" button
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-### Implementation Detail
-```typescript
-const PAGE_SIZE = 500;
-const [totalCount, setTotalCount] = useState(0);
-const [hasMore, setHasMore] = useState(false);
+### 2. Detailed changes in Planner.tsx
 
-const fetchCustomers = async (loadMore = false) => {
-  const offset = loadMore ? customers.length : 0;
-  const { data, count, error } = await supabase
-    .from('customers')
-    .select('...columns...', { count: 'exact' })
-    .order('updated_at', { ascending: false })
-    .range(offset, offset + PAGE_SIZE - 1);
-  
-  if (!loadMore) {
-    setCustomers(data);
-  } else {
-    setCustomers(prev => [...prev, ...data]);
-  }
-  setTotalCount(count);
-  setHasMore((data?.length ?? 0) === PAGE_SIZE);
-};
-```
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-A "Load More" button renders below the table:
-```tsx
-{hasMore && (
-  <Button variant="outline" onClick={() => fetchCustomers(true)}>
-    Load More ({customers.length} of {totalCount})
-  </Button>
-)}
-```
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-### Files Modified
-- `src/pages/MyCustomers.tsx`
-- `src/components/customers/TeamCustomersTab.tsx`
-- `src/components/customers/AssignedCustomersTab.tsx` (minor — remove any limit on enrichment query)
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
