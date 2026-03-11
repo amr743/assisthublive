@@ -67,6 +67,7 @@ export default function MyCustomers() {
   const [consumptionFilter, setConsumptionFilter] = useState<string[]>([]);
   const [consumptionLastMonthFilter, setConsumptionLastMonthFilter] = useState<string[]>([]);
   const [iurUnitFilter, setIurUnitFilter] = useState<string[]>([]);
+  const [poolMultiFilter, setPoolMultiFilter] = useState<string[]>([]);
   const [sortField, setSortField] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [cardFilter, setCardFilter] = useState<string | null>(null);
