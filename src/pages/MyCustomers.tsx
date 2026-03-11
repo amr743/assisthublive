@@ -191,7 +191,7 @@ export default function MyCustomers() {
     });
 
     setFilteredCustomers(result);
-  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter, sortField, sortDir, customers, cardFilter]);
+  }, [searchQuery, poolFilter, consumptionFilter, consumptionLastMonthFilter, iurUnitFilter, poolMultiFilter, sortField, sortDir, customers, cardFilter]);
 
   const consumptionValues = [...new Set(customers.map(c => c.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(customers.map(c => c.class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
