@@ -65,6 +65,7 @@ export function AIPlannerChat({ open, onOpenChange, onPlanGenerated }: AIPlanner
           prompt: prompt.trim(),
           targetUserId: targetUserId || user?.id,
           targetCrmName,
+          planDate: new Date().toISOString().split('T')[0],
         }
       });
 
