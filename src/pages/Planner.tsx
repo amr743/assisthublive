@@ -673,6 +673,163 @@ export default function Planner() {
     }
   };
 
+  const buildPersistedAIPlanTasks = async (userId: string, generatedTasks: any[], planDate: string) => {
+    const iurVirtualTasks = await fetchIURVirtualTasks(userId, planDate);
+    const blockedTimes = new Set(
+      iurVirtualTasks
+        .map(task => task.scheduled_time)
+        .filter((time): time is string => Boolean(time))
+    );
+
+    const normalizedGeneratedTasks = generatedTasks
+      .filter(task => {
+        const scheduledTime = typeof task.scheduled_time === 'string'
+          ? task.scheduled_time.slice(0, 5)
+          : null;
+
+        return !scheduledTime || !blockedTimes.has(scheduledTime);
+      })
+      .map((task, idx) => ({
+        title: task.title,
+        description: task.description || '',
+        task_type: task.task_type,
+        scheduled_time: typeof task.scheduled_time === 'string' ? task.scheduled_time.slice(0, 5) : null,
+        estimated_duration_minutes: task.estimated_duration_minutes || 30,
+        priority: task.priority || idx + 1,
+        status: 'pending',
+        alarm_enabled: true,
+        is_locked: false,
+        source_type: 'ai_generated',
+        customer_id: null,
+        action_items: [],
+      }));
+
+    const normalizedIURTasks = iurVirtualTasks.map((task, idx) => ({
+      title: task.title,
+      description: task.description || '',
+      task_type: task.task_type,
+      scheduled_time: task.scheduled_time ? task.scheduled_time.slice(0, 5) : null,
+      estimated_duration_minutes: task.estimated_duration_minutes || 25,
+      priority: task.priority || normalizedGeneratedTasks.length + idx + 1,
+      status: 'pending',
+      alarm_enabled: task.alarm_enabled ?? false,
+      is_locked: true,
+      source_type: task.source_type || 'iur_slot',
+      customer_id: task.customer_id || null,
+      action_items: [],
+    }));
+
+    return [...normalizedGeneratedTasks, ...normalizedIURTasks].sort((a, b) => {
+      const timeA = a.scheduled_time || '99:99';
+      const timeB = b.scheduled_time || '99:99';
+      return timeA.localeCompare(timeB) || a.priority - b.priority;
+    });
+  };
+
+  const upsertAIPlanWithTasks = async ({
+    userId,
+    createdBy,
+    planDate,
+    crmName,
+    generatedTasks,
+  }: {
+    userId: string;
+    createdBy: string;
+    planDate: string;
+    crmName: string | null;
+    generatedTasks: any[];
+  }) => {
+    const persistedTasks = await buildPersistedAIPlanTasks(userId, generatedTasks, planDate);
+
+    const { data: existingPlan } = await supabase
+      .from('daily_game_plans')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('plan_date', planDate)
+      .single();
+
+    const planPayload = {
+      ai_generated: true,
+      target_user_crm_name: crmName,
+      plan_rules: { poolDistributions: [] },
+      generated_tasks: persistedTasks,
+      updated_at: new Date().toISOString(),
+      status: 'active'
+    };
+
+    let planId: string;
+
+    if (existingPlan) {
+      planId = existingPlan.id;
+
+      const { data: updatedPlan, error: updatePlanError } = await supabase
+        .from('daily_game_plans')
+        .update(planPayload)
+        .eq('id', planId)
+        .select()
+        .single();
+
+      if (updatePlanError) throw updatePlanError;
+
+      const { error: deleteTasksError } = await supabase
+        .from('game_plan_tasks')
+        .delete()
+        .eq('plan_id', planId);
+
+      if (deleteTasksError) throw deleteTasksError;
+
+      await supabase.from('daily_game_plan_history').insert({
+        plan_id: planId,
+        task_id: null,
+        user_id: userId,
+        event_type: 'update',
+        before_state: existingPlan,
+        after_state: updatedPlan,
+        changed_by: createdBy,
+      });
+    } else {
+      const { data: newPlan, error: planError } = await supabase
+        .from('daily_game_plans')
+        .insert({
+          user_id: userId,
+          created_by: createdBy,
+          plan_date: planDate,
+          ...planPayload,
+        })
+        .select()
+        .single();
+
+      if (planError) throw planError;
+      planId = newPlan.id;
+
+      await supabase.from('daily_game_plan_history').insert({
+        plan_id: planId,
+        task_id: null,
+        user_id: userId,
+        event_type: 'create',
+        before_state: null,
+        after_state: newPlan,
+        changed_by: createdBy,
+      });
+    }
+
+    if (persistedTasks.length > 0) {
+      const { error: tasksError } = await supabase
+        .from('game_plan_tasks')
+        .insert(
+          persistedTasks.map(task => ({
+            ...task,
+            plan_id: planId,
+            user_id: userId,
+          }))
+        );
+
+      if (tasksError) throw tasksError;
+    }
+
+    return { planId, persistedTasks };
+  };
+
   const handleAIPlanGenerated = async (generatedTasks: any[]) => {
     const { data: { user: authUser } } = await supabase.auth.getUser();
     if (!authUser) return;
@@ -681,64 +838,15 @@ export default function Planner() {
     try {
       const today = new Date().toISOString().split('T')[0];
       const effectiveUserId = targetUserId || authUser.id;
+      const effectiveCrmName = targetCrmName || profile?.crm_name || null;
 
-      const { data: existingPlan } = await supabase
-        .from('daily_game_plans')
-        .select('id')
-        .eq('user_id', effectiveUserId)
-        .eq('plan_date', today)
-        .single();
-
-      let planId: string;
-
-      if (existingPlan) {
-        planId = existingPlan.id;
-      } else {
-        const { data: newPlan, error: planError } = await supabase
-          .from('daily_game_plans')
-          .insert({
-            user_id: effectiveUserId,
-            created_by: authUser.id,
-            plan_date: today,
-            ai_generated: true,
-            target_user_crm_name: targetCrmName,
-            plan_rules: { poolDistributions: [] }
-          })
-          .select()
-          .single();
-
-        if (planError) throw planError;
-        planId = newPlan.id;
-
-        await supabase.from('daily_game_plan_history').insert({
-          plan_id: planId,
-          task_id: null,
-          user_id: effectiveUserId,
-          event_type: 'create',
-          before_state: null,
-          after_state: newPlan,
-          changed_by: authUser.id,
-        });
-      }
-
-      const tasksToInsert = generatedTasks.map((task, idx) => ({
-        plan_id: planId,
-        user_id: effectiveUserId,
-        title: task.title,
-        description: task.description || '',
-        task_type: task.task_type,
-        scheduled_time: task.scheduled_time,
-        estimated_duration_minutes: task.estimated_duration_minutes || 30,
-        priority: task.priority || idx + 1,
-        status: 'pending',
-        alarm_enabled: true
-      }));
-
-      const { error: tasksError } = await supabase
-        .from('game_plan_tasks')
-        .insert(tasksToInsert);
-
-      if (tasksError) throw tasksError;
+      await upsertAIPlanWithTasks({
+        userId: effectiveUserId,
+        createdBy: authUser.id,
+        planDate: today,
+        crmName: effectiveCrmName,
+        generatedTasks,
+      });
 
       setPlanExists(true);
       fetchTodaysPlan();
@@ -762,58 +870,18 @@ export default function Planner() {
     try {
       const today = new Date().toISOString().split('T')[0];
 
-      const { data: existingPlan } = await supabase
-        .from('daily_game_plans')
-        .select('id')
-        .eq('user_id', teamAITarget.userId)
-        .eq('plan_date', today)
-        .single();
-
-      let planId: string;
-
-      if (existingPlan) {
-        planId = existingPlan.id;
-      } else {
-        const { data: newPlan, error: planError } = await supabase
-          .from('daily_game_plans')
-          .insert({
-            user_id: teamAITarget.userId,
-            created_by: authUser.id,
-            plan_date: today,
-            ai_generated: true,
-            target_user_crm_name: teamAITarget.crmName,
-            plan_rules: { poolDistributions: [] }
-          })
-          .select()
-          .single();
-
-        if (planError) throw planError;
-        planId = newPlan.id;
-      }
-
-      const tasksToInsert = generatedTasks.map((task, idx) => ({
-        plan_id: planId,
-        user_id: teamAITarget.userId,
-        title: task.title,
-        description: task.description || '',
-        task_type: task.task_type,
-        scheduled_time: task.scheduled_time,
-        estimated_duration_minutes: task.estimated_duration_minutes || 30,
-        priority: task.priority || idx + 1,
-        status: 'pending',
-        alarm_enabled: true,
-        source_type: 'published'
-      }));
-
-      const { error: tasksError } = await supabase
-        .from('game_plan_tasks')
-        .insert(tasksToInsert);
-
-      if (tasksError) throw tasksError;
+      await upsertAIPlanWithTasks({
+        userId: teamAITarget.userId,
+        createdBy: authUser.id,
+        planDate: today,
+        crmName: teamAITarget.crmName,
+        generatedTasks,
+      });
 
       toast.success(`AI plan created for ${teamAITarget.name}!`);
       fetchTeamPlans();
       setTeamAITarget(null);
+      setShowTeamAIChat(false);
     } catch (error: any) {
       console.error('Error saving team AI plan:', error);
       toast.error(error.message || 'Failed to save plan');
