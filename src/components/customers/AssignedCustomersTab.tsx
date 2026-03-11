@@ -181,6 +181,7 @@ export default function AssignedCustomersTab() {
   const consumptionValues = [...new Set(leads.map(l => l.class_consumption_pct).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const consumptionLastMonthValues = [...new Set(leads.map(l => l.class_consumption_last_month ?? l.customer_class_consumption_last_month).filter(v => v !== null && v !== undefined))].sort((a, b) => (a as number) - (b as number)) as number[];
   const iurUnitValues = [...new Set(leads.map(l => l.iur_unit).filter(v => v != null && v !== ''))].sort() as string[];
+  const lpNameValues = [...new Set(leads.map(l => l.cm_name).filter(v => v != null && v !== ''))].sort() as string[];
 
   const handleSort = (field: string) => {
     if (sortField === field) setSortDir(prev => prev === 'asc' ? 'desc' : 'asc');
