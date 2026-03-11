@@ -175,6 +175,10 @@ export default function MyCustomers() {
       result = result.filter(c => c.iur_unit && iurUnitFilter.includes(c.iur_unit));
     }
 
+    if (poolMultiFilter.length > 0) {
+      result = result.filter(c => poolMultiFilter.includes(computePoolCategory(c.registration_date)));
+    }
+
     result.sort((a, b) => {
       let aVal: any = a[sortField as keyof CustomerRow];
       let bVal: any = b[sortField as keyof CustomerRow];
