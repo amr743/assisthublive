@@ -84,6 +84,15 @@ export default function AssignedCustomersTab() {
     fetchLeads();
   }, [profile]);
 
+  // Realtime subscription to refresh when customers are updated (e.g. freeze changes)
+  useEffect(() => {
+    const channel = supabase
+      .channel('assigned-customers-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customers' }, () => fetchLeads())
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [profile]);
+
   const fetchLeads = async () => {
     if (!profile?.crm_name) return;
     setIsLoading(true);
