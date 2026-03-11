@@ -286,7 +286,7 @@ export default function Planner() {
         if (bookedSlotIds.has(slot.id)) continue; // already covered above
         virtualTasks.push({
           id: `iur-slot-${slot.id}`,
-          title: `IUR: Unit ${slot.unit_number} — Open Slot`,
+          title: `IUR Slot: Unit ${slot.unit_number} (Open)`,
           description: `Open IUR slot available for booking. Go to Start Live Call → IUR Booking to assign a student.`,
           task_type: 'follow_up',
           status: 'pending',
