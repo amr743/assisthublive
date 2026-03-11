@@ -32,6 +32,7 @@ interface ImportResult {
   updated: number;
   failed: number;
   removed: number;
+  profilesRemoved: number;
   profilesCreated: number;
   profilesUpdated: number;
   errors: string[];
