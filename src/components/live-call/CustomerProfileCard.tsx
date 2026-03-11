@@ -95,9 +95,14 @@ function FreezeCard({ customer, onUpdate }: { customer: Customer; onUpdate: (c: 
 
       if (error) throw error;
 
-      const payload = data ?? null;
-      const updatedCustomer = (Array.isArray(payload) ? payload[0] : payload) as Customer | null;
+      let updatedCustomer: Customer | null = null;
+      if (Array.isArray(data)) {
+        updatedCustomer = (data[0] ?? null) as Customer | null;
+      } else {
+        updatedCustomer = (data as Customer | null) ?? null;
+      }
 
+      if (!updatedCustomer) throw new Error('Freeze update completed but no customer payload was returned');
       onUpdate(updatedCustomer);
       if (successMessage) {
         toast({ title: 'Freeze Updated', description: successMessage });
