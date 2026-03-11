@@ -236,6 +236,77 @@ export default function Planner() {
     return () => { supabase.removeChannel(teamChannel); };
   }, [canViewTeamPlans, activeTab]);
 
+  // Helper: fetch IUR slots and bookings as virtual tasks for a given user and date
+  const fetchIURVirtualTasks = async (userId: string, dateStr: string): Promise<Task[]> => {
+    const virtualTasks: Task[] = [];
+    try {
+      // Fetch IUR slots for this user on this date
+      const { data: iurSlots } = await supabase
+        .from('iur_slots')
+        .select('id, slot_date, slot_time, unit_number')
+        .eq('user_id', userId)
+        .eq('slot_date', dateStr)
+        .order('slot_time');
+
+      // Fetch IUR bookings by this user with slot and customer details
+      const { data: iurBookings } = await supabase
+        .from('iur_bookings')
+        .select('id, slot_id, customer_id, week_number, iur_slots(slot_date, slot_time, unit_number), customers(name, student_id)')
+        .eq('booked_by', userId);
+
+      const todayBookings = (iurBookings || []).filter((b: any) => b.iur_slots?.slot_date === dateStr);
+      const bookedSlotIds = new Set(todayBookings.map((b: any) => b.slot_id));
+
+      // Add booked IUR slots as follow_up tasks
+      for (const booking of todayBookings) {
+        const slot = (booking as any).iur_slots;
+        const customer = (booking as any).customers;
+        if (!slot) continue;
+        virtualTasks.push({
+          id: `iur-booking-${booking.id}`,
+          title: `IUR: Unit ${slot.unit_number} — ${customer?.name || 'Student'}`,
+          description: `IUR booking for ${customer?.name || 'Student'} (${customer?.student_id || 'N/A'}), Week ${booking.week_number}`,
+          task_type: 'follow_up',
+          status: 'pending',
+          scheduled_time: slot.slot_time?.slice(0, 5) || null,
+          estimated_duration_minutes: 25,
+          actual_start_time: null,
+          actual_end_time: null,
+          priority: 1,
+          alarm_enabled: true,
+          is_locked: true,
+          is_overdue: false,
+          source_type: 'iur_booking',
+          customer_id: booking.customer_id,
+        });
+      }
+
+      // Add open (unbooked) IUR slots as tasks
+      for (const slot of (iurSlots || [])) {
+        if (bookedSlotIds.has(slot.id)) continue; // already covered above
+        virtualTasks.push({
+          id: `iur-slot-${slot.id}`,
+          title: `IUR: Unit ${slot.unit_number} — Open Slot`,
+          description: `Open IUR slot available for booking. Go to Start Live Call → IUR Booking to assign a student.`,
+          task_type: 'follow_up',
+          status: 'pending',
+          scheduled_time: slot.slot_time?.slice(0, 5) || null,
+          estimated_duration_minutes: 25,
+          actual_start_time: null,
+          actual_end_time: null,
+          priority: 2,
+          alarm_enabled: false,
+          is_locked: true,
+          is_overdue: false,
+          source_type: 'iur_slot',
+        });
+      }
+    } catch (err) {
+      console.error('Error fetching IUR virtual tasks:', err);
+    }
+    return virtualTasks;
+  };
+
   const fetchTodaysPlan = async () => {
     try {
       const { data: { user: authUser } } = await supabase.auth.getUser();
@@ -265,21 +336,17 @@ export default function Planner() {
         if (tasksData) {
           const now = new Date();
           
-          setTasks(tasksData.map(t => {
+          const mappedPlanTasks = tasksData.map(t => {
             let is_overdue = false;
             let is_past_due = false;
             
             if (t.scheduled_time && t.status !== 'completed') {
-              // Compute end time from scheduled_time + duration
               const todayStr = now.toISOString().split('T')[0];
               const [sh, sm] = t.scheduled_time.split(':');
               const endTime = new Date(`${todayStr}T${sh}:${sm}:00`);
               endTime.setMinutes(endTime.getMinutes() + (t.estimated_duration_minutes || 30));
-              
-              // Overdue: current time past end time and not completed
               is_overdue = now > endTime;
               
-              // Past Due: task was started late (after its scheduled start time)
               if (t.actual_start_time) {
                 const scheduledStart = new Date(`${todayStr}T${sh}:${sm}:00`);
                 const actualStart = new Date(t.actual_start_time);
@@ -293,7 +360,17 @@ export default function Planner() {
               is_past_due,
               action_items: Array.isArray(t.action_items) ? t.action_items : []
             };
-          }));
+          });
+
+          // Auto-inject IUR slots/bookings as virtual tasks
+          const iurVirtualTasks = await fetchIURVirtualTasks(authUser.id, today);
+          const existingIURSources = new Set(
+            mappedPlanTasks
+              .filter(t => t.source_type === 'iur_booking' || t.source_type === 'iur_slot')
+              .map(t => t.title)
+          );
+          const uniqueIUR = iurVirtualTasks.filter(t => !existingIURSources.has(t.title));
+          setTasks([...mappedPlanTasks, ...uniqueIUR]);
         }
 
         const rules = planData.plan_rules as { poolDistributions?: PoolDistribution[] } | null;
@@ -307,6 +384,14 @@ export default function Planner() {
         setPlanExists(false);
         setCurrentPlanId(null);
         setPlanHistory([]);
+
+        // Even without a plan, show IUR slots as tasks
+        const iurVirtualTasks = await fetchIURVirtualTasks(authUser.id, today);
+        if (iurVirtualTasks.length > 0) {
+          setTasks(iurVirtualTasks);
+        } else {
+          setTasks([]);
+        }
       }
     } catch (error) {
       console.error('Error fetching plan:', error);
@@ -512,7 +597,12 @@ export default function Planner() {
         }
       }
 
-      setCalendarTasks(followUpTasks);
+      // Also inject IUR slots/bookings for the calendar date
+      const iurVirtualTasks = await fetchIURVirtualTasks(authUser.id, dateStr);
+      const followUpTitles = new Set(followUpTasks.map(t => t.title));
+      const uniqueIUR = iurVirtualTasks.filter(t => !followUpTitles.has(t.title));
+
+      setCalendarTasks([...followUpTasks, ...uniqueIUR]);
     } catch (error) {
       console.error('Error fetching follow-ups:', error);
     }
