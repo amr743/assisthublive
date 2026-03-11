@@ -264,7 +264,7 @@ export default function Planner() {
         if (!slot) continue;
         virtualTasks.push({
           id: `iur-booking-${booking.id}`,
-          title: `IUR: Unit ${slot.unit_number} — ${customer?.name || 'Student'}`,
+          title: `IUR Class: Unit ${slot.unit_number} — ${customer?.name || 'Student'}`,
           description: `IUR booking for ${customer?.name || 'Student'} (${customer?.student_id || 'N/A'}), Week ${booking.week_number}`,
           task_type: 'follow_up',
           status: 'pending',
@@ -286,7 +286,7 @@ export default function Planner() {
         if (bookedSlotIds.has(slot.id)) continue; // already covered above
         virtualTasks.push({
           id: `iur-slot-${slot.id}`,
-          title: `IUR: Unit ${slot.unit_number} — Open Slot`,
+          title: `IUR Slot: Unit ${slot.unit_number} (Open)`,
           description: `Open IUR slot available for booking. Go to Start Live Call → IUR Booking to assign a student.`,
           task_type: 'follow_up',
           status: 'pending',
@@ -364,12 +364,12 @@ export default function Planner() {
 
           // Auto-inject IUR slots/bookings as virtual tasks
           const iurVirtualTasks = await fetchIURVirtualTasks(authUser.id, today);
-          const existingIURSources = new Set(
+          const existingIURKeys = new Set(
             mappedPlanTasks
               .filter(t => t.source_type === 'iur_booking' || t.source_type === 'iur_slot')
-              .map(t => t.title)
+              .map(t => `${t.source_type}::${t.scheduled_time || t.title}`)
           );
-          const uniqueIUR = iurVirtualTasks.filter(t => !existingIURSources.has(t.title));
+          const uniqueIUR = iurVirtualTasks.filter(t => !existingIURKeys.has(`${t.source_type}::${t.scheduled_time || t.title}`));
           setTasks([...mappedPlanTasks, ...uniqueIUR]);
         }
 

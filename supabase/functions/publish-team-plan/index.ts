@@ -177,7 +177,7 @@ async function buildTasksForUser(
     if (!slot) continue;
     tasks.push({
       task_type: 'follow_up',
-      title: `IUR Class: Unit ${slot.unit_number}`,
+      title: `IUR Class: Unit ${slot.unit_number} — ${customer?.name || 'Student'}`,
       description: `IUR session for ${customer?.name || 'Student'} (${customer?.student_id || 'N/A'}) — Week ${booking.week_number}`,
       customer_id: booking.customer_id,
       scheduled_time: slot.slot_time,
