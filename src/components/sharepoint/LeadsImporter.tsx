@@ -331,6 +331,7 @@ export function LeadsImporter() {
       updated: 0,
       failed: 0,
       removed: 0,
+      profilesRemoved: 0,
       profilesCreated: 0,
       profilesUpdated: 0,
       errors: [],
