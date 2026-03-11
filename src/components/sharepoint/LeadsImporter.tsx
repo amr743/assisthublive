@@ -525,9 +525,9 @@ export function LeadsImporter() {
     setProgressLabel('');
 
     if (importResult.failed === 0) {
-      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale. Customer profiles auto-synced by backend.`);
+      toast.success(`Imported ${importResult.imported} leads. Removed ${importResult.removed} stale leads & ${importResult.profilesRemoved} orphan profiles.`);
     } else {
-      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale.`);
+      toast.warning(`Imported ${importResult.imported} leads (${importResult.failed} failed). Removed ${importResult.removed} stale leads & ${importResult.profilesRemoved} orphan profiles.`);
     }
   };
 
