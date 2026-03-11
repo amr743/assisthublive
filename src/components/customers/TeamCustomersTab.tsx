@@ -175,6 +175,12 @@ export default function TeamCustomersTab() {
     if (iurUnitFilter.length > 0) {
       result = result.filter(c => c.iur_unit && iurUnitFilter.includes(c.iur_unit));
     }
+    if (poolMultiFilter.length > 0) {
+      result = result.filter(c => poolMultiFilter.includes(computePoolCategory(c.registration_date)));
+    }
+    if (lpNameFilter.length > 0) {
+      result = result.filter(c => c.lp_name && lpNameFilter.includes(c.lp_name));
+    }
     result.sort((a, b) => {
       let aVal: any = a[sortField as keyof CustomerRow];
       let bVal: any = b[sortField as keyof CustomerRow];
