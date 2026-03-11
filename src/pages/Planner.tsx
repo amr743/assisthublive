@@ -264,7 +264,7 @@ export default function Planner() {
         if (!slot) continue;
         virtualTasks.push({
           id: `iur-booking-${booking.id}`,
-          title: `IUR: Unit ${slot.unit_number} — ${customer?.name || 'Student'}`,
+          title: `IUR Class: Unit ${slot.unit_number} — ${customer?.name || 'Student'}`,
           description: `IUR booking for ${customer?.name || 'Student'} (${customer?.student_id || 'N/A'}), Week ${booking.week_number}`,
           task_type: 'follow_up',
           status: 'pending',
