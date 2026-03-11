@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from 'react';
 import { Users, Search, TrendingUp, Snowflake } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
@@ -62,8 +61,6 @@ export default function MyCustomers() {
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [filteredCustomers, setFilteredCustomers] = useState<CustomerRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [poolFilter, setPoolFilter] = useState<string>('all');
@@ -94,39 +91,35 @@ export default function MyCustomers() {
     return () => { supabase.removeChannel(channel); };
   }, [user]);
 
-  const PAGE_SIZE = 500;
+  const PAGE_SIZE = 1000;
 
-  const fetchCustomers = async (loadMore = false) => {
+  const fetchCustomers = async () => {
     if (!user) return;
-    if (loadMore) {
-      setLoadingMore(true);
-    } else {
-      setIsLoading(true);
-    }
+    setIsLoading(true);
     try {
-      const offset = loadMore ? customers.length : 0;
-      const { data, count, error } = await supabase
-        .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date', { count: 'exact' })
-        .order('updated_at', { ascending: false })
-        .range(offset, offset + PAGE_SIZE - 1);
-
-      if (error) throw error;
-      const rows = ((data || []) as unknown as CustomerRow[]);
-
-      if (loadMore) {
-        setCustomers(prev => [...prev, ...rows]);
-      } else {
-        setCustomers(rows);
+      let allRows: CustomerRow[] = [];
+      let offset = 0;
+      let total = 0;
+      while (true) {
+        const { data, count, error } = await supabase
+          .from('customers')
+          .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date', { count: offset === 0 ? 'exact' : undefined })
+          .order('updated_at', { ascending: false })
+          .range(offset, offset + PAGE_SIZE - 1);
+        if (error) throw error;
+        const rows = (data || []) as unknown as CustomerRow[];
+        allRows = [...allRows, ...rows];
+        if (offset === 0) total = count ?? 0;
+        if (rows.length < PAGE_SIZE) break;
+        offset += PAGE_SIZE;
       }
-      setTotalCount(count ?? 0);
-      setHasMore(rows.length === PAGE_SIZE);
+      setCustomers(allRows);
+      setTotalCount(total);
     } catch (error: any) {
       console.error('Error fetching customers:', error);
       toast.error('Failed to load customers');
     } finally {
       setIsLoading(false);
-      setLoadingMore(false);
     }
   };
 
@@ -531,17 +524,6 @@ export default function MyCustomers() {
                 </TableBody>
               </Table>
             </ScrollArea>
-          )}
-          {hasMore && (
-            <div className="flex justify-center pt-4">
-              <Button
-                variant="outline"
-                onClick={() => fetchCustomers(true)}
-                disabled={loadingMore}
-              >
-                {loadingMore ? 'Loading...' : `Load More (${customers.length} of ${totalCount})`}
-              </Button>
-            </div>
           )}
         </CardContent>
       </Card>
