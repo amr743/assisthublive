@@ -58,12 +58,20 @@ const getSupabaseErrorMessage = (error: unknown, fallback: string) => {
   return fallback;
 };
 
-const MONTH_OPTIONS = [
-  '2025-01', '2025-02', '2025-03', '2025-04', '2025-05', '2025-06',
-  '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12',
-  '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
-  '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12',
-];
+// Generate dynamic month options: current month + next 11 months
+const generateMonthOptions = () => {
+  const options: string[] = [];
+  const now = new Date();
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    options.push(`${y}-${m}`);
+  }
+  return options;
+};
+
+const MONTH_OPTIONS = generateMonthOptions();
 
 const formatMonthLabel = (m: string) => {
   const [y, mo] = m.split('-');
