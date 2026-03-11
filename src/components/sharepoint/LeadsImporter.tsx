@@ -696,7 +696,7 @@ export function LeadsImporter() {
         {/* Results */}
         {result && (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-primary">{result.imported}</p>
                 <p className="text-xs text-muted-foreground">Leads Imported</p>
@@ -707,11 +707,15 @@ export function LeadsImporter() {
               </div>
               <div className="bg-muted/50 rounded-lg p-3 text-center">
                 <p className="text-2xl font-bold text-accent-foreground">{result.removed}</p>
-                <p className="text-xs text-muted-foreground">Stale Removed</p>
+                <p className="text-xs text-muted-foreground">Stale Leads Removed</p>
+              </div>
+              <div className="bg-muted/50 rounded-lg p-3 text-center">
+                <p className="text-2xl font-bold text-accent-foreground">{result.profilesRemoved}</p>
+                <p className="text-xs text-muted-foreground">Profiles Cleaned</p>
               </div>
             </div>
             <p className="text-xs text-muted-foreground text-center">
-              Customer profiles are auto-synced by the backend trigger.
+              Only customers from the latest file are visible. Matching profiles preserved automatically.
             </p>
 
             {result.errors.length > 0 && (
