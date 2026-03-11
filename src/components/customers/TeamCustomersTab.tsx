@@ -329,7 +329,9 @@ export default function TeamCustomersTab() {
       <Card>
         <CardHeader>
           <CardTitle>Team's Customers</CardTitle>
-          <CardDescription>{filteredCustomers.length} of {customers.length} customers shown</CardDescription>
+          <CardDescription>
+            Showing {customers.length} of {totalCount} total customers{filteredCustomers.length !== customers.length ? ` (${filteredCustomers.length} after filters)` : ''}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {isLoading ? (
