@@ -14,6 +14,7 @@ import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { PoolBadge } from '@/components/customers/PoolBadge';
+import { computePoolCategory } from '@/lib/poolUtils';
 
 
 interface CustomerRow {
