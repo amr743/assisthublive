@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { toast } from 'sonner';
 import { PoolBadge } from '@/components/customers/PoolBadge';
+import { computePoolCategory } from '@/lib/poolUtils';
 
 
 interface LeadRow {
