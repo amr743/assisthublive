@@ -88,15 +88,22 @@ export default function TeamCustomersTab() {
     return () => { supabase.removeChannel(channel); };
   }, [user]);
 
-  const fetchCustomers = async () => {
+  const PAGE_SIZE = 500;
+
+  const fetchCustomers = async (loadMore = false) => {
     if (!user) return;
-    setIsLoading(true);
+    if (loadMore) {
+      setLoadingMore(true);
+    } else {
+      setIsLoading(true);
+    }
     try {
-      const { data, error } = await supabase
+      const offset = loadMore ? customers.length : 0;
+      const { data, count, error } = await supabase
         .from('customers')
-        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date')
+        .select('id, student_id, name, age, phone, student_level, class_consumption_pct, class_consumption_last_month, pool_category, follow_up_plan, follow_up_day, behavior_remark, created_by, updated_at, has_fixed_schedule, freeze_months, iur_unit, iur_booking_status, registration_date', { count: 'exact' })
         .order('updated_at', { ascending: false })
-        .limit(500);
+        .range(offset, offset + PAGE_SIZE - 1);
 
       if (error) throw error;
       const rows = (data || []) as unknown as CustomerRow[];
@@ -118,13 +125,19 @@ export default function TeamCustomersTab() {
         lp_name: profileMap[r.created_by] || null,
       }));
 
-      setCustomers(enrichedRows);
-      setFilteredCustomers(enrichedRows);
+      if (loadMore) {
+        setCustomers(prev => [...prev, ...enrichedRows]);
+      } else {
+        setCustomers(enrichedRows);
+      }
+      setTotalCount(count ?? 0);
+      setHasMore(rows.length === PAGE_SIZE);
     } catch (error: any) {
       console.error('Error fetching team customers:', error);
       toast.error('Failed to load team customers');
     } finally {
       setIsLoading(false);
+      setLoadingMore(false);
     }
   };
 
