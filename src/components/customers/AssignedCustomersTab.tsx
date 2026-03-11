@@ -162,6 +162,12 @@ export default function AssignedCustomersTab() {
     if (iurUnitFilter.length > 0) {
       result = result.filter(l => l.iur_unit && iurUnitFilter.includes(l.iur_unit));
     }
+    if (poolMultiFilter.length > 0) {
+      result = result.filter(l => poolMultiFilter.includes(computePoolCategory(l.registration_date)));
+    }
+    if (lpNameFilter.length > 0) {
+      result = result.filter(l => l.cm_name && lpNameFilter.includes(l.cm_name));
+    }
     result.sort((a, b) => {
       let aVal: any = (a as any)[sortField] ?? '';
       let bVal: any = (b as any)[sortField] ?? '';
