@@ -337,61 +337,72 @@ export function LeadsImporter() {
       errors: [],
     };
 
-    const batchSize = 50;
+    const batchSize = 200;
+    const importBatchId = crypto.randomUUID();
 
-    // Phase 1: Import leads into leads_database
+    // Phase 1: Import leads into leads_database (true batch upserts)
     setProgressLabel('Importing leads...');
     for (let i = 0; i < allParsedData.length; i += batchSize) {
       const batch = allParsedData.slice(i, i + batchSize);
 
-      for (const lead of batch) {
-        try {
-            const { error } = await supabase
-              .from('leads_database')
-              .upsert({
-                student_id: lead.student_id,
-                student_name: lead.student_name,
-                cm_name: lead.cm_name,
-                team_name: lead.team_name,
-                class_consumption_this_month: lead.class_consumption_this_month,
-                class_consumption_last_month: lead.class_consumption_last_month,
-                class_consumption_total: lead.class_consumption_total,
-                pool_category: lead.pool_category,
-                registration_date: lead.registration_date || null,
-                follow_up_status: lead.follow_up_status,
-                last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
-                student_level: lead.student_level,
-                import_batch_id: crypto.randomUUID(),
-                import_date: new Date().toISOString().split('T')[0],
-                updated_at: new Date().toISOString(),
-              } as any, { onConflict: 'student_id' });
+      try {
+        const upsertRows = batch.map(lead => ({
+          student_id: lead.student_id,
+          student_name: lead.student_name,
+          cm_name: lead.cm_name,
+          team_name: lead.team_name,
+          class_consumption_this_month: lead.class_consumption_this_month,
+          class_consumption_last_month: lead.class_consumption_last_month,
+          class_consumption_total: lead.class_consumption_total,
+          pool_category: lead.pool_category,
+          registration_date: lead.registration_date || null,
+          follow_up_status: lead.follow_up_status,
+          last_contact_date: lead.last_contact_date ? new Date(lead.last_contact_date).toISOString().split('T')[0] : null,
+          student_level: lead.student_level,
+          import_batch_id: importBatchId,
+          import_date: new Date().toISOString().split('T')[0],
+          updated_at: new Date().toISOString(),
+        } as any));
 
-          if (error) {
-            importResult.failed++;
-            importResult.errors.push(`${lead.student_id}: ${error.message}`);
-          } else {
-            importResult.imported++;
+        const { error } = await supabase
+          .from('leads_database')
+          .upsert(upsertRows, { onConflict: 'student_id' });
 
-            // Keep customer metrics in sync even when CRM-name matching fails in backend trigger
-            await supabase
-              .from('customers')
-              .update({
-                class_consumption_pct: lead.class_consumption_this_month ?? 0,
-                class_consumption_last_month: lead.class_consumption_last_month ?? 0,
-                pool_category: lead.pool_category ?? null,
-                registration_date: lead.registration_date || null,
-                student_level: lead.student_level ?? null,
-                updated_at: new Date().toISOString(),
-              } as any)
-              .eq('student_id', lead.student_id);
-          }
-        } catch (err: any) {
-          importResult.failed++;
-          importResult.errors.push(`${lead.student_id}: ${err.message}`);
+        if (error) {
+          importResult.failed += batch.length;
+          importResult.errors.push(`Batch ${Math.floor(i / batchSize) + 1}: ${error.message}`);
+        } else {
+          importResult.imported += batch.length;
         }
+      } catch (err: any) {
+        importResult.failed += batch.length;
+        importResult.errors.push(`Batch ${Math.floor(i / batchSize) + 1}: ${err.message}`);
       }
 
-      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 70));
+      setProgress(Math.round(((i + batch.length) / allParsedData.length) * 50));
+    }
+
+    // Phase 1b: Batch-sync customer metrics
+    setProgressLabel('Syncing customer profiles...');
+    const customerSyncBatch = 200;
+    for (let i = 0; i < allParsedData.length; i += customerSyncBatch) {
+      const batch = allParsedData.slice(i, i + customerSyncBatch);
+      // Use individual updates but don't fail the import on these
+      const promises = batch.map(lead =>
+        supabase
+          .from('customers')
+          .update({
+            class_consumption_pct: lead.class_consumption_this_month ?? 0,
+            class_consumption_last_month: lead.class_consumption_last_month ?? 0,
+            pool_category: lead.pool_category ?? null,
+            registration_date: lead.registration_date || null,
+            student_level: lead.student_level ?? null,
+            updated_at: new Date().toISOString(),
+          } as any)
+          .eq('student_id', lead.student_id)
+      );
+      await Promise.all(promises);
+      setProgress(50 + Math.round(((i + batch.length) / allParsedData.length) * 20));
     }
 
     // Phase 1.5: Send per-user batch notifications for imported leads
