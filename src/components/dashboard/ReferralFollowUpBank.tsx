@@ -87,11 +87,49 @@ export function ReferralFollowUpBank() {
     
     const { data } = await supabase
       .from('referral_followup_access')
-      .select('id')
+      .select('id, granted_by')
       .ilike('granted_to_crm_name', crmName || '__none__')
       .limit(1);
     
-    setCanEdit((data && data.length > 0) || false);
+    const hasAccess = (data && data.length > 0) || false;
+    setCanEdit(hasAccess);
+    setHasGrantedAccess(hasAccess);
+  };
+
+  const fetchTeamEntriesForGrantedUser = async () => {
+    if (!user?.id) return;
+
+    // Look up the granting TL's team_id
+    const { data: accessData } = await supabase
+      .from('referral_followup_access')
+      .select('granted_by')
+      .ilike('granted_to_crm_name', crmName || '__none__')
+      .limit(1);
+
+    if (!accessData || accessData.length === 0) return;
+    const granterId = accessData[0].granted_by;
+
+    // Get the granter's team_id
+    const { data: granterProfile } = await supabase
+      .from('profiles')
+      .select('team_id')
+      .eq('user_id', granterId)
+      .limit(1);
+
+    const teamId = granterProfile?.[0]?.team_id;
+    if (!teamId) return;
+
+    // Get team member IDs and fetch their entries
+    const { data: memberIds } = await supabase.rpc('get_team_member_ids', { _team_id: teamId });
+    if (!memberIds || memberIds.length === 0) return;
+
+    const { data, error } = await supabase
+      .from('referral_followup_bank')
+      .select('*')
+      .in('submitted_by', memberIds)
+      .order('created_at', { ascending: false });
+
+    if (!error && data) setTeamEntries(data as FollowUpEntry[]);
   };
 
   const fetchEntries = async () => {
