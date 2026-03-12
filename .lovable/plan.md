@@ -1,34 +1,54 @@
 
 
-# Plan: Grant Full Team View to Access-Granted Users
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
-The `isManager` flag is hardcoded to role-based checks. Users granted edit access via "Edit Access Management" only get `canEdit=true` but never see:
-- The "Team Entries" tab (all team numbers)
-- The Export button
-- The ability to act on all entries
+## What Changes
 
-They're stuck seeing only "My Entries."
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-## Solution
-Introduce a `hasGrantedAccess` state that, when true, gives the user the same UI experience as a manager — team entries tab, export, edit on all rows — without showing the Access Management panel (that stays TL+ only).
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-### Changes to `src/components/dashboard/ReferralFollowUpBank.tsx`
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-1. **Add `hasGrantedAccess` state** — set during `checkEditAccess` when user has a matching row in `referral_followup_access`
+**Files to change:**
 
-2. **Derive `hasTeamView`** = `isManager || hasGrantedAccess` — controls whether team tab, export, and full entry editing are shown
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-3. **Update `useEffect`** — when `hasGrantedAccess` is true, also call `fetchTeamEntries()` and `fetchAccessGrants()` (read-only for granted users)
+### 2. Detailed changes in Planner.tsx
 
-4. **Update `fetchTeamEntries`** — for granted users who may not have `profile.team_id`, look up the granting TL's team via `referral_followup_access.granted_by` → `profiles.team_id`, then fetch all team member entries
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-5. **Update rendering conditions**:
-   - Team/My tabs: show when `hasTeamView` (not just `isManager`)
-   - Export button: show when `hasTeamView`
-   - Edit button on entries: show when `hasTeamView || entry.submitted_by === user.id`
-   - Access Management card: stays `isManager` only (TL+ privilege)
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-### Files Modified
-- `src/components/dashboard/ReferralFollowUpBank.tsx`
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
