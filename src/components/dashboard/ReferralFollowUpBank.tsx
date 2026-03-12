@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
-import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X, Download, Users } from 'lucide-react';
+import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X, Download, Users, Filter } from 'lucide-react';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
 
@@ -27,6 +27,7 @@ interface FollowUpEntry {
   disposition: string;
   updated_by: string | null;
   updated_by_crm_name: string | null;
+  referral_status: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -61,6 +62,9 @@ export function ReferralFollowUpBank() {
 
   const [canEdit, setCanEdit] = useState(false);
   const [hasGrantedAccess, setHasGrantedAccess] = useState(false);
+
+  // CRM name filter
+  const [crmFilter, setCrmFilter] = useState('all');
 
   const isManager = ['team_leader', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
   const hasTeamView = isManager || hasGrantedAccess;
@@ -267,6 +271,12 @@ export function ReferralFollowUpBank() {
     }
   };
 
+  const statusLabel = (s: string | null) => {
+    if (s === 'paid') return 'Paid';
+    if (s === 'showed_up') return 'Showed Up';
+    return '';
+  };
+
   const handleExportReport = (entries: FollowUpEntry[]) => {
     if (entries.length === 0) { toast.error('No entries to export'); return; }
     const rows = entries.map((e) => ({
@@ -274,6 +284,7 @@ export function ReferralFollowUpBank() {
       'Customer Name': e.customer_name || '',
       'Student ID': e.student_id || '',
       'Submitted By': e.submitted_by_crm_name || '',
+      'Status': statusLabel(e.referral_status),
       'Follow-Up Time': e.follow_up_time ? format(new Date(e.follow_up_time), 'yyyy-MM-dd HH:mm') : '',
       'Follow-Up Status': e.follow_up_status || '',
       'Disposition': dispositionLabel(e.disposition),
@@ -287,8 +298,34 @@ export function ReferralFollowUpBank() {
     toast.success('Report exported');
   };
 
-  const renderEntriesTable = (entries: FollowUpEntry[], showSubmittedBy: boolean) => (
-    <div className="overflow-auto max-h-[600px]">
+  const renderEntriesTable = (entries: FollowUpEntry[], showSubmittedBy: boolean) => {
+    // Apply CRM filter
+    const filteredEntries = crmFilter === 'all' ? entries : entries.filter(e => e.submitted_by_crm_name === crmFilter);
+    // Get unique CRM names for filter
+    const uniqueCrmNames = [...new Set(entries.map(e => e.submitted_by_crm_name).filter(Boolean))] as string[];
+
+    return (
+    <div className="space-y-3">
+      {showSubmittedBy && uniqueCrmNames.length > 1 && (
+        <div className="flex items-center gap-2">
+          <Filter className="h-4 w-4 text-muted-foreground" />
+          <Select value={crmFilter} onValueChange={setCrmFilter}>
+            <SelectTrigger className="w-[220px]">
+              <SelectValue placeholder="Filter by CRM Name" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All CRM Names</SelectItem>
+              {uniqueCrmNames.sort().map(name => (
+                <SelectItem key={name} value={name}>{name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {crmFilter !== 'all' && (
+            <Badge variant="secondary" className="text-xs">{filteredEntries.length} entries</Badge>
+          )}
+        </div>
+      )}
+      <div className="overflow-auto max-h-[600px]">
       <Table>
         <TableHeader>
           <TableRow>
@@ -296,6 +333,7 @@ export function ReferralFollowUpBank() {
             <TableHead>Name</TableHead>
             <TableHead>Student ID</TableHead>
             {showSubmittedBy && <TableHead>Submitted By</TableHead>}
+            <TableHead>Status</TableHead>
             <TableHead>Follow-Up Time</TableHead>
             <TableHead>Follow-Up Status</TableHead>
             <TableHead>Disposition</TableHead>
@@ -304,12 +342,17 @@ export function ReferralFollowUpBank() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {entries.map((entry) => (
+          {filteredEntries.map((entry) => (
             <TableRow key={entry.id}>
               <TableCell className="font-mono">{entry.customer_phone}</TableCell>
               <TableCell>{entry.customer_name || '-'}</TableCell>
               <TableCell>{entry.student_id || '-'}</TableCell>
               {showSubmittedBy && <TableCell>{entry.submitted_by_crm_name || 'Unknown'}</TableCell>}
+              <TableCell>
+                {entry.referral_status === 'paid' && <Badge className="bg-green-600 text-white hover:bg-green-700">Paid</Badge>}
+                {entry.referral_status === 'showed_up' && <Badge className="bg-blue-600 text-white hover:bg-blue-700">Showed Up</Badge>}
+                {!entry.referral_status && <span className="text-muted-foreground">-</span>}
+              </TableCell>
 
               {editingId === entry.id ? (
                 <>
@@ -372,7 +415,9 @@ export function ReferralFollowUpBank() {
         </TableBody>
       </Table>
     </div>
+    </div>
   );
+  };
 
   const currentEntries = activeTab === 'team' ? teamEntries : myEntries;
 

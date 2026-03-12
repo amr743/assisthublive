@@ -2756,6 +2756,7 @@ export type Database = {
           follow_up_status: string | null
           follow_up_time: string | null
           id: string
+          referral_status: string | null
           student_id: string | null
           submitted_by: string
           submitted_by_crm_name: string | null
@@ -2771,6 +2772,7 @@ export type Database = {
           follow_up_status?: string | null
           follow_up_time?: string | null
           id?: string
+          referral_status?: string | null
           student_id?: string | null
           submitted_by: string
           submitted_by_crm_name?: string | null
@@ -2786,6 +2788,7 @@ export type Database = {
           follow_up_status?: string | null
           follow_up_time?: string | null
           id?: string
+          referral_status?: string | null
           student_id?: string | null
           submitted_by?: string
           submitted_by_crm_name?: string | null

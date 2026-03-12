@@ -1,0 +1,1 @@
+ALTER TABLE public.referral_followup_bank ADD COLUMN IF NOT EXISTS referral_status TEXT;

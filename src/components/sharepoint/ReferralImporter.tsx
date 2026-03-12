@@ -16,6 +16,8 @@ interface ReferralRecord {
   referrer_student_id: string;
   cc_name: string;
   lp_name: string;
+  first_ft_attend_time: string;
+  first_normal_pay_time: string;
 }
 
 interface ImportResult {
@@ -62,6 +64,12 @@ function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
     ]) || '').trim(),
     lp_name: String(findValue(row, [
       'lpname', 'lp_name', 'LP Name', 'lp name',
+    ]) || '').trim(),
+    first_ft_attend_time: String(findValue(row, [
+      'firstftattendtime', 'first_ft_attend_time', 'First FT Attend Time',
+    ]) || '').trim(),
+    first_normal_pay_time: String(findValue(row, [
+      'firstnormalpaytime', 'first_normal_pay_time', 'First Normal Pay Time',
     ]) || '').trim(),
   }));
 
@@ -254,6 +262,8 @@ export function ReferralImporter() {
       setProgress(20 + Math.round(((i + batch.length) / Math.max(allInserts.length, 1)) * 40));
     }
 
+    const isValidDate = (s: string) => s && s !== '-' && s !== '' && /\d{4}/.test(s);
+
     // Phase 2: Insert not-found records into referral_followup_bank
     if (notFoundRecords.length > 0) {
       setProgressLabel('Creating follow-up bank entries for not-found referrers...');
@@ -293,11 +303,17 @@ export function ReferralImporter() {
       setProgress(65);
 
       // Build follow-up bank inserts
-      const followUpInserts: { customer_phone: string; customer_name: string | null; student_id: string | null; submitted_by: string; submitted_by_crm_name: string | null }[] = [];
+    const deriveStatus = (rec: ReferralRecord): string | null => {
+      if (isValidDate(rec.first_normal_pay_time)) return 'paid';
+      if (isValidDate(rec.first_ft_attend_time)) return 'showed_up';
+      return null;
+    };
+
+    const followUpInserts: { customer_phone: string; customer_name: string | null; student_id: string | null; submitted_by: string; submitted_by_crm_name: string | null; referral_status: string | null }[] = [];
 
       for (const rec of notFoundRecords) {
         const userId = rec.lp_name ? lpNameToUserId.get(rec.lp_name) : null;
-        if (!userId) continue; // Skip if we can't resolve the LP name to a user
+        if (!userId) continue;
 
         followUpInserts.push({
           customer_phone: rec.referral_student_id,
@@ -305,6 +321,7 @@ export function ReferralImporter() {
           student_id: rec.referral_student_id,
           submitted_by: userId,
           submitted_by_crm_name: rec.lp_name || null,
+          referral_status: deriveStatus(rec),
         });
       }
 
@@ -349,6 +366,21 @@ export function ReferralImporter() {
         }
 
         setProgress(70 + Math.round(((i + batch.length) / dedupedInserts.length) * 25));
+      }
+    }
+
+    // Also update existing follow-up bank entries with status from ALL parsed records
+    const statusUpdates = allParsedData.filter(rec => {
+      const status = isValidDate(rec.first_normal_pay_time) ? 'paid' : isValidDate(rec.first_ft_attend_time) ? 'showed_up' : null;
+      return status && rec.referral_student_id;
+    });
+    for (let i = 0; i < statusUpdates.length; i += 50) {
+      const batch = statusUpdates.slice(i, i + 50);
+      for (const rec of batch) {
+        const status = isValidDate(rec.first_normal_pay_time) ? 'paid' : 'showed_up';
+        await supabase.from('referral_followup_bank')
+          .update({ referral_status: status } as any)
+          .eq('student_id', rec.referral_student_id);
       }
     }
 
