@@ -271,6 +271,12 @@ export function ReferralFollowUpBank() {
     }
   };
 
+  const statusLabel = (s: string | null) => {
+    if (s === 'paid') return 'Paid';
+    if (s === 'showed_up') return 'Showed Up';
+    return '';
+  };
+
   const handleExportReport = (entries: FollowUpEntry[]) => {
     if (entries.length === 0) { toast.error('No entries to export'); return; }
     const rows = entries.map((e) => ({
@@ -278,6 +284,7 @@ export function ReferralFollowUpBank() {
       'Customer Name': e.customer_name || '',
       'Student ID': e.student_id || '',
       'Submitted By': e.submitted_by_crm_name || '',
+      'Status': statusLabel(e.referral_status),
       'Follow-Up Time': e.follow_up_time ? format(new Date(e.follow_up_time), 'yyyy-MM-dd HH:mm') : '',
       'Follow-Up Status': e.follow_up_status || '',
       'Disposition': dispositionLabel(e.disposition),
