@@ -1,44 +1,54 @@
 
 
-# Plan: Upgrade AI Presentation Generator to Full PPTX with Data Quotes
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
 ## What Changes
 
-### 1. Edge Function Enhancement (`supabase/functions/generate-powerpoint-review/index.ts`)
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-**Fetch call audit quotes**: Query `call_audits` table for recent audits with `ai_analysis` JSON (which contains `summary`, `strengths`, `improvements`, quotes). Extract notable quotes, scores, and coaching insights to feed into the AI prompt.
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-**Richer AI prompt**: Update `LEAN_SIX_SIGMA_SYSTEM_PROMPT` and `buildAnalysisPrompt` to instruct the AI to include verbatim data quotes from monitored calls, and to output structured JSON slides with layout hints (colors, chart data, quote blocks).
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-**Structured slide output**: Request AI to return JSON-formatted slides with fields like `type` (title/metrics/analysis/quotes/chart/action/closing), `layout` (full/two-column/grid), `backgroundColor`, `accentColor`, `items[]` (each with content type: text/metric/quote/chart).
+**Files to change:**
 
-### 2. Client-Side PPTX Generation (`src/components/dashboard/ExportReportsPanel.tsx`)
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-**Add `pptxgenjs` dependency** — a well-maintained, browser-based PowerPoint generation library (~200KB). No server-side changes needed for file creation.
+### 2. Detailed changes in Planner.tsx
 
-**Replace `buildPresentationHTML`** with `buildPPTX(slides, analysisType, metrics)` that uses PptxGenJS to create professional slides:
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-- **Title slide**: Dark gradient background, company name, analysis type, date
-- **Metrics overview**: Grid of KPI cards with values, targets, color-coded status
-- **Analysis slides**: Two-column layouts, bullet points with icons
-- **Quote slides**: Styled quote blocks from actual monitored calls with agent name and score
-- **Chart slides**: Bar/pie charts using PptxGenJS native chart support (agent rankings, KPI distribution)
-- **Action plan**: Table layout with owners, timelines, priorities
-- **Closing slide**: Next steps with branded footer
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-**Auto-download as `.pptx`** instead of `.html`.
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
 
-### 3. Design System for Slides
+### 3. PlannerCalendar.tsx
 
-Color palette based on 51Talk branding:
-- Primary: `#1a365d` (dark navy)
-- Accent: `#3182ce` (blue)  
-- Success: `#38a169`, Warning: `#d69e2e`, Danger: `#e53e3e`
-- Consistent fonts: titles 28pt bold, body 16pt, quotes 14pt italic
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
 
-## Files Modified
+### 4. ActiveTaskCard.tsx
 
-- `package.json` — add `pptxgenjs` dependency
-- `src/components/dashboard/ExportReportsPanel.tsx` — replace HTML builder with PptxGenJS builder, handle structured slides
-- `supabase/functions/generate-powerpoint-review/index.ts` — fetch call audit data/quotes, enhanced AI prompt for structured JSON output, richer slide parsing
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
