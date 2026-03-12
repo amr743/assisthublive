@@ -27,6 +27,7 @@ interface FollowUpEntry {
   disposition: string;
   updated_by: string | null;
   updated_by_crm_name: string | null;
+  referral_status: string | null;
   created_at: string;
   updated_at: string;
 }
