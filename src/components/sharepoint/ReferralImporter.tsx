@@ -262,6 +262,8 @@ export function ReferralImporter() {
       setProgress(20 + Math.round(((i + batch.length) / Math.max(allInserts.length, 1)) * 40));
     }
 
+    const isValidDate = (s: string) => s && s !== '-' && s !== '' && /\d{4}/.test(s);
+
     // Phase 2: Insert not-found records into referral_followup_bank
     if (notFoundRecords.length > 0) {
       setProgressLabel('Creating follow-up bank entries for not-found referrers...');
