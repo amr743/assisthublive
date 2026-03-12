@@ -301,11 +301,18 @@ export function ReferralImporter() {
       setProgress(65);
 
       // Build follow-up bank inserts
-      const followUpInserts: { customer_phone: string; customer_name: string | null; student_id: string | null; submitted_by: string; submitted_by_crm_name: string | null }[] = [];
+    const isValidDate = (s: string) => s && s !== '-' && s !== '' && /\d{4}/.test(s);
+    const deriveStatus = (rec: ReferralRecord): string | null => {
+      if (isValidDate(rec.first_normal_pay_time)) return 'paid';
+      if (isValidDate(rec.first_ft_attend_time)) return 'showed_up';
+      return null;
+    };
+
+    const followUpInserts: { customer_phone: string; customer_name: string | null; student_id: string | null; submitted_by: string; submitted_by_crm_name: string | null; referral_status: string | null }[] = [];
 
       for (const rec of notFoundRecords) {
         const userId = rec.lp_name ? lpNameToUserId.get(rec.lp_name) : null;
-        if (!userId) continue; // Skip if we can't resolve the LP name to a user
+        if (!userId) continue;
 
         followUpInserts.push({
           customer_phone: rec.referral_student_id,
@@ -313,6 +320,7 @@ export function ReferralImporter() {
           student_id: rec.referral_student_id,
           submitted_by: userId,
           submitted_by_crm_name: rec.lp_name || null,
+          referral_status: deriveStatus(rec),
         });
       }
 
