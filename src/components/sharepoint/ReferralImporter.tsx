@@ -65,6 +65,12 @@ function parseReferralData(data: Record<string, any>[]): ReferralRecord[] {
     lp_name: String(findValue(row, [
       'lpname', 'lp_name', 'LP Name', 'lp name',
     ]) || '').trim(),
+    first_ft_attend_time: String(findValue(row, [
+      'firstftattendtime', 'first_ft_attend_time', 'First FT Attend Time',
+    ]) || '').trim(),
+    first_normal_pay_time: String(findValue(row, [
+      'firstnormalpaytime', 'first_normal_pay_time', 'First Normal Pay Time',
+    ]) || '').trim(),
   }));
 
   // Forward-fill lp_name for merged cells
