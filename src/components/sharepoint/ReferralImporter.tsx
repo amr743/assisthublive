@@ -368,6 +368,21 @@ export function ReferralImporter() {
       }
     }
 
+    // Also update existing follow-up bank entries with status from ALL parsed records
+    const statusUpdates = allParsedData.filter(rec => {
+      const status = isValidDate(rec.first_normal_pay_time) ? 'paid' : isValidDate(rec.first_ft_attend_time) ? 'showed_up' : null;
+      return status && rec.referral_student_id;
+    });
+    for (let i = 0; i < statusUpdates.length; i += 50) {
+      const batch = statusUpdates.slice(i, i + 50);
+      for (const rec of batch) {
+        const status = isValidDate(rec.first_normal_pay_time) ? 'paid' : 'showed_up';
+        await supabase.from('referral_followup_bank')
+          .update({ referral_status: status } as any)
+          .eq('student_id', rec.referral_student_id);
+      }
+    }
+
     // Log
     try {
       await supabase.from('data_flow_logs').insert({

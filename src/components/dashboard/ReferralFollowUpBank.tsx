@@ -415,7 +415,9 @@ export function ReferralFollowUpBank() {
         </TableBody>
       </Table>
     </div>
+    </div>
   );
+  };
 
   const currentEntries = activeTab === 'team' ? teamEntries : myEntries;
 
