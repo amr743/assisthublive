@@ -17,6 +17,26 @@ interface ExportReportsPanelProps {
 type ReportType = 'class_consumption' | 'referrals' | 'sop' | 'dpr' | 'quality';
 type AnalysisType = 'swot' | 'tows' | 'pdca' | 'dmaic' | 'root_cause';
 
+function buildPresentationHTML(slides: any[], analysisType: string, metrics: any): string {
+  const slideHTML = slides.map((slide: any, i: number) => {
+    const bg = slide.type === 'title' ? '#1a365d' : slide.type === 'closing' ? '#2d3748' : '#ffffff';
+    const color = slide.type === 'title' || slide.type === 'closing' ? '#ffffff' : '#1a202c';
+    const bullets = (slide.bullets || []).map((b: string) => `<li style="margin-bottom:8px;line-height:1.6">${b}</li>`).join('');
+    return `
+      <div class="slide" style="background:${bg};color:${color};page-break-after:always;padding:60px 80px;min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;justify-content:${slide.type === 'title' ? 'center' : 'flex-start'}">
+        <h1 style="font-size:${slide.type === 'title' ? '42px' : '32px'};margin-bottom:16px;border-bottom:${slide.type === 'content' ? '2px solid #3182ce' : 'none'};padding-bottom:12px">${slide.title || ''}</h1>
+        ${slide.subtitle ? `<h2 style="font-size:24px;font-weight:400;opacity:0.85">${slide.subtitle}</h2>` : ''}
+        ${slide.date ? `<p style="font-size:16px;opacity:0.7;margin-top:12px">${slide.date}</p>` : ''}
+        ${bullets ? `<ul style="font-size:18px;padding-left:24px;margin-top:24px">${bullets}</ul>` : ''}
+        <div style="margin-top:auto;font-size:12px;opacity:0.5;text-align:right">Slide ${i + 1} of ${slides.length}</div>
+      </div>`;
+  }).join('');
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${analysisType.toUpperCase()} Performance Review</title>
+<style>@media print{.slide{page-break-after:always}}body{margin:0;font-family:'Segoe UI',system-ui,sans-serif}@media screen{.slide{margin:20px auto;max-width:960px;min-height:auto!important;border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,.12)}}</style>
+</head><body>${slideHTML}</body></html>`;
+}
+
 export function ExportReportsPanel({ className }: ExportReportsPanelProps) {
   const { user, role } = useAuth();
   const [isExporting, setIsExporting] = useState(false);
