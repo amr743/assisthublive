@@ -387,9 +387,13 @@ export function ReferralFollowUpBank() {
                   </TableCell>
                   <TableCell>{entry.updated_by_crm_name || '-'}</TableCell>
                   <TableCell>
-                    <div className="flex gap-1">
-                      <Button size="sm" variant="default" onClick={saveEdit}><Save className="h-3 w-3" /></Button>
-                      <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}><X className="h-3 w-3" /></Button>
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="default" onClick={saveEdit}>
+                        <Save className="h-3 w-3 mr-1" /> Confirm
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
+                        <X className="h-3 w-3 mr-1" /> Cancel
+                      </Button>
                     </div>
                   </TableCell>
                 </>
