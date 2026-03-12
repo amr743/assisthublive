@@ -159,16 +159,22 @@ export function ExportReportsPanel({ className }: ExportReportsPanelProps) {
 
       if (error) throw error;
 
-      if (data?.success) {
-        toast.success('Analysis generated successfully!');
+      if (data?.success && data.slides) {
+        toast.success('Analysis generated! Preparing download...');
         
-        // Show the generated slides in a simple format for now
-        // In production, this would open a presentation viewer
-        console.log('Generated slides:', data.slides);
-        console.log('Aggregate metrics:', data.aggregateMetrics);
+        // Build downloadable HTML presentation
+        const htmlContent = buildPresentationHTML(data.slides, data.analysisType, data.aggregateMetrics);
+        const blob = new Blob([htmlContent], { type: 'text/html' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${data.analysisType?.toUpperCase() || 'Review'}_Presentation_${new Date().toISOString().split('T')[0]}.html`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
         
-        // Store as completed report is already done in the edge function
-        toast.success(`Generated ${data.slides?.length || 0} slides with ${data.analysisType?.toUpperCase()} analysis`);
+        toast.success(`Downloaded ${data.slides?.length || 0} slides with ${data.analysisType?.toUpperCase()} analysis`);
       } else {
         throw new Error(data?.error || 'Failed to generate analysis');
       }
