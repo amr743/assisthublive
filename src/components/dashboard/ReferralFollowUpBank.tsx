@@ -60,8 +60,10 @@ export function ReferralFollowUpBank() {
   const [grantCrmName, setGrantCrmName] = useState('');
 
   const [canEdit, setCanEdit] = useState(false);
+  const [hasGrantedAccess, setHasGrantedAccess] = useState(false);
 
   const isManager = ['team_leader', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
+  const hasTeamView = isManager || hasGrantedAccess;
 
   useEffect(() => {
     fetchEntries();
@@ -71,6 +73,13 @@ export function ReferralFollowUpBank() {
     }
     checkEditAccess();
   }, [user?.id]);
+
+  // When granted access is detected, fetch team entries
+  useEffect(() => {
+    if (hasGrantedAccess && !isManager) {
+      fetchTeamEntriesForGrantedUser();
+    }
+  }, [hasGrantedAccess]);
 
   const checkEditAccess = async () => {
     if (!user?.id) return;
