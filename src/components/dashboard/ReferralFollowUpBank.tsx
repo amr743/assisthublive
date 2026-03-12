@@ -463,7 +463,7 @@ export function ReferralFollowUpBank() {
           )}
         </CardHeader>
         <CardContent>
-          {isManager ? (
+          {hasTeamView ? (
             <Tabs value={activeTab} onValueChange={setActiveTab}>
               <TabsList className="mb-4">
                 <TabsTrigger value="my">
@@ -494,7 +494,7 @@ export function ReferralFollowUpBank() {
                 <p className="text-muted-foreground text-center py-8">Loading...</p>
               ) : myEntries.length === 0 ? (
                 <p className="text-muted-foreground text-center py-8">No entries yet. Submit the first referral follow-up above.</p>
-              ) : renderEntriesTable(myEntries, canEdit)}
+              ) : renderEntriesTable(myEntries, false)}
             </>
           )}
         </CardContent>
