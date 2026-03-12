@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
-import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X, Download, Users } from 'lucide-react';
+import { Plus, Shield, Trash2, Phone, Clock, Edit2, Save, X, Download, Users, Filter } from 'lucide-react';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
 
