@@ -16,6 +16,8 @@ interface ReferralRecord {
   referrer_student_id: string;
   cc_name: string;
   lp_name: string;
+  first_ft_attend_time: string;
+  first_normal_pay_time: string;
 }
 
 interface ImportResult {
