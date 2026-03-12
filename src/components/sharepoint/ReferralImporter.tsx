@@ -301,7 +301,6 @@ export function ReferralImporter() {
       setProgress(65);
 
       // Build follow-up bank inserts
-    const isValidDate = (s: string) => s && s !== '-' && s !== '' && /\d{4}/.test(s);
     const deriveStatus = (rec: ReferralRecord): string | null => {
       if (isValidDate(rec.first_normal_pay_time)) return 'paid';
       if (isValidDate(rec.first_ft_attend_time)) return 'showed_up';
