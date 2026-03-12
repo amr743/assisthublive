@@ -359,7 +359,7 @@ export function ReferralFollowUpBank() {
                   </TableCell>
                   <TableCell>{entry.updated_by_crm_name || '-'}</TableCell>
                   <TableCell>
-                    {(canEdit || entry.submitted_by === user?.id) && (
+                    {(hasTeamView || entry.submitted_by === user?.id) && (
                       <Button size="sm" variant="ghost" onClick={() => startEdit(entry)}>
                         <Edit2 className="h-3 w-3" />
                       </Button>
