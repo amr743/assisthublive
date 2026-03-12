@@ -63,6 +63,9 @@ export function ReferralFollowUpBank() {
   const [canEdit, setCanEdit] = useState(false);
   const [hasGrantedAccess, setHasGrantedAccess] = useState(false);
 
+  // CRM name filter
+  const [crmFilter, setCrmFilter] = useState('all');
+
   const isManager = ['team_leader', 'operation_manager', 'business_line_manager', 'admin'].includes(role);
   const hasTeamView = isManager || hasGrantedAccess;
 
