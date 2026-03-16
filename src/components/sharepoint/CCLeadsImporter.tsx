@@ -291,7 +291,7 @@ export function CCLeadsImporter() {
 
         const { error } = await supabase
           .from('leads_database')
-          .upsert(upsertRows, { onConflict: 'student_id' });
+          .upsert(upsertRows as any, { onConflict: 'student_id' });
 
         if (error) {
           importResult.failed += batch.length;
