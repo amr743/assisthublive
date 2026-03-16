@@ -258,7 +258,7 @@ export function TeamPerformanceDashboard() {
           </CardHeader>
           <CardContent>
             <div className={`text-2xl font-bold ${getScoreColor(metrics.avgIUR, 40)}`}>{metrics.avgIUR}%</div>
-            <p className="text-xs text-muted-foreground mt-1">Click for breakdown</p>
+            <p className="text-xs text-muted-foreground mt-1">{metrics.iurAttendedStudents} / {metrics.iurTotalStudents} students covered</p>
           </CardContent>
         </Card>
 
