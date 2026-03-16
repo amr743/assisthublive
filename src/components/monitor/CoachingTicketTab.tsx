@@ -17,6 +17,7 @@ interface CoachingTicketTabProps {
   auditData: {
     agentId: string;
     agentName: string;
+    agentCrmName?: string;
     analysis: any;
     overallScore: number;
     audioUrl?: string;
@@ -335,6 +336,11 @@ export function CoachingTicketTab({
             <div>
               <p className="text-sm text-muted-foreground">Coaching Ticket for</p>
               <p className="text-xl font-bold">{auditData.agentName || 'No agent selected'}</p>
+              {auditData.agentCrmName && (
+                <Badge variant="outline" className="mt-1 text-xs">
+                  CRM: {auditData.agentCrmName}
+                </Badge>
+              )}
             </div>
             <div className="text-right">
               <div className="flex items-center gap-2 justify-end">

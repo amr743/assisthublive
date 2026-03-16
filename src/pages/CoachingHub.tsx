@@ -31,6 +31,12 @@ interface CoachingTicket {
   closing_remark?: string | null;
 }
 
+interface AgentProfile {
+  user_id: string;
+  name: string;
+  crm_name: string | null;
+}
+
 const ACTIVE_STATUSES = ['pending', 'scheduled'];
 const HISTORY_STATUSES = ['coached', 'completed', 'closed'];
 
@@ -45,6 +51,7 @@ export default function CoachingHub() {
   const [closingRemarks, setClosingRemarks] = useState<Record<string, string>>({});
   const [isClosing, setIsClosing] = useState<string | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<string>('active');
+  const [agentProfiles, setAgentProfiles] = useState<Record<string, AgentProfile>>({});
 
   // Role-based access logic
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
@@ -200,6 +207,26 @@ export default function CoachingHub() {
 
   const { scores: qualityScores, isLoading: isQualityLoading } = useMultiAgentQualityScores(allAgentIds);
 
+  // Fetch agent profiles (name + crm_name) for display
+  useEffect(() => {
+    if (allAgentIds.length === 0) return;
+    const fetchProfiles = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('user_id, name, crm_name')
+          .in('user_id', allAgentIds);
+        if (error) throw error;
+        const map: Record<string, AgentProfile> = {};
+        (data || []).forEach((p: any) => { map[p.user_id] = p; });
+        setAgentProfiles(map);
+      } catch (err) {
+        console.error('Error fetching agent profiles:', err);
+      }
+    };
+    fetchProfiles();
+  }, [allAgentIds]);
+
   // Team quality average
   const teamQualityAvg = useMemo(() => {
     const agentsWithScores = Object.values(qualityScores).filter((s) => s.totalCalls > 0);
@@ -238,9 +265,11 @@ export default function CoachingHub() {
                 ) : (
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 )}
-                <div className="text-left">
+                 <div className="text-left">
                   <p className="font-medium text-sm">
-                    Coaching Session - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
+                    {agentProfiles[ticket.agent_id]
+                      ? `${agentProfiles[ticket.agent_id].name}${agentProfiles[ticket.agent_id].crm_name ? ` (${agentProfiles[ticket.agent_id].crm_name})` : ''}`
+                      : `Coaching Session`} - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min

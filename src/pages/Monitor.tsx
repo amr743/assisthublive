@@ -30,6 +30,7 @@ export default function Monitor() {
     audioStoragePath: '',
     agentId: '',
     agentName: '',
+    agentCrmName: '',
     studentId: '',
     studentName: '',
     customerId: null as string | null,
@@ -76,6 +77,7 @@ export default function Monitor() {
       audioStoragePath: '',
       agentId: '',
       agentName: '',
+      agentCrmName: '',
       studentId: '',
       studentName: '',
       customerId: null,
@@ -194,6 +196,7 @@ export default function Monitor() {
               auditData={{
                 agentId: auditData.agentId,
                 agentName: auditData.agentName,
+                agentCrmName: auditData.agentCrmName,
                 analysis: auditData.analysis,
                 overallScore: calculateOverallScore(),
                 audioUrl: auditData.audioUrl,

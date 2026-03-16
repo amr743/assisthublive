@@ -1,41 +1,54 @@
 
 
-# Plan: Show Agent CRM Name on Monitor & Coaching Tickets
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
-The Monitor's agent selector only fetches `name` and `email` from profiles — not `crm_name`. The coaching ticket summary card shows the agent's display name but not their CRM name. The CoachingHub page doesn't resolve agent profiles at all, so team leaders can't identify agents by their CRM name.
+## What Changes
 
-## Changes
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-### 1. AgentSelector — fetch and pass CRM name
-**File: `src/components/monitor/AgentSelector.tsx`**
-- Add `crm_name` to the `Agent` interface and Supabase query
-- Update `onChange` callback signature to include `crmName` as a third parameter
-- Display CRM name in the dropdown items: `"Agent Name (CRM_NAME)"`
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-### 2. Monitor page — track CRM name in audit state
-**File: `src/pages/Monitor.tsx`**
-- Add `agentCrmName: string` to `auditData` state
-- Update the `CallUploadTab` `onUpdate` handler to propagate `agentCrmName`
-- Pass `agentCrmName` through to `CoachingTicketTab` via `auditData`
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-### 3. CallUploadTab — pass CRM name through
-**File: `src/components/monitor/CallUploadTab.tsx`**
-- Add `agentCrmName` to the `auditData` interface
-- Update the `AgentSelector` `onChange` to capture the third `crmName` argument and call `onUpdate({ agentId, agentName, agentCrmName })`
+**Files to change:**
 
-### 4. CoachingTicketTab — display and persist CRM name
-**File: `src/components/monitor/CoachingTicketTab.tsx`**
-- Add `agentCrmName?: string` to `auditData` in props interface
-- Show CRM name in the summary card below the agent's name (e.g., a muted badge)
-- Store `agent_crm_name` in the `coaching_tickets` insert metadata (inside `coaching_points` JSON or as a top-level field if the column exists)
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-### 5. CoachingHub — resolve and display agent CRM names
-**File: `src/pages/CoachingHub.tsx`**
-- After fetching tickets, collect all unique `agent_id` values and batch-query `profiles` for `user_id, name, crm_name`
-- Build a lookup map and display the CRM name alongside each ticket card header
-- Show format: `"Agent Name (CRM_NAME)"` in ticket cards
+### 2. Detailed changes in Planner.tsx
 
-## No database changes needed
-The `profiles` table already has `crm_name`. The coaching ticket cards will resolve it at display time via a profile lookup.
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
+
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 

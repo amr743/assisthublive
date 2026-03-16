@@ -9,11 +9,12 @@ interface Agent {
   user_id: string;
   name: string;
   email: string;
+  crm_name: string | null;
 }
 
 interface AgentSelectorProps {
   value: string;
-  onChange: (agentId: string, agentName: string) => void;
+  onChange: (agentId: string, agentName: string, crmName: string) => void;
 }
 
 export function AgentSelector({ value, onChange }: AgentSelectorProps) {
@@ -25,7 +26,7 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, user_id, name, email')
+          .select('id, user_id, name, email, crm_name')
           .order('name');
 
         if (error) throw error;
@@ -42,7 +43,7 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
 
   const handleChange = (userId: string) => {
     const agent = agents.find(a => a.user_id === userId);
-    onChange(userId, agent?.name || '');
+    onChange(userId, agent?.name || '', agent?.crm_name || '');
   };
 
   return (
@@ -58,7 +59,7 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
         <SelectContent>
           {agents.map((agent) => (
             <SelectItem key={agent.user_id} value={agent.user_id}>
-              {agent.name} ({agent.email})
+              {agent.name}{agent.crm_name ? ` (${agent.crm_name})` : ''} — {agent.email}
             </SelectItem>
           ))}
         </SelectContent>

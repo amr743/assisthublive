@@ -20,6 +20,7 @@ interface CallUploadTabProps {
     audioStoragePath: string;
     agentId: string;
     agentName: string;
+    agentCrmName: string;
     studentId: string;
     studentName: string;
     customerId: string | null;
@@ -294,7 +295,7 @@ export function CallUploadTab({ auditData, onUpdate, onFullAuditComplete, onApiC
             <CardContent className="space-y-4">
               <AgentSelector
                 value={auditData.agentId}
-                onChange={(id, name) => onUpdate({ agentId: id, agentName: name })}
+                onChange={(id, name, crmName) => onUpdate({ agentId: id, agentName: name, agentCrmName: crmName })}
               />
               <StudentSelector
                 value={auditData.studentId}
