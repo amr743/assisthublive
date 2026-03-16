@@ -9,11 +9,12 @@ interface Agent {
   user_id: string;
   name: string;
   email: string;
+  crm_name: string | null;
 }
 
 interface AgentSelectorProps {
   value: string;
-  onChange: (agentId: string, agentName: string) => void;
+  onChange: (agentId: string, agentName: string, crmName: string) => void;
 }
 
 export function AgentSelector({ value, onChange }: AgentSelectorProps) {
