@@ -43,7 +43,7 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
 
   const handleChange = (userId: string) => {
     const agent = agents.find(a => a.user_id === userId);
-    onChange(userId, agent?.name || '');
+    onChange(userId, agent?.name || '', agent?.crm_name || '');
   };
 
   return (
