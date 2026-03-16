@@ -20,6 +20,7 @@ interface CallUploadTabProps {
     audioStoragePath: string;
     agentId: string;
     agentName: string;
+    agentCrmName: string;
     studentId: string;
     studentName: string;
     customerId: string | null;
