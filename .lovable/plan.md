@@ -1,25 +1,54 @@
 
 
-# Plan: Show Per-Call Quality Score on Coaching Tickets
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
-Each coaching ticket currently displays the agent's **overall average quality score** (via `useMultiAgentQualityScores` hook), which aggregates all audits for that agent. The user wants each ticket to show only the quality score of **that specific monitored call**.
+## What Changes
 
-## Changes
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-### File: `src/pages/CoachingHub.tsx`
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-1. **Remove `useMultiAgentQualityScores`** — no longer needed in this page (overall scores belong on the metrics dashboard only).
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-2. **Batch-fetch individual audit scores** — after tickets load, collect all `audit_id` values and query `call_audits` for their `overall_score`. Store in a map: `Record<audit_id, number>`.
+**Files to change:**
 
-3. **Update `renderTicketCard`** — replace the current quality display (lines 276-280) with a lookup into the per-audit score map using `ticket.audit_id`. Display format: `"Quality: XX%"` (no "N calls" suffix since it's a single call).
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-4. **Keep `auditArtifacts` fetch unchanged** — it already fetches `overall_score` per audit on expand; the new batch fetch covers the card-level display without requiring expansion.
+### 2. Detailed changes in Planner.tsx
 
-### Summary of visual change
-- **Before**: Ticket card shows `Quality: 82.5% (12 calls)` — agent's monthly average
-- **After**: Ticket card shows `Quality: 75%` — score from the specific audited call only
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-One file changed. No database changes needed.
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
+
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+
+### 3. PlannerCalendar.tsx
+
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
+
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 

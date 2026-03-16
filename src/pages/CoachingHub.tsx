@@ -14,7 +14,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
 import { useAuditLog } from '@/hooks/useAuditLog';
-import { useMultiAgentQualityScores } from '@/hooks/useAgentQualityScore';
+
 
 interface CoachingTicket {
   id: string;
@@ -198,14 +198,36 @@ export default function CoachingHub() {
   const completedCount = myHistoryTickets.length;
   const totalMinutes = myActiveTickets.reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
 
-  // Collect unique agent IDs from all tickets for quality score lookup
+  // Collect unique agent IDs from all tickets for profile lookup
   const allAgentIds = useMemo(() => {
     const ids = new Set<string>();
     [...myTickets, ...teamTickets].forEach((t) => ids.add(t.agent_id));
     return Array.from(ids);
   }, [myTickets, teamTickets]);
 
-  const { scores: qualityScores, isLoading: isQualityLoading } = useMultiAgentQualityScores(allAgentIds);
+  // Batch-fetch individual audit scores for each ticket's specific call
+  const [auditScores, setAuditScores] = useState<Record<string, number | null>>({});
+  useEffect(() => {
+    const allTickets = [...myTickets, ...teamTickets];
+    const auditIds = allTickets.map(t => t.audit_id).filter(Boolean) as string[];
+    if (auditIds.length === 0) return;
+
+    const fetchAuditScores = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('call_audits')
+          .select('id, overall_score')
+          .in('id', auditIds);
+        if (error) throw error;
+        const map: Record<string, number | null> = {};
+        (data || []).forEach((row: any) => { map[row.id] = row.overall_score; });
+        setAuditScores(map);
+      } catch (err) {
+        console.error('Error fetching audit scores:', err);
+      }
+    };
+    fetchAuditScores();
+  }, [myTickets, teamTickets]);
 
   // Fetch agent profiles (name + crm_name) for display
   useEffect(() => {
@@ -227,13 +249,13 @@ export default function CoachingHub() {
     fetchProfiles();
   }, [allAgentIds]);
 
-  // Team quality average
-  const teamQualityAvg = useMemo(() => {
-    const agentsWithScores = Object.values(qualityScores).filter((s) => s.totalCalls > 0);
-    if (agentsWithScores.length === 0) return null;
-    const sum = agentsWithScores.reduce((acc, s) => acc + s.averageScore, 0);
-    return Math.round((sum / agentsWithScores.length) * 100) / 100;
-  }, [qualityScores]);
+  // Average quality from individual audit scores (per-ticket, not per-agent)
+  const auditQualityAvg = useMemo(() => {
+    const scores = Object.values(auditScores).filter((s): s is number => s != null);
+    if (scores.length === 0) return null;
+    const sum = scores.reduce((a, b) => a + b, 0);
+    return Math.round((sum / scores.length) * 100) / 100;
+  }, [auditScores]);
 
   const statusColors: Record<string, string> = {
     pending: 'bg-warning/10 text-warning border-warning/20',
@@ -273,9 +295,9 @@ export default function CoachingHub() {
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min
-                    {qualityScores[ticket.agent_id]?.totalCalls > 0 && (
-                      <span className={`ml-2 font-medium ${qualityScores[ticket.agent_id].averageScore >= 75 ? 'text-green-600' : qualityScores[ticket.agent_id].averageScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
-                        • Quality: {qualityScores[ticket.agent_id].averageScore.toFixed(1)}% ({qualityScores[ticket.agent_id].totalCalls} calls)
+                    {ticket.audit_id && auditScores[ticket.audit_id] != null && (
+                      <span className={`ml-2 font-medium ${auditScores[ticket.audit_id]! >= 75 ? 'text-green-600' : auditScores[ticket.audit_id]! >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                        • Quality: {auditScores[ticket.audit_id]!.toFixed(1)}%
                       </span>
                     )}
                   </p>
@@ -553,14 +575,14 @@ export default function CoachingHub() {
         </Card>
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Monthly Quality Avg</CardTitle>
+            <CardTitle className="text-sm font-medium">Avg Audit Score</CardTitle>
             <BarChart3 className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${teamQualityAvg !== null ? (teamQualityAvg >= 75 ? 'text-green-600' : teamQualityAvg >= 50 ? 'text-yellow-600' : 'text-red-600') : 'text-muted-foreground'}`}>
-              {teamQualityAvg !== null ? `${teamQualityAvg.toFixed(1)}%` : 'N/A'}
+            <div className={`text-2xl font-bold ${auditQualityAvg !== null ? (auditQualityAvg >= 75 ? 'text-green-600' : auditQualityAvg >= 50 ? 'text-yellow-600' : 'text-red-600') : 'text-muted-foreground'}`}>
+              {auditQualityAvg !== null ? `${auditQualityAvg.toFixed(1)}%` : 'N/A'}
             </div>
-            <p className="text-xs text-muted-foreground">Sum of scores / monitored calls</p>
+            <p className="text-xs text-muted-foreground">Across monitored calls</p>
           </CardContent>
         </Card>
       </div>
