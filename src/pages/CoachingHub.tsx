@@ -575,14 +575,14 @@ export default function CoachingHub() {
         </Card>
         <Card className="shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Monthly Quality Avg</CardTitle>
+            <CardTitle className="text-sm font-medium">Avg Audit Score</CardTitle>
             <BarChart3 className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${teamQualityAvg !== null ? (teamQualityAvg >= 75 ? 'text-green-600' : teamQualityAvg >= 50 ? 'text-yellow-600' : 'text-red-600') : 'text-muted-foreground'}`}>
-              {teamQualityAvg !== null ? `${teamQualityAvg.toFixed(1)}%` : 'N/A'}
+            <div className={`text-2xl font-bold ${auditQualityAvg !== null ? (auditQualityAvg >= 75 ? 'text-green-600' : auditQualityAvg >= 50 ? 'text-yellow-600' : 'text-red-600') : 'text-muted-foreground'}`}>
+              {auditQualityAvg !== null ? `${auditQualityAvg.toFixed(1)}%` : 'N/A'}
             </div>
-            <p className="text-xs text-muted-foreground">Sum of scores / monitored calls</p>
+            <p className="text-xs text-muted-foreground">Across monitored calls</p>
           </CardContent>
         </Card>
       </div>
