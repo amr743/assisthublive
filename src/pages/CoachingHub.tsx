@@ -198,14 +198,36 @@ export default function CoachingHub() {
   const completedCount = myHistoryTickets.length;
   const totalMinutes = myActiveTickets.reduce((sum, t) => sum + (t.coaching_minutes || 0), 0);
 
-  // Collect unique agent IDs from all tickets for quality score lookup
+  // Collect unique agent IDs from all tickets for profile lookup
   const allAgentIds = useMemo(() => {
     const ids = new Set<string>();
     [...myTickets, ...teamTickets].forEach((t) => ids.add(t.agent_id));
     return Array.from(ids);
   }, [myTickets, teamTickets]);
 
-  const { scores: qualityScores, isLoading: isQualityLoading } = useMultiAgentQualityScores(allAgentIds);
+  // Batch-fetch individual audit scores for each ticket's specific call
+  const [auditScores, setAuditScores] = useState<Record<string, number | null>>({});
+  useEffect(() => {
+    const allTickets = [...myTickets, ...teamTickets];
+    const auditIds = allTickets.map(t => t.audit_id).filter(Boolean) as string[];
+    if (auditIds.length === 0) return;
+
+    const fetchAuditScores = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('call_audits')
+          .select('id, overall_score')
+          .in('id', auditIds);
+        if (error) throw error;
+        const map: Record<string, number | null> = {};
+        (data || []).forEach((row: any) => { map[row.id] = row.overall_score; });
+        setAuditScores(map);
+      } catch (err) {
+        console.error('Error fetching audit scores:', err);
+      }
+    };
+    fetchAuditScores();
+  }, [myTickets, teamTickets]);
 
   // Fetch agent profiles (name + crm_name) for display
   useEffect(() => {
