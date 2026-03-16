@@ -295,9 +295,9 @@ export default function CoachingHub() {
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min
-                    {qualityScores[ticket.agent_id]?.totalCalls > 0 && (
-                      <span className={`ml-2 font-medium ${qualityScores[ticket.agent_id].averageScore >= 75 ? 'text-green-600' : qualityScores[ticket.agent_id].averageScore >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
-                        • Quality: {qualityScores[ticket.agent_id].averageScore.toFixed(1)}% ({qualityScores[ticket.agent_id].totalCalls} calls)
+                    {ticket.audit_id && auditScores[ticket.audit_id] != null && (
+                      <span className={`ml-2 font-medium ${auditScores[ticket.audit_id]! >= 75 ? 'text-green-600' : auditScores[ticket.audit_id]! >= 50 ? 'text-yellow-600' : 'text-red-600'}`}>
+                        • Quality: {auditScores[ticket.audit_id]!.toFixed(1)}%
                       </span>
                     )}
                   </p>
