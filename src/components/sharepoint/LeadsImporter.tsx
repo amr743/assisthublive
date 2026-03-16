@@ -233,6 +233,7 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       class_consumption_total: toNumber(findValue(row, [
         'totalnumberofcards', 'Total number of cards',
         'classconsumptiontotal', 'class_consumption_total', 'totalconsumption',
+        'Total cards now', 'totalcardsnow',
       ])),
       pool_category: poolCategory,
       registration_date: registrationDate,
