@@ -271,16 +271,23 @@ export function CCLeadsImporter() {
     for (let i = 0; i < allParsedData.length; i += batchSize) {
       const batch = allParsedData.slice(i, i + batchSize);
       try {
-        const upsertRows = batch.map(lead => ({
-          student_id: lead.student_id,
-          cm_name: lead.cm_name,
-          team_name: lead.team_name,
-          class_consumption_this_month: lead.class_consumption_this_month,
-          class_consumption_last_month: lead.class_consumption_last_month ?? 0,
-          class_consumption_total: lead.class_consumption_total ?? 0,
-          import_date: new Date().toISOString().split('T')[0],
-          updated_at: new Date().toISOString(),
-        } as any));
+        const upsertRows = batch.map(lead => {
+          const row: Record<string, any> = {
+            student_id: lead.student_id,
+            cm_name: lead.cm_name,
+            team_name: lead.team_name,
+            class_consumption_this_month: lead.class_consumption_this_month,
+            class_consumption_last_month: lead.class_consumption_last_month ?? 0,
+            class_consumption_total: lead.class_consumption_total ?? 0,
+            import_date: new Date().toISOString().split('T')[0],
+            updated_at: new Date().toISOString(),
+          };
+          if (lead.student_name) row.student_name = lead.student_name;
+          if (lead.registration_date) row.registration_date = lead.registration_date;
+          if (lead.pool_category && lead.pool_category !== 'UNKNOWN') row.pool_category = lead.pool_category;
+          if (lead.student_level) row.student_level = lead.student_level;
+          return row;
+        });
 
         const { error } = await supabase
           .from('leads_database')
