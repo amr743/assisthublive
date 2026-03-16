@@ -313,19 +313,11 @@ export function LeadsImporter() {
       return;
     }
 
-    // Detect CC-only file format: has CC This Month but no Last Month column
-    const normalizedHeaders = parsed.rawHeaders.map(h => normalize(h));
-    const hasCCThisMonth = normalizedHeaders.some(h => h.includes('ccthismonth') || (h.includes('thismonth') && h.includes('class')));
-    const hasLastMonth = normalizedHeaders.some(h => h.includes('lastmonth'));
-    const ccOnly = hasCCThisMonth && !hasLastMonth;
-    setIsCCOnlyFile(ccOnly);
-
     setPreviewData(leads.slice(0, 10));
     setAllParsedData(leads);
     setRawHeaders(parsed.rawHeaders);
     setParseError(null);
-    const ccLabel = ccOnly ? ' (CC-only format — last month will be rotated)' : '';
-    toast.success(`Parsed ${leads.length} leads from ${parsed.fileType.toUpperCase()} file.${ccLabel} Ready to import.`);
+    toast.success(`Parsed ${leads.length} leads from ${parsed.fileType.toUpperCase()} file. Ready to import.`);
   }, [parseFile]);
 
   const handleImport = async () => {
