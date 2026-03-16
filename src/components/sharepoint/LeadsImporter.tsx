@@ -220,11 +220,13 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
         'cmname', 'cm_name', 'crm', 'crmname', 'agent',
         'thelastcurrentnameofthelpassigned',
         'lpemployee', 'lpname',
+        'CM',
       ]),
       team_name: findValue(row, [
         'lastcurrentassignedlpemployeegroupname',
         'The last (current) assigned LP employee group name',
         'teamname', 'team_name', 'team',
+        'CM Team', 'cmteam',
       ]),
       class_consumption_this_month: consumption,
       class_consumption_last_month: consumptionLastMonth,
