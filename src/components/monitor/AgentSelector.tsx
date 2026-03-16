@@ -59,7 +59,7 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
         <SelectContent>
           {agents.map((agent) => (
             <SelectItem key={agent.user_id} value={agent.user_id}>
-              {agent.name} ({agent.email})
+              {agent.name}{agent.crm_name ? ` (${agent.crm_name})` : ''} — {agent.email}
             </SelectItem>
           ))}
         </SelectContent>
