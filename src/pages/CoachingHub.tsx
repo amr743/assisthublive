@@ -207,6 +207,26 @@ export default function CoachingHub() {
 
   const { scores: qualityScores, isLoading: isQualityLoading } = useMultiAgentQualityScores(allAgentIds);
 
+  // Fetch agent profiles (name + crm_name) for display
+  useEffect(() => {
+    if (allAgentIds.length === 0) return;
+    const fetchProfiles = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('user_id, name, crm_name')
+          .in('user_id', allAgentIds);
+        if (error) throw error;
+        const map: Record<string, AgentProfile> = {};
+        (data || []).forEach((p: any) => { map[p.user_id] = p; });
+        setAgentProfiles(map);
+      } catch (err) {
+        console.error('Error fetching agent profiles:', err);
+      }
+    };
+    fetchProfiles();
+  }, [allAgentIds]);
+
   // Team quality average
   const teamQualityAvg = useMemo(() => {
     const agentsWithScores = Object.values(qualityScores).filter((s) => s.totalCalls > 0);
