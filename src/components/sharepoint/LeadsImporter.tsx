@@ -273,7 +273,6 @@ export function LeadsImporter() {
   const [fileName, setFileName] = useState('');
   const [showHeaders, setShowHeaders] = useState(false);
   const [rawHeaders, setRawHeaders] = useState<string[]>([]);
-  const [isCCOnlyFile, setIsCCOnlyFile] = useState(false);
   const { parseFile, diagnostics, isParsing } = useFileParser();
 
   const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
