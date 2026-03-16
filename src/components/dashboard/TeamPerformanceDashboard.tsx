@@ -46,9 +46,10 @@ export function TeamPerformanceDashboard() {
   // Compute avgIUR from dprData (IUR is stored in dpr_reports, not agent_metrics)
   useEffect(() => {
     if (dprData.length > 0) {
-      const iurValues = dprData.map(d => d.iur_class_coverage_rate || d.iur_achievement_pct || 0);
-      const avg = iurValues.reduce((sum, v) => sum + v, 0) / iurValues.length;
-      setMetrics(prev => ({ ...prev, avgIUR: Math.round(avg) }));
+      const totalStudents = dprData.reduce((sum, d) => sum + (d.iur_total_students || 0), 0);
+      const attendedStudents = dprData.reduce((sum, d) => sum + (d.iur_attended_students || 0), 0);
+      const weightedIUR = totalStudents > 0 ? (attendedStudents / totalStudents) * 100 : 0;
+      setMetrics(prev => ({ ...prev, avgIUR: Math.round(weightedIUR), iurTotalStudents: totalStudents, iurAttendedStudents: attendedStudents }));
     }
   }, [dprData]);
 
