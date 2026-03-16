@@ -13,11 +13,15 @@ import { useFileParser } from '@/hooks/useFileParser';
 
 interface CCLeadRecord {
   student_id: string;
+  student_name?: string;
   cm_name?: string;
   team_name?: string;
   class_consumption_this_month: number;
   class_consumption_last_month?: number;
   class_consumption_total?: number;
+  registration_date?: string;
+  pool_category?: string;
+  student_level?: string;
 }
 
 interface CCImportResult {
