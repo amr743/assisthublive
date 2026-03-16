@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Database, FileText, Upload, Download, Lock, Users, HardDrive, RefreshCw } from 'lucide-react';
 import { LeadsImporter } from '@/components/sharepoint/LeadsImporter';
+import { CCLeadsImporter } from '@/components/sharepoint/CCLeadsImporter';
 import { IURImporter } from '@/components/sharepoint/IURImporter';
 import { IURSlotsImporter } from '@/components/sharepoint/IURSlotsImporter';
 import { ReferralImporter } from '@/components/sharepoint/ReferralImporter';
