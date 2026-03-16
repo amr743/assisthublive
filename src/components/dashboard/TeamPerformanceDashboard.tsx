@@ -172,7 +172,7 @@ export function TeamPerformanceDashboard() {
         totalAgents: total, avgClassConsumption: Math.round(avgClass), avgReferrals: Math.round(avgReferrals),
         avgQualityScore: Math.round(avgQuality), avgSOPScore: Math.round(avgSOP),
         totalLeads, totalReferralsAchieved: totalReferrals, totalAudits: audits?.length || 0,
-        avgIUR: Math.round(avgIUR),
+        avgIUR: Math.round(avgIUR), iurTotalStudents: 0, iurAttendedStudents: 0,
       });
       setTeamAgentIds(metricsData.map(m => m.user_id));
     }
