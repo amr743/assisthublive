@@ -265,9 +265,11 @@ export default function CoachingHub() {
                 ) : (
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 )}
-                <div className="text-left">
+                 <div className="text-left">
                   <p className="font-medium text-sm">
-                    Coaching Session - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
+                    {agentProfiles[ticket.agent_id]
+                      ? `${agentProfiles[ticket.agent_id].name}${agentProfiles[ticket.agent_id].crm_name ? ` (${agentProfiles[ticket.agent_id].crm_name})` : ''}`
+                      : `Coaching Session`} - {format(new Date(ticket.created_at), 'MMM d, yyyy')}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {(Array.isArray(ticket.coaching_points) ? ticket.coaching_points.length : 0)} points • {ticket.coaching_minutes || 0} min
