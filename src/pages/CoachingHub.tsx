@@ -31,6 +31,12 @@ interface CoachingTicket {
   closing_remark?: string | null;
 }
 
+interface AgentProfile {
+  user_id: string;
+  name: string;
+  crm_name: string | null;
+}
+
 const ACTIVE_STATUSES = ['pending', 'scheduled'];
 const HISTORY_STATUSES = ['coached', 'completed', 'closed'];
 
