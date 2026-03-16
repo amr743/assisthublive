@@ -21,6 +21,8 @@ interface TeamMetrics {
   totalReferralsAchieved: number;
   totalAudits: number;
   avgIUR: number;
+  iurTotalStudents: number;
+  iurAttendedStudents: number;
 }
 
 export function TeamPerformanceDashboard() {
@@ -28,6 +30,7 @@ export function TeamPerformanceDashboard() {
   const [metrics, setMetrics] = useState<TeamMetrics>({
     totalAgents: 0, avgClassConsumption: 0, avgReferrals: 0, avgQualityScore: 0,
     avgSOPScore: 0, totalLeads: 0, totalReferralsAchieved: 0, totalAudits: 0, avgIUR: 0,
+    iurTotalStudents: 0, iurAttendedStudents: 0,
   });
   const [agentData, setAgentData] = useState<any[]>([]);
   const [teamAgentIds, setTeamAgentIds] = useState<string[]>([]);
@@ -43,9 +46,10 @@ export function TeamPerformanceDashboard() {
   // Compute avgIUR from dprData (IUR is stored in dpr_reports, not agent_metrics)
   useEffect(() => {
     if (dprData.length > 0) {
-      const iurValues = dprData.map(d => d.iur_class_coverage_rate || d.iur_achievement_pct || 0);
-      const avg = iurValues.reduce((sum, v) => sum + v, 0) / iurValues.length;
-      setMetrics(prev => ({ ...prev, avgIUR: Math.round(avg) }));
+      const totalStudents = dprData.reduce((sum, d) => sum + (d.iur_total_students || 0), 0);
+      const attendedStudents = dprData.reduce((sum, d) => sum + (d.iur_attended_students || 0), 0);
+      const weightedIUR = totalStudents > 0 ? (attendedStudents / totalStudents) * 100 : 0;
+      setMetrics(prev => ({ ...prev, avgIUR: Math.round(weightedIUR), iurTotalStudents: totalStudents, iurAttendedStudents: attendedStudents }));
     }
   }, [dprData]);
 
@@ -168,7 +172,7 @@ export function TeamPerformanceDashboard() {
         totalAgents: total, avgClassConsumption: Math.round(avgClass), avgReferrals: Math.round(avgReferrals),
         avgQualityScore: Math.round(avgQuality), avgSOPScore: Math.round(avgSOP),
         totalLeads, totalReferralsAchieved: totalReferrals, totalAudits: audits?.length || 0,
-        avgIUR: Math.round(avgIUR),
+        avgIUR: Math.round(avgIUR), iurTotalStudents: 0, iurAttendedStudents: 0,
       });
       setTeamAgentIds(metricsData.map(m => m.user_id));
     }
@@ -254,7 +258,7 @@ export function TeamPerformanceDashboard() {
           </CardHeader>
           <CardContent>
             <div className={`text-2xl font-bold ${getScoreColor(metrics.avgIUR, 40)}`}>{metrics.avgIUR}%</div>
-            <p className="text-xs text-muted-foreground mt-1">Click for breakdown</p>
+            <p className="text-xs text-muted-foreground mt-1">{metrics.iurAttendedStudents} / {metrics.iurTotalStudents} students covered</p>
           </CardContent>
         </Card>
 
