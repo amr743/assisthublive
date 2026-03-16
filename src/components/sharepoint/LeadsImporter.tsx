@@ -346,37 +346,6 @@ export function LeadsImporter() {
     const batchSize = 200;
     const importBatchId = crypto.randomUUID();
 
-    // Phase 0: If CC-only file, rotate existing "this month" → "last month"
-    let existingConsumptionMap: Record<string, number> = {};
-    if (isCCOnlyFile) {
-      setProgressLabel('Rotating last month consumption...');
-      try {
-        const studentIds = allParsedData.map(l => l.student_id);
-        // Fetch existing class_consumption_this_month for all students in batches
-        for (let i = 0; i < studentIds.length; i += 500) {
-          const batch = studentIds.slice(i, i + 500);
-          const { data } = await supabase
-            .from('leads_database')
-            .select('student_id, class_consumption_this_month')
-            .in('student_id', batch);
-          if (data) {
-            for (const row of data) {
-              existingConsumptionMap[row.student_id] = row.class_consumption_this_month ?? 0;
-            }
-          }
-        }
-        // Apply rotation: set each lead's last_month to the previously stored this_month
-        for (const lead of allParsedData) {
-          if (existingConsumptionMap[lead.student_id] !== undefined) {
-            lead.class_consumption_last_month = existingConsumptionMap[lead.student_id];
-          }
-        }
-        console.log(`[LeadsImporter] CC rotation: rotated ${Object.keys(existingConsumptionMap).length} existing records`);
-      } catch (err: any) {
-        console.error('[LeadsImporter] CC rotation error:', err.message);
-      }
-    }
-
     // Phase 1: Import leads into leads_database (true batch upserts)
     setProgressLabel('Importing leads...');
     for (let i = 0; i < allParsedData.length; i += batchSize) {

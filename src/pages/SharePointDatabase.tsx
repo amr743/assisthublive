@@ -215,12 +215,16 @@ export default function SharePointDatabase() {
             <Tabs defaultValue="leads" className="space-y-4">
               <TabsList>
                 <TabsTrigger value="leads">Leads Database</TabsTrigger>
+                <TabsTrigger value="cc-leads">CC Leads Update</TabsTrigger>
                 <TabsTrigger value="iur">IUR Report</TabsTrigger>
                 <TabsTrigger value="iur-slots">IUR Slots</TabsTrigger>
                 <TabsTrigger value="referral">Referral Report</TabsTrigger>
               </TabsList>
               <TabsContent value="leads">
                 <LeadsImporter />
+              </TabsContent>
+              <TabsContent value="cc-leads">
+                <CCLeadsImporter />
               </TabsContent>
               <TabsContent value="iur">
                 <IURImporter />
