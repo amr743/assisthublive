@@ -51,6 +51,7 @@ export default function CoachingHub() {
   const [closingRemarks, setClosingRemarks] = useState<Record<string, string>>({});
   const [isClosing, setIsClosing] = useState<string | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<string>('active');
+  const [agentProfiles, setAgentProfiles] = useState<Record<string, AgentProfile>>({});
 
   // Role-based access logic
   const isAgentOrTrainee = ['agent', 'trainee'].includes(role);
