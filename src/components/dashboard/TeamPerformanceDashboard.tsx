@@ -30,6 +30,7 @@ export function TeamPerformanceDashboard() {
   const [metrics, setMetrics] = useState<TeamMetrics>({
     totalAgents: 0, avgClassConsumption: 0, avgReferrals: 0, avgQualityScore: 0,
     avgSOPScore: 0, totalLeads: 0, totalReferralsAchieved: 0, totalAudits: 0, avgIUR: 0,
+    iurTotalStudents: 0, iurAttendedStudents: 0,
   });
   const [agentData, setAgentData] = useState<any[]>([]);
   const [teamAgentIds, setTeamAgentIds] = useState<string[]>([]);
