@@ -17,6 +17,7 @@ interface CoachingTicketTabProps {
   auditData: {
     agentId: string;
     agentName: string;
+    agentCrmName?: string;
     analysis: any;
     overallScore: number;
     audioUrl?: string;

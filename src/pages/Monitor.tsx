@@ -196,6 +196,7 @@ export default function Monitor() {
               auditData={{
                 agentId: auditData.agentId,
                 agentName: auditData.agentName,
+                agentCrmName: auditData.agentCrmName,
                 analysis: auditData.analysis,
                 overallScore: calculateOverallScore(),
                 audioUrl: auditData.audioUrl,
