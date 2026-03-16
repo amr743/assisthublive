@@ -1,58 +1,54 @@
 
 
-# Plan: Separate Import Section for Class Consumption Leads File
+# Update Task Cards to Show Start/End Times and Correct Status Labels
 
-## Problem
+## What Changes
 
-Currently there's a single "Leads Database" importer that handles both file formats. The full-replacement strategy (which deletes leads not in the uploaded file) means importing the compact CC leads file would wipe out all leads not present in that file. The two files serve different purposes:
+### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
 
-1. **Leads Database (full file)** — complete lead roster with all fields, uses full-replacement strategy
-2. **Class Consumption Leads (CC file)** — lightweight update with only CC This Month, CM, and Team; should **update-only** without deleting leads
+Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
 
-## Changes
+**New status logic:**
+- Compute `endTime = scheduled_time + estimated_duration_minutes`
+- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
+- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
+- **Overdue**: Task is NOT completed AND current time > endTime. 
+- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
 
-### 1. Create `CCLeadsImporter.tsx` component
-**File: `src/components/sharepoint/CCLeadsImporter.tsx`**
+**Files to change:**
 
-A new importer component specifically for the CC leads file that:
-- Reuses the same `parseExcelData` parsing logic (extracted or duplicated)
-- **Does NOT delete** stale leads or orphan customers (update-only mode)
-- Rotates existing `class_consumption_this_month` → `class_consumption_last_month` before writing new values
-- Upserts into `leads_database` with only: `student_id`, `cm_name`, `team_name`, `class_consumption_this_month`, `class_consumption_last_month`, `class_consumption_total`
-- Syncs updated consumption values to `customers` table
-- Has its own UI card with appropriate description ("Update class consumption from the monthly CC report")
-- Shows preview with CC-specific columns (ID, CM, CC This Month, rotated Last Month)
+| File | Change |
+|------|--------|
+| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
+| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
+| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
 
-### 2. Update `LeadsImporter.tsx`
-- Remove the CC-only detection and rotation logic (Phase 0) since that's now handled by the dedicated importer
-- Keep as the full-replacement importer for the complete leads database file
+### 2. Detailed changes in Planner.tsx
 
-### 3. Add new tab in SharePoint import section
-**File: `src/pages/SharePointDatabase.tsx`**
+**In `fetchTodaysPlan` (around line 262-270):**
+Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
+- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
+- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
 
-Add a "CC Leads Update" tab between "Leads Database" and "IUR Report":
-```
-<TabsTrigger value="cc-leads">CC Leads Update</TabsTrigger>
-<TabsContent value="cc-leads">
-  <CCLeadsImporter />
-</TabsContent>
-```
+**In `renderTaskCard` (around line 887-1038):**
+- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
+- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
+- Remove the standalone duration display since start-end already implies it
 
-## Key difference between the two importers
+**In `fetchTeamPlans` (around line 358-371):**
+Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
 
-| Feature | Leads Database | CC Leads Update |
-|---|---|---|
-| File format | Full (15+ columns) | Compact (7 columns) |
-| Strategy | Full replacement | Update only |
-| Deletes stale leads | Yes | No |
-| Deletes orphan profiles | Yes | No |
-| Rotates CC last month | No | Yes |
-| Creates new leads | Yes | Yes (upsert) |
+### 3. PlannerCalendar.tsx
 
-## Files changed
-- `src/components/sharepoint/CCLeadsImporter.tsx` (new)
-- `src/components/sharepoint/LeadsImporter.tsx` (remove CC rotation logic)
-- `src/pages/SharePointDatabase.tsx` (add new tab)
+- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
+- Apply the same two-badge system for Past Due and Overdue
 
-No database changes needed.
+### 4. ActiveTaskCard.tsx
+
+- Show end time computed from `scheduled_time + estimated_duration_minutes`
+- Apply the same Past Due / Overdue badge logic
+
+### Task interface update
+
+Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
 
