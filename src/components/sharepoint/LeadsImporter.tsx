@@ -110,6 +110,8 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       'class_consumption_this_month',
       'Class consumption this month',
       'consumption this month',
+      'CC This Month',
+      'ccthismonth',
     ]));
 
     // Expanded variants for class_consumption_last_month
