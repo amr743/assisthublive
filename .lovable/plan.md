@@ -1,54 +1,38 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+# Plan: Add Pool Logic and Last Month Consumption to CC Leads Importer
 
-## What Changes
+## Problem
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+The CC Leads importer (`CCLeadsImporter.tsx`) currently:
+- Does NOT parse or store `registration_date` or `pool_category`
+- Does NOT sync `pool_category`, `registration_date`, or `student_level` to the `customers` table
+- Only syncs `class_consumption_pct` and `class_consumption_last_month` to customers
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+The full Leads importer syncs these additional fields. Both importers should produce the same customer-facing data so the My Customers page reflects pools and consumption correctly regardless of which file was imported.
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+## Changes
 
-**Files to change:**
+### File: `src/components/sharepoint/CCLeadsImporter.tsx`
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+**1. Expand `CCLeadRecord` interface** — add `registration_date`, `pool_category`, `student_name`, `student_level` fields.
 
-### 2. Detailed changes in Planner.tsx
+**2. Expand `parseCCData` column matching** — add detection for:
+- `registration_date` / `Registration Date` / `regdate` (with the same multi-format date parser from LeadsImporter)
+- `student_name` / `Student Name` / `name`
+- `student_level` / `Student level` / `level`
+- Compute `pool_category` from `registration_date` using the same `computePool` logic
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+**3. Update Phase 2 upsert rows** — include `pool_category`, `registration_date`, `student_name`, `student_level` when available (skip nulls to avoid overwriting existing data).
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
+**4. Update Phase 3 customer sync** — sync `pool_category`, `registration_date`, and `student_level` to the `customers` table (matching the full importer's Phase 1b logic at lines 399-407).
 
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+### Summary
 
-### 3. PlannerCalendar.tsx
+This ensures that importing *either* file produces the same result on the My Customers page: correct pool badges, consumption this/last month, and registration data.
 
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
+### Files changed
+- `src/components/sharepoint/CCLeadsImporter.tsx`
 
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+No database changes needed.
 
