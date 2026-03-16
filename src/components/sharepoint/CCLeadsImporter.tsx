@@ -310,16 +310,20 @@ export function CCLeadsImporter() {
     setProgressLabel('Syncing customer profiles...');
     for (let i = 0; i < allParsedData.length; i += batchSize) {
       const batch = allParsedData.slice(i, i + batchSize);
-      const promises = batch.map(lead =>
-        supabase
+      const promises = batch.map(lead => {
+        const updateData: Record<string, any> = {
+          class_consumption_pct: lead.class_consumption_this_month ?? 0,
+          class_consumption_last_month: lead.class_consumption_last_month ?? 0,
+          updated_at: new Date().toISOString(),
+        };
+        if (lead.pool_category && lead.pool_category !== 'UNKNOWN') updateData.pool_category = lead.pool_category;
+        if (lead.registration_date) updateData.registration_date = lead.registration_date;
+        if (lead.student_level) updateData.student_level = lead.student_level;
+        return supabase
           .from('customers')
-          .update({
-            class_consumption_pct: lead.class_consumption_this_month ?? 0,
-            class_consumption_last_month: lead.class_consumption_last_month ?? 0,
-            updated_at: new Date().toISOString(),
-          } as any)
-          .eq('student_id', lead.student_id)
-      );
+          .update(updateData as any)
+          .eq('student_id', lead.student_id);
+      });
       const results = await Promise.all(promises);
       importResult.customersUpdated += results.filter(r => !r.error).length;
       setProgress(60 + Math.round(((i + batch.length) / allParsedData.length) * 30));
