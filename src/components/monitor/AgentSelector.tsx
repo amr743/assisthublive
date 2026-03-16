@@ -26,7 +26,7 @@ export function AgentSelector({ value, onChange }: AgentSelectorProps) {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, user_id, name, email')
+          .select('id, user_id, name, email, crm_name')
           .order('name');
 
         if (error) throw error;
