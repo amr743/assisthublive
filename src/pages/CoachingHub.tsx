@@ -249,13 +249,13 @@ export default function CoachingHub() {
     fetchProfiles();
   }, [allAgentIds]);
 
-  // Team quality average
-  const teamQualityAvg = useMemo(() => {
-    const agentsWithScores = Object.values(qualityScores).filter((s) => s.totalCalls > 0);
-    if (agentsWithScores.length === 0) return null;
-    const sum = agentsWithScores.reduce((acc, s) => acc + s.averageScore, 0);
-    return Math.round((sum / agentsWithScores.length) * 100) / 100;
-  }, [qualityScores]);
+  // Average quality from individual audit scores (per-ticket, not per-agent)
+  const auditQualityAvg = useMemo(() => {
+    const scores = Object.values(auditScores).filter((s): s is number => s != null);
+    if (scores.length === 0) return null;
+    const sum = scores.reduce((a, b) => a + b, 0);
+    return Math.round((sum / scores.length) * 100) / 100;
+  }, [auditScores]);
 
   const statusColors: Record<string, string> = {
     pending: 'bg-warning/10 text-warning border-warning/20',
