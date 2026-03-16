@@ -30,6 +30,7 @@ export default function Monitor() {
     audioStoragePath: '',
     agentId: '',
     agentName: '',
+    agentCrmName: '',
     studentId: '',
     studentName: '',
     customerId: null as string | null,
