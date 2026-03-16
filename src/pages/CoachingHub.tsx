@@ -14,7 +14,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { MiroBoardViewer } from '@/components/coaching/MiroBoardViewer';
 import { useAuditLog } from '@/hooks/useAuditLog';
-import { useMultiAgentQualityScores } from '@/hooks/useAgentQualityScore';
+
 
 interface CoachingTicket {
   id: string;
