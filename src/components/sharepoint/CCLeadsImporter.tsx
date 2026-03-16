@@ -72,31 +72,89 @@ const isKnownCCHeader = (header: string) => {
   return CC_FIELD_PATTERNS.some(p => n.includes(p));
 };
 
+function parseRegistrationDate(row: Record<string, any>): string | undefined {
+  const regDateRaw = findValue(row, [
+    'registrationdate', 'registration_date', 'reg_date', 'Registration Date',
+    'registerdate', 'register_date', 'regdate',
+  ]);
+  if (!regDateRaw) return undefined;
+
+  let d: Date | null = null;
+  const rawStr = String(regDateRaw).trim();
+
+  // Excel serial number
+  if (!isNaN(Number(rawStr)) && Number(rawStr) > 1000) {
+    const serial = Number(rawStr);
+    d = new Date(Math.round((serial - 25569) * 86400 * 1000));
+  }
+  if (!d || isNaN(d.getTime())) {
+    const ymdMatch = rawStr.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+    if (ymdMatch) d = new Date(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3]));
+  }
+  if (!d || isNaN(d.getTime())) {
+    const ddmmMatch = rawStr.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+    if (ddmmMatch) d = new Date(Number(ddmmMatch[3]), Number(ddmmMatch[2]) - 1, Number(ddmmMatch[1]));
+  }
+  if (!d || isNaN(d.getTime())) {
+    const mdyyMatch = rawStr.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{2})$/);
+    if (mdyyMatch) {
+      let year = Number(mdyyMatch[3]);
+      year = year >= 50 ? 1900 + year : 2000 + year;
+      d = new Date(year, Number(mdyyMatch[1]) - 1, Number(mdyyMatch[2]));
+    }
+  }
+  if (!d || isNaN(d.getTime())) d = new Date(regDateRaw);
+  if (d && !isNaN(d.getTime()) && d.getFullYear() > 1970) {
+    return d.toISOString().split('T')[0];
+  }
+  return undefined;
+}
+
+function computePool(regDate: string | undefined): string {
+  if (!regDate) return 'UNKNOWN';
+  const now = new Date();
+  const reg = new Date(regDate);
+  const monthsDiff = (now.getFullYear() * 12 + now.getMonth()) - (reg.getFullYear() * 12 + reg.getMonth());
+  if (monthsDiff === 0) return 'M0';
+  if (monthsDiff === 1) return 'M1';
+  if (monthsDiff === 2) return 'UPGRADE';
+  return 'PERIOD';
+}
+
 function parseCCData(data: Record<string, any>[]): CCLeadRecord[] {
   if (data.length > 0) {
     console.log('[CCLeadsImporter] Raw headers:', Object.keys(data[0]));
   }
 
-  return data.map(row => ({
-    student_id: String(findValue(row, ['studentid', 'student_id', 'id', 'sid', 'Student ID']) || '').trim(),
-    cm_name: findValue(row, [
-      'CM', 'cmname', 'cm_name', 'crm', 'crmname',
-      'lpemployee', 'lpname',
-      'thelastcurrentnameofthelpemployeeassigned',
-    ]),
-    team_name: findValue(row, [
-      'CM Team', 'cmteam', 'teamname', 'team_name', 'team',
-      'lastcurrentassignedlpemployeegroupname',
-    ]),
-    class_consumption_this_month: toNumber(findValue(row, [
-      'CC This Month', 'ccthismonth',
-      'classconsumptionthismonth', 'class_consumption_this_month',
-    ])),
-    class_consumption_total: toNumber(findValue(row, [
-      'Total cards now', 'totalcardsnow',
-      'totalnumberofcards', 'classconsumptiontotal',
-    ])),
-  })).filter(lead => lead.student_id);
+  return data.map(row => {
+    const registrationDate = parseRegistrationDate(row);
+    const poolCategory = computePool(registrationDate);
+
+    return {
+      student_id: String(findValue(row, ['studentid', 'student_id', 'id', 'sid', 'Student ID']) || '').trim(),
+      student_name: findValue(row, ['studentname', 'student_name', 'name', 'Student Name']),
+      cm_name: findValue(row, [
+        'CM', 'cmname', 'cm_name', 'crm', 'crmname',
+        'lpemployee', 'lpname',
+        'thelastcurrentnameofthelpemployeeassigned',
+      ]),
+      team_name: findValue(row, [
+        'CM Team', 'cmteam', 'teamname', 'team_name', 'team',
+        'lastcurrentassignedlpemployeegroupname',
+      ]),
+      class_consumption_this_month: toNumber(findValue(row, [
+        'CC This Month', 'ccthismonth',
+        'classconsumptionthismonth', 'class_consumption_this_month',
+      ])),
+      class_consumption_total: toNumber(findValue(row, [
+        'Total cards now', 'totalcardsnow',
+        'totalnumberofcards', 'classconsumptiontotal',
+      ])),
+      registration_date: registrationDate,
+      pool_category: poolCategory,
+      student_level: findValue(row, ['studentlevel', 'student_level', 'level', 'Student level']),
+    };
+  }).filter(lead => lead.student_id);
 }
 
 export function CCLeadsImporter() {
