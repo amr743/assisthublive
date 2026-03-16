@@ -80,6 +80,7 @@ const KNOWN_FIELD_PATTERNS = [
   'studentid', 'studentname', 'studentlevel', 'classconsumption', 'totalnumberofcards',
   'cmname', 'crmname', 'lpemployee', 'teamname', 'followup', 'lastcontact', 'lplastnotetime',
   'poolcategory', 'lastmonth', 'thismonth', 'registrationdate', 'regdate',
+  'ccthismonth', 'cm', 'cmteam', 'totalcardsnow', 'cardonsystem', 'prebooked', 'id',
 ];
 
 const isKnownHeader = (header: string) => {
