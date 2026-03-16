@@ -21,6 +21,8 @@ interface TeamMetrics {
   totalReferralsAchieved: number;
   totalAudits: number;
   avgIUR: number;
+  iurTotalStudents: number;
+  iurAttendedStudents: number;
 }
 
 export function TeamPerformanceDashboard() {
