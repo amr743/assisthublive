@@ -289,6 +289,7 @@ export function LeadsImporter() {
     setFileName(file.name);
     setRawHeaders([]);
     setShowHeaders(false);
+    setIsCCOnlyFile(false);
 
     const parsed = await parseFile(file);
 
