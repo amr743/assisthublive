@@ -80,6 +80,7 @@ const KNOWN_FIELD_PATTERNS = [
   'studentid', 'studentname', 'studentlevel', 'classconsumption', 'totalnumberofcards',
   'cmname', 'crmname', 'lpemployee', 'teamname', 'followup', 'lastcontact', 'lplastnotetime',
   'poolcategory', 'lastmonth', 'thismonth', 'registrationdate', 'regdate',
+  'ccthismonth', 'cm', 'cmteam', 'totalcardsnow', 'cardonsystem', 'prebooked', 'id',
 ];
 
 const isKnownHeader = (header: string) => {
@@ -109,6 +110,8 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
       'class_consumption_this_month',
       'Class consumption this month',
       'consumption this month',
+      'CC This Month',
+      'ccthismonth',
     ]));
 
     // Expanded variants for class_consumption_last_month
@@ -217,17 +220,20 @@ function parseExcelData(data: Record<string, any>[]): LeadRecord[] {
         'cmname', 'cm_name', 'crm', 'crmname', 'agent',
         'thelastcurrentnameofthelpassigned',
         'lpemployee', 'lpname',
+        'CM',
       ]),
       team_name: findValue(row, [
         'lastcurrentassignedlpemployeegroupname',
         'The last (current) assigned LP employee group name',
         'teamname', 'team_name', 'team',
+        'CM Team', 'cmteam',
       ]),
       class_consumption_this_month: consumption,
       class_consumption_last_month: consumptionLastMonth,
       class_consumption_total: toNumber(findValue(row, [
         'totalnumberofcards', 'Total number of cards',
         'classconsumptiontotal', 'class_consumption_total', 'totalconsumption',
+        'Total cards now', 'totalcardsnow',
       ])),
       pool_category: poolCategory,
       registration_date: registrationDate,
@@ -267,6 +273,7 @@ export function LeadsImporter() {
   const [fileName, setFileName] = useState('');
   const [showHeaders, setShowHeaders] = useState(false);
   const [rawHeaders, setRawHeaders] = useState<string[]>([]);
+  const [isCCOnlyFile, setIsCCOnlyFile] = useState(false);
   const { parseFile, diagnostics, isParsing } = useFileParser();
 
   const handleFileUpload = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -282,6 +289,7 @@ export function LeadsImporter() {
     setFileName(file.name);
     setRawHeaders([]);
     setShowHeaders(false);
+    setIsCCOnlyFile(false);
 
     const parsed = await parseFile(file);
 
@@ -307,11 +315,19 @@ export function LeadsImporter() {
       return;
     }
 
+    // Detect CC-only file format: has CC This Month but no Last Month column
+    const normalizedHeaders = parsed.rawHeaders.map(h => normalize(h));
+    const hasCCThisMonth = normalizedHeaders.some(h => h.includes('ccthismonth') || (h.includes('thismonth') && h.includes('class')));
+    const hasLastMonth = normalizedHeaders.some(h => h.includes('lastmonth'));
+    const ccOnly = hasCCThisMonth && !hasLastMonth;
+    setIsCCOnlyFile(ccOnly);
+
     setPreviewData(leads.slice(0, 10));
     setAllParsedData(leads);
     setRawHeaders(parsed.rawHeaders);
     setParseError(null);
-    toast.success(`Parsed ${leads.length} leads from ${parsed.fileType.toUpperCase()} file. Ready to import.`);
+    const ccLabel = ccOnly ? ' (CC-only format — last month will be rotated)' : '';
+    toast.success(`Parsed ${leads.length} leads from ${parsed.fileType.toUpperCase()} file.${ccLabel} Ready to import.`);
   }, [parseFile]);
 
   const handleImport = async () => {
@@ -339,6 +355,37 @@ export function LeadsImporter() {
 
     const batchSize = 200;
     const importBatchId = crypto.randomUUID();
+
+    // Phase 0: If CC-only file, rotate existing "this month" → "last month"
+    let existingConsumptionMap: Record<string, number> = {};
+    if (isCCOnlyFile) {
+      setProgressLabel('Rotating last month consumption...');
+      try {
+        const studentIds = allParsedData.map(l => l.student_id);
+        // Fetch existing class_consumption_this_month for all students in batches
+        for (let i = 0; i < studentIds.length; i += 500) {
+          const batch = studentIds.slice(i, i + 500);
+          const { data } = await supabase
+            .from('leads_database')
+            .select('student_id, class_consumption_this_month')
+            .in('student_id', batch);
+          if (data) {
+            for (const row of data) {
+              existingConsumptionMap[row.student_id] = row.class_consumption_this_month ?? 0;
+            }
+          }
+        }
+        // Apply rotation: set each lead's last_month to the previously stored this_month
+        for (const lead of allParsedData) {
+          if (existingConsumptionMap[lead.student_id] !== undefined) {
+            lead.class_consumption_last_month = existingConsumptionMap[lead.student_id];
+          }
+        }
+        console.log(`[LeadsImporter] CC rotation: rotated ${Object.keys(existingConsumptionMap).length} existing records`);
+      } catch (err: any) {
+        console.error('[LeadsImporter] CC rotation error:', err.message);
+      }
+    }
 
     // Phase 1: Import leads into leads_database (true batch upserts)
     setProgressLabel('Importing leads...');
