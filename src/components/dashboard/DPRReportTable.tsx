@@ -449,6 +449,9 @@ export function DPRReportTable({
                   <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('quality_score')}>
                     Quality<SortIndicator field="quality_score" />
                   </TableHead>
+                  <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('kpiScore')}>
+                    Overall Score<SortIndicator field="kpiScore" />
+                  </TableHead>
                   <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('rank')}>
                     Rank<SortIndicator field="rank" />
                   </TableHead>
