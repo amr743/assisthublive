@@ -495,6 +495,11 @@ export function DPRReportTable({
                         </span>
                       </TableCell>
                       <TableCell className="text-center">
+                        <span className={cn("font-bold", row.kpiScore >= 90 ? 'text-emerald-500' : row.kpiScore >= 70 ? 'text-amber-500' : 'text-destructive')}>
+                          {row.kpiScore.toFixed(1)}%
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center">
                         <span className={cn("text-lg", getRankColor(row.rank))}>
                           {getOrdinal(row.rank)}
                         </span>
