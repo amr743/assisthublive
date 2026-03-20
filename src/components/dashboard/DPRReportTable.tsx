@@ -377,14 +377,14 @@ export function DPRReportTable({
   const exportToCSV = () => {
     const headers = [
       'Rank', 'Agent', 'Team', 'IUR %', 'Class 12+%', 'Conv. Rate', 'Referrals',
-      'SOP Total', 'Quality'
+      'SOP Total', 'Quality', 'Overall Score'
     ];
     const rows = sortedData.map(d => {
       return [
         getOrdinal(d.rank), d.agent_crm_name, d.team_name, d.iur_achievement_pct,
         d.class_12_plus_pct, getConvRate(d.referral_paid_achieved, d.total_leads),
         `${d.referral_leads_achieved}/${d.referral_leads_target}`,
-        d.sop_total_score, d.quality_score
+        d.sop_total_score, d.quality_score, d.kpiScore.toFixed(1)
       ];
     });
     const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
