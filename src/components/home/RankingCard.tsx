@@ -38,6 +38,26 @@ export function RankingCard() {
   const { targetMap: refTargetMap } = useReferralTargets();
   const { role, profile } = useAuth();
 
+  const fetchLiveQualityMap = async (ids: string[]) => {
+    if (ids.length === 0) return new Map<string, number>();
+    const { data: audits } = await supabase
+      .from('call_audits')
+      .select('agent_id, overall_score')
+      .not('overall_score', 'is', null)
+      .in('agent_id', ids);
+    if (!audits) return new Map<string, number>();
+    const agg = new Map<string, { sum: number; count: number }>();
+    for (const a of audits) {
+      const cur = agg.get(a.agent_id) || { sum: 0, count: 0 };
+      cur.sum += Number(a.overall_score) || 0;
+      cur.count += 1;
+      agg.set(a.agent_id, cur);
+    }
+    const result = new Map<string, number>();
+    agg.forEach((v, k) => result.set(k, Math.round((v.sum / v.count) * 10) / 10));
+    return result;
+  };
+
   const fetchTopPerformers = useCallback(async () => {
     try {
       const { data: latestReport } = await supabase
@@ -70,16 +90,22 @@ export function RankingCard() {
       const { data: reports } = await query;
       if (!reports || reports.length === 0) { setLoading(false); return; }
 
+      // Fetch live quality scores from call_audits (same as DPR table)
+      const agentIds = Array.from(new Set(reports.map(r => r.agent_id)));
+      const liveQualityMap = await fetchLiveQualityMap(agentIds);
+
       const agentsWithKPI = reports.map(r => {
         const refTarget = refTargetMap.get(r.agent_id);
         const paidTarget = refTarget ? refTarget.paid_target : (r.referral_paid_target ?? 0);
         const refRate = getReferralAchievementRate(r.referral_paid_achieved ?? 0, paidTarget);
+        // Use live quality score from call_audits, fall back to DPR value
+        const qualityScore = liveQualityMap.get(r.agent_id) ?? Number(r.quality_score) ?? 0;
         const kpi = calculateWeightedKPI(
           Number(r.iur_achievement_pct) || 0,
           Number(r.sop_total_score) || 0,
           Number(r.class_12_plus_pct) || 0,
           refRate,
-          Number(r.quality_score) || 0,
+          qualityScore,
           kpiConfig
         );
         return { crmName: r.agent_crm_name || 'Unknown', kpiScore: kpi.finalScore };
