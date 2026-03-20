@@ -1,54 +1,52 @@
 
 
-# Update Task Cards to Show Start/End Times and Correct Status Labels
+# Plan: Rebuild KPI Trends Tab with Agent-Level Breakdown & Date Range Selection
 
-## What Changes
+## Problem
 
-### 1. Compute end time and refine status labels in `renderTaskCard` (Planner.tsx)
+The current `KPITargetTrendsChart` only shows data from `kpi_target_settings` (admin config), which typically has 0-1 rows, so it never renders charts (requires 2+ months). It doesn't show actual agent performance trends at all.
 
-Currently each task card shows only the scheduled start time and duration. The logic also marks any task past its start time as "Overdue" which is incorrect per the new rules.
+## What to Build
 
-**New status logic:**
-- Compute `endTime = scheduled_time + estimated_duration_minutes`
-- Display both start and end time: e.g. "9:00 AM - 9:30 AM"
-- **Past Due**: Task was started (`actual_start_time` exists) AND `actual_start_time > scheduled_time`. Only show while task is not completed.
-- **Overdue**: Task is NOT completed AND current time > endTime. 
-- **No label**: If task duration hasn't elapsed yet (current time <= endTime) and it was started on time (or not started yet but endTime hasn't passed).
+Replace `KPITargetTrendsChart` with a new `KPITrendsView` component that:
 
-**Files to change:**
+1. **Fetches actual DPR data** from `dpr_reports` (not `kpi_target_settings`)
+2. **KPI selector** — toggle between: Overall DPR Score, IUR, SOP, Class Consumption, Referrals, Quality
+3. **Agent filter** — view all agents (team avg) or select individual agent
+4. **Date range** — buttons for Week / Month / Quarter, plus a custom date picker
+5. **Charts** — line chart showing the selected KPI over time, with per-agent breakdown when viewing all
 
-| File | Change |
-|------|--------|
-| `src/pages/Planner.tsx` | Update `is_overdue` computation in `fetchTodaysPlan` and `fetchTeamPlans` to use end time. Add `is_past_due` flag. Update `renderTaskCard` to show start-end time range and correct badges. |
-| `src/components/planner/PlannerCalendar.tsx` | Show start-end time on calendar task chips. Update overdue/past-due badge logic. |
-| `src/components/home/ActiveTaskCard.tsx` | Show end time alongside start time. Apply same Past Due / Overdue logic. |
+## Data Source
 
-### 2. Detailed changes in Planner.tsx
+Query `dpr_reports` with columns already available: `agent_id`, `agent_crm_name`, `report_date`, `iur_class_coverage_rate`, `iur_total_students`, `iur_attended_students`, `class_12_plus_pct`, `referral_paid_achieved`, `referral_paid_target`, `sop_first_call_pct`, `sop_absence_pct`, `sop_class_interruption_pct`. Quality comes from `call_audits` (avg `overall_score` per agent per period). Overall DPR = weighted KPI via `calculateWeightedKPI`.
 
-**In `fetchTodaysPlan` (around line 262-270):**
-Replace the `is_overdue` computation. For each task, calculate end time from `scheduled_time + estimated_duration_minutes`. Set:
-- `is_past_due`: `actual_start_time && scheduled_time && actual_start_time > scheduled_time_as_iso && status !== 'completed'`
-- `is_overdue`: `scheduled_time && status !== 'completed' && now > endTime`
+## UI Layout
 
-**In `renderTaskCard` (around line 887-1038):**
-- Replace the single "Overdue" badge with two possible badges: "Past Due" (yellow/warning) and "Overdue" (red/destructive)
-- In the time display section, compute and show end time: `{formatTime(scheduled_time)} - {formatTime(endTime)}`
-- Remove the standalone duration display since start-end already implies it
+```text
+┌─────────────────────────────────────────────┐
+│ KPI Trends                                   │
+│ [Week] [Month] [Quarter] [Custom Date ▼]    │
+│ KPI: [Overall ▼]  Agent: [All Agents ▼]     │
+├─────────────────────────────────────────────┤
+│          Line Chart (trends over time)       │
+│   - One line per agent (or single agent)     │
+│   - X-axis: dates, Y-axis: KPI value        │
+├─────────────────────────────────────────────┤
+│  Summary Cards: Avg, Best, Worst, Trend      │
+└─────────────────────────────────────────────┘
+```
 
-**In `fetchTeamPlans` (around line 358-371):**
-Apply the same `is_past_due` / `is_overdue` logic for team member tasks.
+## Files Changed
 
-### 3. PlannerCalendar.tsx
+- **`src/components/dashboard/KPITargetTrendsChart.tsx`** — full rewrite into `KPITrendsView`
+  - State: `kpiType`, `agentFilter`, `dateRange` (week/month/quarter/custom)
+  - Fetch `dpr_reports` filtered by date range and team scope (via `get_team_member_ids` for TLs)
+  - Group data by date + agent, compute selected KPI value per data point
+  - For "Overall": use `calculateWeightedKPI` from `kpiCalculations.ts`
+  - For "Quality": batch-fetch from `call_audits`
+  - Render: Select dropdowns for KPI and agent, date range buttons, LineChart with one line per agent (color-coded), summary stat cards
 
-- Replace the duration badge (`{task.estimated_duration_minutes}m`) with a time range badge: `{startTime} - {endTime}`
-- Apply the same two-badge system for Past Due and Overdue
+- **`src/pages/MetricsDashboard.tsx`** — update import name (same file path, just the export name changes)
 
-### 4. ActiveTaskCard.tsx
-
-- Show end time computed from `scheduled_time + estimated_duration_minutes`
-- Apply the same Past Due / Overdue badge logic
-
-### Task interface update
-
-Add `is_past_due?: boolean` to the Task interface in Planner.tsx (line 45-62) and propagate to PlannerCalendar and ActiveTaskCard interfaces.
+No database changes needed — all data already exists in `dpr_reports` and `call_audits`.
 
