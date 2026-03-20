@@ -377,14 +377,14 @@ export function DPRReportTable({
   const exportToCSV = () => {
     const headers = [
       'Rank', 'Agent', 'Team', 'IUR %', 'Class 12+%', 'Conv. Rate', 'Referrals',
-      'SOP Total', 'Quality'
+      'SOP Total', 'Quality', 'Overall Score'
     ];
     const rows = sortedData.map(d => {
       return [
         getOrdinal(d.rank), d.agent_crm_name, d.team_name, d.iur_achievement_pct,
         d.class_12_plus_pct, getConvRate(d.referral_paid_achieved, d.total_leads),
         `${d.referral_leads_achieved}/${d.referral_leads_target}`,
-        d.sop_total_score, d.quality_score
+        d.sop_total_score, d.quality_score, d.kpiScore.toFixed(1)
       ];
     });
     const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -449,6 +449,9 @@ export function DPRReportTable({
                   <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('quality_score')}>
                     Quality<SortIndicator field="quality_score" />
                   </TableHead>
+                  <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('kpiScore')}>
+                    Overall Score<SortIndicator field="kpiScore" />
+                  </TableHead>
                   <TableHead className="cursor-pointer hover:bg-muted/50 text-center" onClick={() => handleSort('rank')}>
                     Rank<SortIndicator field="rank" />
                   </TableHead>
@@ -489,6 +492,11 @@ export function DPRReportTable({
                       <TableCell className="text-center">
                         <span className={cn("font-medium", getScoreColor(row.quality_score, 85))}>
                           {row.quality_score > 0 ? `${row.quality_score.toFixed(0)}%` : '-'}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <span className={cn("font-bold", row.kpiScore >= 90 ? 'text-emerald-500' : row.kpiScore >= 70 ? 'text-amber-500' : 'text-destructive')}>
+                          {row.kpiScore.toFixed(1)}%
                         </span>
                       </TableCell>
                       <TableCell className="text-center">
