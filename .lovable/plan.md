@@ -1,52 +1,22 @@
 
 
-# Plan: Rebuild KPI Trends Tab with Agent-Level Breakdown & Date Range Selection
+# Plan: Add "Overall Score" Column to DPR Report Table
 
-## Problem
+## What
 
-The current `KPITargetTrendsChart` only shows data from `kpi_target_settings` (admin config), which typically has 0-1 rows, so it never renders charts (requires 2+ months). It doesn't show actual agent performance trends at all.
+Add an "Overall Score" column to the DPR table that shows the weighted KPI achievement per agent, calculated using the existing `getWeightedKPI` function (IUR 30% + SOPs 35% + Class 12+ 20% + Referrals 15%, with Quality ≥85% gateway).
 
-## What to Build
+## Changes
 
-Replace `KPITargetTrendsChart` with a new `KPITrendsView` component that:
+### File: `src/components/dashboard/DPRReportTable.tsx`
 
-1. **Fetches actual DPR data** from `dpr_reports` (not `kpi_target_settings`)
-2. **KPI selector** — toggle between: Overall DPR Score, IUR, SOP, Class Consumption, Referrals, Quality
-3. **Agent filter** — view all agents (team avg) or select individual agent
-4. **Date range** — buttons for Week / Month / Quarter, plus a custom date picker
-5. **Charts** — line chart showing the selected KPI over time, with per-agent breakdown when viewing all
+1. **Add table header** — insert an "Overall Score" column between "Quality" and "Rank", sortable via `kpiScore` field.
 
-## Data Source
+2. **Add table cell** — display `row.kpiScore.toFixed(1)%` with color coding (green ≥90, amber ≥70, red below).
 
-Query `dpr_reports` with columns already available: `agent_id`, `agent_crm_name`, `report_date`, `iur_class_coverage_rate`, `iur_total_students`, `iur_attended_students`, `class_12_plus_pct`, `referral_paid_achieved`, `referral_paid_target`, `sop_first_call_pct`, `sop_absence_pct`, `sop_class_interruption_pct`. Quality comes from `call_audits` (avg `overall_score` per agent per period). Overall DPR = weighted KPI via `calculateWeightedKPI`.
+3. **Update sort logic** — the `kpiScore` field already exists on `rankedData` items, so sorting will work with existing `handleSort` logic.
 
-## UI Layout
+4. **Update CSV export** — add "Overall Score" to headers and `d.kpiScore` to row data.
 
-```text
-┌─────────────────────────────────────────────┐
-│ KPI Trends                                   │
-│ [Week] [Month] [Quarter] [Custom Date ▼]    │
-│ KPI: [Overall ▼]  Agent: [All Agents ▼]     │
-├─────────────────────────────────────────────┤
-│          Line Chart (trends over time)       │
-│   - One line per agent (or single agent)     │
-│   - X-axis: dates, Y-axis: KPI value        │
-├─────────────────────────────────────────────┤
-│  Summary Cards: Avg, Best, Worst, Trend      │
-└─────────────────────────────────────────────┘
-```
-
-## Files Changed
-
-- **`src/components/dashboard/KPITargetTrendsChart.tsx`** — full rewrite into `KPITrendsView`
-  - State: `kpiType`, `agentFilter`, `dateRange` (week/month/quarter/custom)
-  - Fetch `dpr_reports` filtered by date range and team scope (via `get_team_member_ids` for TLs)
-  - Group data by date + agent, compute selected KPI value per data point
-  - For "Overall": use `calculateWeightedKPI` from `kpiCalculations.ts`
-  - For "Quality": batch-fetch from `call_audits`
-  - Render: Select dropdowns for KPI and agent, date range buttons, LineChart with one line per agent (color-coded), summary stat cards
-
-- **`src/pages/MetricsDashboard.tsx`** — update import name (same file path, just the export name changes)
-
-No database changes needed — all data already exists in `dpr_reports` and `call_audits`.
+One file changed. No database changes needed.
 
