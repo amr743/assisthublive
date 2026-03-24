@@ -1881,6 +1881,11 @@ export default function Planner() {
             tasks={mergedCalendarTasks}
             selectedDate={calendarDate}
             onDateChange={(date) => setCalendarDate(date)}
+            onTaskClick={(task) => {
+              if (task.customer_id) {
+                openCustomerProfile(task.customer_id);
+              }
+            }}
           />
         </TabsContent>
 
