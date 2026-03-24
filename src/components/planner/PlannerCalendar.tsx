@@ -60,7 +60,7 @@ function formatTimeLabel(time: string): string {
   return `${displayHour}:${m} ${ampm}`;
 }
 
-export function PlannerCalendar({ tasks, selectedDate, onDateChange }: PlannerCalendarProps) {
+export function PlannerCalendar({ tasks, selectedDate, onDateChange, onTaskClick }: PlannerCalendarProps) {
   const [expandedTask, setExpandedTask] = useState<string | null>(null);
 
   // Map tasks to time slots
