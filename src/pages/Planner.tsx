@@ -565,6 +565,8 @@ export default function Planner() {
             is_locked: true,
             is_overdue: false,
             source_type: 'follow_up',
+            customer_id: customer?.id || undefined,
+            student_id: customer?.student_id || undefined,
           });
         }
       }
