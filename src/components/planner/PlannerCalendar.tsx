@@ -144,7 +144,13 @@ export function PlannerCalendar({ tasks, selectedDate, onDateChange, onTaskClick
                           ${task.is_past_due && !task.is_overdue && task.status !== 'completed' ? 'ring-1 ring-yellow-500' : ''}
                           ${task.status === 'completed' ? 'opacity-50 line-through' : ''}
                         `}
-                        onClick={() => setExpandedTask(expandedTask === task.id ? null : task.id)}
+                        onClick={() => {
+                          if (task.task_type === 'follow_up' && task.customer_id && onTaskClick) {
+                            onTaskClick(task);
+                          } else {
+                            setExpandedTask(expandedTask === task.id ? null : task.id);
+                          }
+                        }}
                       >
                         <div className="flex items-center gap-1">
                           {task.is_locked && <Lock className="h-3 w-3 shrink-0" />}
