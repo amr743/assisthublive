@@ -62,6 +62,7 @@ interface Task {
   source_type?: string;
   action_items?: any[];
   customer_id?: string;
+  student_id?: string;
 }
 
 interface TeamMemberPlan {
