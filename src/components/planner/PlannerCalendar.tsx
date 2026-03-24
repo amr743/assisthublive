@@ -17,12 +17,15 @@ interface Task {
   is_past_due?: boolean;
   is_locked?: boolean;
   source_type?: string;
+  customer_id?: string;
+  student_id?: string;
 }
 
 interface PlannerCalendarProps {
   tasks: Task[];
   selectedDate: Date;
   onDateChange: (date: Date) => void;
+  onTaskClick?: (task: Task) => void;
 }
 
 const TASK_COLORS: Record<string, string> = {
@@ -57,7 +60,7 @@ function formatTimeLabel(time: string): string {
   return `${displayHour}:${m} ${ampm}`;
 }
 
-export function PlannerCalendar({ tasks, selectedDate, onDateChange }: PlannerCalendarProps) {
+export function PlannerCalendar({ tasks, selectedDate, onDateChange, onTaskClick }: PlannerCalendarProps) {
   const [expandedTask, setExpandedTask] = useState<string | null>(null);
 
   // Map tasks to time slots
@@ -100,8 +103,10 @@ export function PlannerCalendar({ tasks, selectedDate, onDateChange }: PlannerCa
                   className={`p-2 rounded border text-xs ${TASK_COLORS[task.task_type] || TASK_COLORS.manual}`}
                 >
                   <div className="flex items-center gap-1">
-                    {task.is_locked && <Lock className="h-3 w-3 shrink-0" />}
-                    <span className="truncate font-medium">{task.title}</span>
+                          {task.is_locked && <Lock className="h-3 w-3 shrink-0" />}
+                    <span className="truncate font-medium">
+                      {task.title}{task.student_id ? ` (${task.student_id})` : ''}
+                    </span>
                   </div>
                 </div>
               ))}
@@ -139,13 +144,21 @@ export function PlannerCalendar({ tasks, selectedDate, onDateChange }: PlannerCa
                           ${task.is_past_due && !task.is_overdue && task.status !== 'completed' ? 'ring-1 ring-yellow-500' : ''}
                           ${task.status === 'completed' ? 'opacity-50 line-through' : ''}
                         `}
-                        onClick={() => setExpandedTask(expandedTask === task.id ? null : task.id)}
+                        onClick={() => {
+                          if (task.task_type === 'follow_up' && task.customer_id && onTaskClick) {
+                            onTaskClick(task);
+                          } else {
+                            setExpandedTask(expandedTask === task.id ? null : task.id);
+                          }
+                        }}
                       >
                         <div className="flex items-center gap-1">
                           {task.is_locked && <Lock className="h-3 w-3 shrink-0" />}
                           {task.is_overdue && task.status !== 'completed' && <AlertCircle className="h-3 w-3 shrink-0 text-destructive" />}
                           {task.is_past_due && !task.is_overdue && task.status !== 'completed' && <AlertCircle className="h-3 w-3 shrink-0 text-yellow-500" />}
-                          <span className="truncate font-medium">{task.title}</span>
+                          <span className="truncate font-medium">
+                            {task.title}{task.student_id ? ` (${task.student_id})` : ''}
+                          </span>
                           <Badge variant="outline" className="ml-auto text-[9px] h-4 shrink-0">
                             {formatTimeLabel(task.timeStr)} – {(() => {
                               const endMin = task.startMin + (task.estimated_duration_minutes || 30);

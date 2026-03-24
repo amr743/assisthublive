@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { Calendar as CalendarIcon, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight, CalendarDays, Search, Wand2, Pencil, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -61,6 +62,7 @@ interface Task {
   source_type?: string;
   action_items?: any[];
   customer_id?: string;
+  student_id?: string;
 }
 
 interface TeamMemberPlan {
@@ -121,6 +123,7 @@ const taskTypeColors: Record<string, string> = {
 
 export default function Planner() {
   const { role, profile, user } = useAuth();
+  const { openCustomerProfile } = useCustomerProfile();
   const { logAction } = useAuditLog();
   useArchiveYesterdayPlan();
   const fetchTeamPlansRef = useRef<(() => void) | null>(null);
@@ -562,6 +565,8 @@ export default function Planner() {
             is_locked: true,
             is_overdue: false,
             source_type: 'follow_up',
+            customer_id: customer?.id || undefined,
+            student_id: customer?.student_id || undefined,
           });
         }
       }
@@ -592,6 +597,8 @@ export default function Planner() {
               is_locked: true,
               is_overdue: false,
               source_type: 'follow_up',
+              customer_id: c.id,
+              student_id: c.student_id || undefined,
             });
           }
         }
@@ -1874,6 +1881,11 @@ export default function Planner() {
             tasks={mergedCalendarTasks}
             selectedDate={calendarDate}
             onDateChange={(date) => setCalendarDate(date)}
+            onTaskClick={(task) => {
+              if (task.customer_id) {
+                openCustomerProfile(task.customer_id);
+              }
+            }}
           />
         </TabsContent>
 
