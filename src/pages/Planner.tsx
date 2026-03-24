@@ -123,6 +123,7 @@ const taskTypeColors: Record<string, string> = {
 
 export default function Planner() {
   const { role, profile, user } = useAuth();
+  const { openCustomerProfile } = useCustomerProfile();
   const { logAction } = useAuditLog();
   useArchiveYesterdayPlan();
   const fetchTeamPlansRef = useRef<(() => void) | null>(null);
