@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useCustomerProfile } from '@/contexts/CustomerProfileContext';
 import { Calendar as CalendarIcon, Plus, Clock, CheckSquare, Play, Users, Sparkles, Bell, AlertCircle, Timer, Pause, Lock, ChevronDown, ChevronRight, CalendarDays, Search, Wand2, Pencil, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
