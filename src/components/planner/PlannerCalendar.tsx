@@ -17,12 +17,15 @@ interface Task {
   is_past_due?: boolean;
   is_locked?: boolean;
   source_type?: string;
+  customer_id?: string;
+  student_id?: string;
 }
 
 interface PlannerCalendarProps {
   tasks: Task[];
   selectedDate: Date;
   onDateChange: (date: Date) => void;
+  onTaskClick?: (task: Task) => void;
 }
 
 const TASK_COLORS: Record<string, string> = {
