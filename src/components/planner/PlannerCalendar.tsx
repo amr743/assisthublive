@@ -103,8 +103,10 @@ export function PlannerCalendar({ tasks, selectedDate, onDateChange, onTaskClick
                   className={`p-2 rounded border text-xs ${TASK_COLORS[task.task_type] || TASK_COLORS.manual}`}
                 >
                   <div className="flex items-center gap-1">
-                    {task.is_locked && <Lock className="h-3 w-3 shrink-0" />}
-                    <span className="truncate font-medium">{task.title}</span>
+                          {task.is_locked && <Lock className="h-3 w-3 shrink-0" />}
+                    <span className="truncate font-medium">
+                      {task.title}{task.student_id ? ` (${task.student_id})` : ''}
+                    </span>
                   </div>
                 </div>
               ))}
