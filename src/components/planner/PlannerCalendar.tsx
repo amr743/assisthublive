@@ -156,7 +156,9 @@ export function PlannerCalendar({ tasks, selectedDate, onDateChange, onTaskClick
                           {task.is_locked && <Lock className="h-3 w-3 shrink-0" />}
                           {task.is_overdue && task.status !== 'completed' && <AlertCircle className="h-3 w-3 shrink-0 text-destructive" />}
                           {task.is_past_due && !task.is_overdue && task.status !== 'completed' && <AlertCircle className="h-3 w-3 shrink-0 text-yellow-500" />}
-                          <span className="truncate font-medium">{task.title}</span>
+                          <span className="truncate font-medium">
+                            {task.title}{task.student_id ? ` (${task.student_id})` : ''}
+                          </span>
                           <Badge variant="outline" className="ml-auto text-[9px] h-4 shrink-0">
                             {formatTimeLabel(task.timeStr)} – {(() => {
                               const endMin = task.startMin + (task.estimated_duration_minutes || 30);
