@@ -266,10 +266,21 @@ export function CCLeadsImporter() {
     setProgress(20);
 
     // Phase 2: Upsert into leads_database (update-only fields, NO delete)
+    // Deduplicate by student_id — keep the last occurrence so later rows win
+    const deduped = Array.from(
+      allParsedData.reduce((map, lead) => {
+        map.set(lead.student_id, lead);
+        return map;
+      }, new Map<string, CCLeadRecord>()).values()
+    );
+    if (deduped.length < allParsedData.length) {
+      console.log(`[CCLeadsImporter] Deduplicated ${allParsedData.length} → ${deduped.length} (removed ${allParsedData.length - deduped.length} duplicate student IDs)`);
+    }
+
     setProgressLabel('Updating leads consumption...');
     const batchSize = 200;
-    for (let i = 0; i < allParsedData.length; i += batchSize) {
-      const batch = allParsedData.slice(i, i + batchSize);
+    for (let i = 0; i < deduped.length; i += batchSize) {
+      const batch = deduped.slice(i, i + batchSize);
       try {
         const upsertRows = batch.map(lead => {
           const row: Record<string, any> = {
@@ -303,13 +314,13 @@ export function CCLeadsImporter() {
         importResult.failed += batch.length;
         importResult.errors.push(`Batch ${Math.floor(i / batchSize) + 1}: ${err.message}`);
       }
-      setProgress(20 + Math.round(((i + batch.length) / allParsedData.length) * 40));
+      setProgress(20 + Math.round(((i + batch.length) / deduped.length) * 40));
     }
 
     // Phase 3: Sync consumption values to customers table
     setProgressLabel('Syncing customer profiles...');
-    for (let i = 0; i < allParsedData.length; i += batchSize) {
-      const batch = allParsedData.slice(i, i + batchSize);
+    for (let i = 0; i < deduped.length; i += batchSize) {
+      const batch = deduped.slice(i, i + batchSize);
       const promises = batch.map(lead => {
         const updateData: Record<string, any> = {
           class_consumption_pct: lead.class_consumption_this_month ?? 0,
@@ -326,7 +337,7 @@ export function CCLeadsImporter() {
       });
       const results = await Promise.all(promises);
       importResult.customersUpdated += results.filter(r => !r.error).length;
-      setProgress(60 + Math.round(((i + batch.length) / allParsedData.length) * 30));
+      setProgress(60 + Math.round(((i + batch.length) / deduped.length) * 30));
     }
 
     // Phase 4: Log
