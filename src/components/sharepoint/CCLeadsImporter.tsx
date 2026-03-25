@@ -266,10 +266,21 @@ export function CCLeadsImporter() {
     setProgress(20);
 
     // Phase 2: Upsert into leads_database (update-only fields, NO delete)
+    // Deduplicate by student_id — keep the last occurrence so later rows win
+    const deduped = Array.from(
+      allParsedData.reduce((map, lead) => {
+        map.set(lead.student_id, lead);
+        return map;
+      }, new Map<string, CCLeadRecord>()).values()
+    );
+    if (deduped.length < allParsedData.length) {
+      console.log(`[CCLeadsImporter] Deduplicated ${allParsedData.length} → ${deduped.length} (removed ${allParsedData.length - deduped.length} duplicate student IDs)`);
+    }
+
     setProgressLabel('Updating leads consumption...');
     const batchSize = 200;
-    for (let i = 0; i < allParsedData.length; i += batchSize) {
-      const batch = allParsedData.slice(i, i + batchSize);
+    for (let i = 0; i < deduped.length; i += batchSize) {
+      const batch = deduped.slice(i, i + batchSize);
       try {
         const upsertRows = batch.map(lead => {
           const row: Record<string, any> = {
