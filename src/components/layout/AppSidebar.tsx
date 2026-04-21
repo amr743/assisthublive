@@ -44,7 +44,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { StatusSelector } from '@/components/dashboard/StatusSelector';
-import logo51Talk from '@/assets/51talk-logo-new.png';
+import logo51Talk from '@/assets/logo.png';
 import { useTranslation } from '@/hooks/useTranslation';
 import { TAB_ACCESS, canAccessByRole } from '@/lib/accessControl';
 
@@ -196,11 +196,11 @@ export function AppSidebar() {
       <SidebarHeader className="p-4 border-b border-sidebar-border/50">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl overflow-hidden bg-white shadow-sm">
-            <img src={logo51Talk} alt="51Talk" className="h-full w-full object-cover" />
+            <img src={logo51Talk} alt="Collaborate Business" className="h-full w-full object-contain" />
           </div>
           {!collapsed && (
             <div>
-              <h1 className="text-lg font-bold text-sidebar-foreground">51Talk Assist Hub</h1>
+              <h1 className="text-lg font-bold text-sidebar-foreground">Collaborate Business</h1>
               <p className="text-xs text-sidebar-foreground/70">Quality Operations</p>
             </div>
           )}
