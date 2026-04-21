@@ -321,6 +321,12 @@ export const translations: Record<Language, Record<string, string>> = {
     'nav.systemSettings': '系统设置',
     'nav.sharepointDatabase': 'SharePoint数据库',
     'nav.teamChat': '团队聊天',
+    'nav.myCustomers': '我的候选人',
+    'nav.myCandidates': '我的候选人',
+    'nav.intensiveUnitReview': '面试日历',
+    'nav.interviewCalendar': '面试日历',
+    'nav.referralFollowUpBank': '推荐跟进库',
+    'nav.recruiterAssist': '招聘助理',
     
     // Settings
     'settings.appearance': '外观',
