@@ -98,9 +98,8 @@ interface NavItem {
 
 const mainNavItems: NavItem[] = [
   { title: 'Home', url: '/', icon: Home, slug: 'dashboard' },
-  { title: 'Start Live Call', url: '/start-live-call', icon: PhoneCall, slug: 'start-live-call' },
-  { title: 'My Customers', url: '/my-customers', icon: Contact, slug: 'my-customers' },
-  { title: 'Intensive Unit Review', url: '/intensive-unit-review', icon: ClipboardList, slug: 'intensive-unit-review' },
+  { title: 'My Candidates', url: '/my-customers', icon: Contact, slug: 'my-customers' },
+  { title: 'Interview Calendar', url: '/intensive-unit-review', icon: ClipboardList, slug: 'intensive-unit-review' },
   { title: 'Monitor', url: '/monitor', icon: Monitor, slug: 'monitor' },
   { title: 'Metrics Dashboard', url: '/metrics-dashboard', icon: BarChart3, slug: 'metrics-dashboard' },
   { title: 'Web Rater', url: '/web-rater', icon: Star, slug: 'web-rater' },
@@ -120,7 +119,7 @@ const toolsNavItems: NavItem[] = [
   { title: 'Audit History', url: '/audit-history', icon: History, slug: 'audit-history' },
   { title: 'Customer Feedback', url: '/customer-feedback', icon: MessageSquare, slug: 'customer-feedback' },
   { title: 'Knowledge Base', url: '/knowledge-base', icon: BookOpen, slug: 'knowledge-base' },
-  { title: '51Talk Assist', url: '/51talk-assist', icon: Bot, slug: '51talk-assist' },
+  { title: 'Recruiter Assist', url: '/51talk-assist', icon: Bot, slug: '51talk-assist' },
 ];
 
 const managementNavItems: NavItem[] = [
