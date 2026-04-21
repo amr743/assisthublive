@@ -78,7 +78,7 @@ const navTranslationKeys: Record<string, string> = {
   'audit-history': 'nav.auditHistory',
   'customer-feedback': 'nav.customerFeedback',
   'knowledge-base': 'nav.knowledgeBase',
-  '51talk-assist': 'nav.51talkAssist',
+  '51talk-assist': 'nav.recruiterAssist',
   'admin-dashboard': 'nav.adminDashboard',
   'role-overview': 'nav.roleOverview',
   'planner': 'nav.planner',
