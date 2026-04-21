@@ -22,6 +22,12 @@ export const translations: Record<Language, Record<string, string>> = {
     'nav.systemSettings': 'System Settings',
     'nav.sharepointDatabase': 'SharePoint Database',
     'nav.teamChat': 'Team Chat',
+    'nav.myCustomers': 'My Candidates',
+    'nav.myCandidates': 'My Candidates',
+    'nav.intensiveUnitReview': 'Interview Calendar',
+    'nav.interviewCalendar': 'Interview Calendar',
+    'nav.referralFollowUpBank': 'Referral Follow Up Bank',
+    'nav.recruiterAssist': 'Recruiter Assist',
     
     // Settings
     'settings.appearance': 'Appearance',
