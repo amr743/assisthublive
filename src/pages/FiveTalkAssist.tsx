@@ -185,7 +185,7 @@ export default function FiveTalkAssist() {
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-primary to-secondary flex items-center justify-center">
             <Bot className="h-6 w-6 text-white" />
           </div>
-          51Talk Assist
+          Recruiter Assist
         </h1>
         <p className="text-muted-foreground">Your AI Subject Matter Expert for call handling</p>
       </div>
