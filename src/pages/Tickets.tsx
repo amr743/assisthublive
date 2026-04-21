@@ -70,7 +70,7 @@ export default function Tickets() {
   const isManagement = ['admin', 'business_line_manager', 'operation_manager', 'team_leader'].includes(role);
   const canAssignTickets = isManagement || isSeniorOrCoach;
 
-  const pageTitle = isAgentOrTrainee ? 'My Requests' : 'Tickets';
+  const pageTitle = isAgentOrTrainee ? 'My Requests' : 'Candidate Rejection Concern';
   const pageDescription = isAgentOrTrainee 
     ? 'Track your escalations and requests' 
     : 'Manage escalations, requests, and customer issues';

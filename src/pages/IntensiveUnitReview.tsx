@@ -227,8 +227,8 @@ export default function IntensiveUnitReview() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Intensive Unit Review</h1>
-          <p className="text-muted-foreground">Manage IUR availability slots and bookings</p>
+          <h1 className="text-3xl font-bold text-foreground">Interview Calendar</h1>
+          <p className="text-muted-foreground">Manage interview availability slots and bookings</p>
         </div>
         {!isTeamView && (
           <div className="flex gap-2">
