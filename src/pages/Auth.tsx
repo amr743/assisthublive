@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import fiftyOneTalkLogo from '@/assets/51talk-logo-new.png';
+import collaborateLogo from '@/assets/logo.png';
 import { z } from 'zod';
 import { PasswordChangeDialog } from '@/components/auth/PasswordChangeDialog';
 
@@ -137,7 +137,7 @@ export default function Auth() {
       <Card className="w-full max-w-md">
         <CardHeader className="text-center space-y-4">
           <div className="flex justify-center">
-            <img src={fiftyOneTalkLogo} alt="51Talk" className="h-16 object-contain" />
+            <img src={collaborateLogo} alt="Collaborate Business" className="h-24 w-auto object-contain" />
           </div>
           <div>
             <CardTitle className="text-2xl">Collaborate Business</CardTitle>
