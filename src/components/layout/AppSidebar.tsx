@@ -195,8 +195,8 @@ export function AppSidebar() {
     <Sidebar className="border-r border-sidebar-border">
       <SidebarHeader className="p-4 border-b border-sidebar-border/50">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl overflow-hidden bg-white shadow-sm">
-            <img src={logo51Talk} alt="Collaborate Business" className="h-full w-full object-contain" />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl overflow-hidden bg-white shadow-sm">
+            <img src={logo51Talk} alt="Collaborate Business" className="h-full w-full object-contain p-1" />
           </div>
           {!collapsed && (
             <div>
