@@ -140,7 +140,7 @@ export default function Auth() {
             <img src={fiftyOneTalkLogo} alt="51Talk" className="h-16 object-contain" />
           </div>
           <div>
-            <CardTitle className="text-2xl">51Talk AssistHub</CardTitle>
+            <CardTitle className="text-2xl">Collaborate Business</CardTitle>
             <CardDescription>
               Sign in with your CRM Name or @assisthub.live email
             </CardDescription>
