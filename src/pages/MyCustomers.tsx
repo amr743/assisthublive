@@ -229,8 +229,8 @@ export default function MyCustomers() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">My Customers</h1>
-          <p className="text-muted-foreground">Manage your assigned leads and team customer profiles</p>
+          <h1 className="text-3xl font-bold text-foreground">My Candidates</h1>
+          <p className="text-muted-foreground">Manage your assigned leads and team candidate profiles</p>
         </div>
         <Tabs defaultValue="assigned" className="w-full">
           <TabsList>
@@ -252,9 +252,9 @@ export default function MyCustomers() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">My Customers</h1>
+          <h1 className="text-3xl font-bold text-foreground">My Candidates</h1>
           <p className="text-muted-foreground">
-            {isManagement ? 'All customer profiles in your scope' : 'Your assigned customer profiles'}
+            {isManagement ? 'All candidate profiles in your scope' : 'Your assigned candidate profiles'}
           </p>
         </div>
         {role === 'admin' && (
