@@ -106,11 +106,11 @@ const mainNavItems: NavItem[] = [
   { title: 'Referral Follow Up Bank', url: '/referral-followup-bank', icon: PhoneIncoming, slug: 'referral-followup-bank' },
   { title: 'Coaching Hub', url: '/coaching-hub', icon: Heart, slug: 'coaching-hub' },
   { 
-    title: 'Tickets', 
+    title: 'CRC', 
     url: '/tickets', 
     icon: Ticket, 
     slug: 'tickets',
-    dynamicTitle: (role) => ['agent', 'trainee'].includes(role) ? 'My Requests' : 'Tickets'
+    dynamicTitle: (role) => ['agent', 'trainee'].includes(role) ? 'My Requests' : 'CRC'
   },
 ];
 
