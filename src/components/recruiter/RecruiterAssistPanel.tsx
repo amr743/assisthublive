@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Bot, Send, Loader2, Wrench, CheckCircle2, XCircle } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
+
 import { toast } from 'sonner';
 
 interface ChatMsg {
@@ -69,8 +69,8 @@ export default function RecruiterAssistPanel() {
           {messages.map((m, i) => (
             <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${m.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>
-                <div className="prose prose-sm dark:prose-invert max-w-none">
-                  <ReactMarkdown>{m.content}</ReactMarkdown>
+                <div className="whitespace-pre-wrap break-words">
+                  {m.content}
                 </div>
                 {m.actions && m.actions.length > 0 && (
                   <div className="mt-2 space-y-1 border-t border-border/50 pt-2">
