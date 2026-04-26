@@ -14,8 +14,15 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const url = new URL(req.url);
-    const teamId = url.searchParams.get("teamId");
+    let teamId: string | null = null;
+    if (req.method === "POST") {
+      try {
+        const body = await req.json();
+        teamId = body?.teamId || null;
+      } catch { /* no body */ }
+    } else {
+      teamId = new URL(req.url).searchParams.get("teamId");
+    }
     const headers = {
       Authorization: `Bearer ${LOVABLE_API_KEY}`,
       "X-Connection-Api-Key": TEAMS_KEY,
