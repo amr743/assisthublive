@@ -35,6 +35,15 @@ const MyCustomers = lazy(() => import('./pages/MyCustomers'));
 const TeamChat = lazy(() => import('./pages/TeamChat'));
 const IntensiveUnitReview = lazy(() => import('./pages/IntensiveUnitReview'));
 const ReferralFollowUpBankPage = lazy(() => import('./pages/ReferralFollowUpBankPage'));
+const Clients = lazy(() => import('./pages/Clients'));
+const Contracts = lazy(() => import('./pages/Contracts'));
+const Workflows = lazy(() => import('./pages/Workflows'));
+const Mail = lazy(() => import('./pages/Mail'));
+const TeamsChannels = lazy(() => import('./pages/TeamsChannels'));
+const Sheets = lazy(() => import('./pages/Sheets'));
+const WhatsApp = lazy(() => import('./pages/WhatsApp'));
+const Complaints = lazy(() => import('./pages/Complaints'));
+const Finance = lazy(() => import('./pages/Finance'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const queryClient = new QueryClient();
@@ -61,6 +70,15 @@ const protectedRoutes = [
   { path: '/admin', Page: AdminDashboard },
   { path: '/intensive-unit-review', Page: IntensiveUnitReview },
   { path: '/referral-followup-bank', Page: ReferralFollowUpBankPage },
+  { path: '/clients', Page: Clients },
+  { path: '/contracts', Page: Contracts },
+  { path: '/workflows', Page: Workflows },
+  { path: '/mail', Page: Mail },
+  { path: '/teams-channels', Page: TeamsChannels },
+  { path: '/sheets', Page: Sheets },
+  { path: '/whatsapp', Page: WhatsApp },
+  { path: '/complaints', Page: Complaints },
+  { path: '/finance', Page: Finance },
 ] as const;
 
 const App = () => (
