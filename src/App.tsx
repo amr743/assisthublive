@@ -38,6 +38,7 @@ const ReferralFollowUpBankPage = lazy(() => import('./pages/ReferralFollowUpBank
 const Clients = lazy(() => import('./pages/Clients'));
 const Contracts = lazy(() => import('./pages/Contracts'));
 const Workflows = lazy(() => import('./pages/Workflows'));
+const WorkflowDetail = lazy(() => import('./pages/WorkflowDetail'));
 const Mail = lazy(() => import('./pages/Mail'));
 const TeamsChannels = lazy(() => import('./pages/TeamsChannels'));
 const Sheets = lazy(() => import('./pages/Sheets'));
@@ -73,6 +74,7 @@ const protectedRoutes = [
   { path: '/clients', Page: Clients },
   { path: '/contracts', Page: Contracts },
   { path: '/workflows', Page: Workflows },
+  { path: '/workflows/:id', Page: WorkflowDetail },
   { path: '/mail', Page: Mail },
   { path: '/teams-channels', Page: TeamsChannels },
   { path: '/sheets', Page: Sheets },
