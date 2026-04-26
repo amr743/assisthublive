@@ -100,10 +100,10 @@ const DEFAULT_POOLS: PoolDistribution[] = [
 const ALL_TASK_TYPES = [
   { value: 'lead_work', label: 'Sourcing' },
   { value: 'follow_up', label: 'Candidate Follow-Up' },
-  { value: 'ticket', label: 'Ticket / Case' },
+  { value: 'ticket', label: 'CRC Work' },
   { value: 'coaching', label: 'Coaching' },
-  { value: 'monitoring', label: 'Call Monitoring' },
-  { value: 'learning_report', label: 'Learning Report' },
+  { value: 'monitoring', label: 'Interview Review' },
+  { value: 'learning_report', label: 'Playbook Learning' },
   { value: 'meeting', label: 'Meeting' },
   { value: 'break', label: 'Break' },
   { value: 'manual', label: 'Other / Manual' },
