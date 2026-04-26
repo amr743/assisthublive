@@ -90,8 +90,14 @@ Deno.serve(async (req) => {
     }
 
     const status = logs.every((l) => l.ok) ? "succeeded" : "failed";
+    const errorMsg = logs.filter((l) => !l.ok).map((l) => `${l.action}: ${l.error}`).join("; ") || null;
     await supabase.from("workflow_runs").insert({
-      workflow_id, status, trigger_payload: trigger_payload || {}, logs,
+      workflow_id,
+      status,
+      inputs: trigger_payload || {},
+      outputs: { logs },
+      error: errorMsg,
+      finished_at: new Date().toISOString(),
     });
     return new Response(JSON.stringify({ ok: true, status, logs }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
