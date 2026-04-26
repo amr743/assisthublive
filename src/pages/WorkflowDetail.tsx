@@ -110,7 +110,7 @@ export default function WorkflowDetail() {
       return a;
     });
     const { error } = await supabase.from('workflows').update({
-      definition: { trigger, actions: cleaned },
+      definition: { trigger, actions: cleaned } as any,
     }).eq('id', id);
     setSaving(false);
     if (error) return toast.error(error.message);
