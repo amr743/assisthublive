@@ -91,6 +91,7 @@ export const ROUTE_ROLE_ACCESS: Record<string, AppRole[]> = {
   '/sheets': TAB_ACCESS.sheets,
   '/whatsapp': TAB_ACCESS.whatsapp,
   '/workflows': TAB_ACCESS.workflows,
+  '/workflows/:id': TAB_ACCESS.workflows,
   '/complaints': TAB_ACCESS.complaints,
   '/finance': TAB_ACCESS.finance,
 };
