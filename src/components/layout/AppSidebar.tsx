@@ -20,6 +20,15 @@ import {
   Contact,
   ClipboardList,
   PhoneIncoming,
+  Building2,
+  FileSignature,
+  Mail,
+  MessagesSquare,
+  Sheet,
+  MessageCircleMore,
+  Workflow,
+  AlertOctagon,
+  Wallet,
 } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useAuth, AppRole } from '@/contexts/AuthContext';
@@ -52,15 +61,15 @@ const roleLabels: Record<AppRole, string> = {
   business_line_manager: 'Business Line Manager',
   operation_manager: 'Operation Manager',
   team_leader: 'Team Leader',
-  agent: 'Agent',
+  agent: 'Recruiter',
   coach: 'Coach',
-  senior_agent: 'Senior Agent',
+  senior_agent: 'Senior Recruiter',
   admin: 'Admin',
   realtime_analyst: 'Real-time Analyst',
   reporting_team: 'Reporting Team',
   lnd_management: 'L&D Management',
   trainer: 'Trainer',
-  trainee: 'Trainee',
+  trainee: 'Junior Recruiter',
   quality: 'Quality'
 };
 
@@ -86,6 +95,15 @@ const navTranslationKeys: Record<string, string> = {
   'sharepoint-database': 'nav.sharepointDatabase',
   'intensive-unit-review': 'nav.intensiveUnitReview',
   'referral-followup-bank': 'nav.referralFollowUpBank',
+  'clients': 'nav.clients',
+  'contracts': 'nav.contracts',
+  'mail': 'nav.mail',
+  'teams-channels': 'nav.teamsChannels',
+  'sheets': 'nav.sheets',
+  'whatsapp': 'nav.whatsapp',
+  'workflows': 'nav.workflows',
+  'complaints': 'nav.complaints',
+  'finance': 'nav.finance',
 };
 
 interface NavItem {
@@ -114,12 +132,25 @@ const mainNavItems: NavItem[] = [
   },
 ];
 
-const toolsNavItems: NavItem[] = [
+const communicationNavItems: NavItem[] = [
   { title: 'Team Chat', url: '/team-chat', icon: MessageCircle, slug: 'team-chat' },
-  { title: 'Audit History', url: '/audit-history', icon: History, slug: 'audit-history' },
-  { title: 'Customer Feedback', url: '/customer-feedback', icon: MessageSquare, slug: 'customer-feedback' },
-  { title: 'Knowledge Base', url: '/knowledge-base', icon: BookOpen, slug: 'knowledge-base' },
+  { title: 'Mail', url: '/mail', icon: Mail, slug: 'mail' },
+  { title: 'Teams Channels', url: '/teams-channels', icon: MessagesSquare, slug: 'teams-channels' },
+  { title: 'WhatsApp', url: '/whatsapp', icon: MessageCircleMore, slug: 'whatsapp' },
+  { title: 'Online Sheets', url: '/sheets', icon: Sheet, slug: 'sheets' },
+];
+
+const toolsNavItems: NavItem[] = [
   { title: 'Recruiter Assist', url: '/51talk-assist', icon: Bot, slug: '51talk-assist' },
+  { title: 'Workflow Builder', url: '/workflows', icon: Workflow, slug: 'workflows' },
+  { title: 'Recruiter Playbook', url: '/knowledge-base', icon: BookOpen, slug: 'knowledge-base' },
+  { title: 'Candidate Feedback', url: '/customer-feedback', icon: MessageSquare, slug: 'customer-feedback' },
+  { title: 'Activity Log', url: '/audit-history', icon: History, slug: 'audit-history' },
+];
+
+const businessNavItems: NavItem[] = [
+  { title: 'Clients (B2B)', url: '/clients', icon: Building2, slug: 'clients' },
+  { title: 'Contracts', url: '/contracts', icon: FileSignature, slug: 'contracts' },
 ];
 
 const managementNavItems: NavItem[] = [
@@ -132,8 +163,10 @@ const managementNavItems: NavItem[] = [
     slug: 'planner',
     dynamicTitle: (role) => ['agent', 'trainee'].includes(role) ? 'My Daily Workflow' : 'Planner'
   },
+  { title: 'Complaints', url: '/complaints', icon: AlertOctagon, slug: 'complaints' },
+  { title: 'Finance & Payroll', url: '/finance', icon: Wallet, slug: 'finance' },
   { title: 'System Settings', url: '/system-settings', icon: Settings, slug: 'system-settings' },
-  { title: 'SharePoint Database', url: '/sharepoint-database', icon: Database, slug: 'sharepoint-database' },
+  { title: 'Data Imports', url: '/sharepoint-database', icon: Database, slug: 'sharepoint-database' },
 ];
 
 export function AppSidebar() {
@@ -148,7 +181,9 @@ export function AppSidebar() {
   };
 
   const filteredMainNav = mainNavItems.filter(item => hasAccess(item.slug));
+  const filteredCommunicationNav = communicationNavItems.filter(item => hasAccess(item.slug));
   const filteredToolsNav = toolsNavItems.filter(item => hasAccess(item.slug));
+  const filteredBusinessNav = businessNavItems.filter(item => hasAccess(item.slug));
   const filteredManagementNav = managementNavItems.filter(item => hasAccess(item.slug));
 
   const handleSignOut = async () => {
@@ -200,7 +235,7 @@ export function AppSidebar() {
           {!collapsed && (
             <div>
               <h1 className="text-lg font-bold text-sidebar-foreground">Collaborate Business</h1>
-              <p className="text-xs text-sidebar-foreground/70">Quality Operations</p>
+              <p className="text-xs text-sidebar-foreground/70">Recruitment Operations</p>
             </div>
           )}
         </div>
