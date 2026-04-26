@@ -791,6 +791,51 @@ export type Database = {
           },
         ]
       }
+      clients: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          industry: string | null
+          name: string
+          notes: string | null
+          owner_id: string | null
+          primary_contact_email: string | null
+          primary_contact_name: string | null
+          primary_contact_phone: string | null
+          status: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          industry?: string | null
+          name: string
+          notes?: string | null
+          owner_id?: string | null
+          primary_contact_email?: string | null
+          primary_contact_name?: string | null
+          primary_contact_phone?: string | null
+          status?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          industry?: string | null
+          name?: string
+          notes?: string | null
+          owner_id?: string | null
+          primary_contact_email?: string | null
+          primary_contact_name?: string | null
+          primary_contact_phone?: string | null
+          status?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       coaching_tickets: {
         Row: {
           action_items: Json
@@ -843,6 +888,107 @@ export type Database = {
             columns: ["audit_id"]
             isOneToOne: false
             referencedRelation: "call_audits"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      complaints: {
+        Row: {
+          against_user_id: string | null
+          category: string | null
+          created_at: string
+          description: string
+          id: string
+          raised_by: string
+          resolution: string | null
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string | null
+          updated_at: string
+        }
+        Insert: {
+          against_user_id?: string | null
+          category?: string | null
+          created_at?: string
+          description: string
+          id?: string
+          raised_by?: string
+          resolution?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string | null
+          updated_at?: string
+        }
+        Update: {
+          against_user_id?: string | null
+          category?: string | null
+          created_at?: string
+          description?: string
+          id?: string
+          raised_by?: string
+          resolution?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      contracts: {
+        Row: {
+          client_id: string | null
+          created_at: string
+          created_by: string
+          currency: string | null
+          end_date: string | null
+          id: string
+          notes: string | null
+          owner_id: string | null
+          signed_pdf_url: string | null
+          start_date: string | null
+          status: string | null
+          title: string
+          updated_at: string
+          value: number | null
+        }
+        Insert: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string
+          currency?: string | null
+          end_date?: string | null
+          id?: string
+          notes?: string | null
+          owner_id?: string | null
+          signed_pdf_url?: string | null
+          start_date?: string | null
+          status?: string | null
+          title: string
+          updated_at?: string
+          value?: number | null
+        }
+        Update: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string
+          currency?: string | null
+          end_date?: string | null
+          id?: string
+          notes?: string | null
+          owner_id?: string | null
+          signed_pdf_url?: string | null
+          start_date?: string | null
+          status?: string | null
+          title?: string
+          updated_at?: string
+          value?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contracts_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
             referencedColumns: ["id"]
           },
         ]
@@ -1104,6 +1250,8 @@ export type Database = {
           class_consumption_pct: number | null
           created_at: string
           created_by: string
+          cv_url: string | null
+          experience_years: number | null
           fixed_schedule_data: Json | null
           follow_up_day: string | null
           follow_up_plan: Database["public"]["Enums"]["follow_up_plan"] | null
@@ -1117,9 +1265,12 @@ export type Database = {
           iur_unit: string | null
           name: string
           phone: string
+          pipeline_stage: string | null
           pool_category: string | null
+          position_applied: string | null
           potential: string | null
           registration_date: string | null
+          source: string | null
           student_id: string
           student_level: string | null
           updated_at: string
@@ -1131,6 +1282,8 @@ export type Database = {
           class_consumption_pct?: number | null
           created_at?: string
           created_by: string
+          cv_url?: string | null
+          experience_years?: number | null
           fixed_schedule_data?: Json | null
           follow_up_day?: string | null
           follow_up_plan?: Database["public"]["Enums"]["follow_up_plan"] | null
@@ -1144,9 +1297,12 @@ export type Database = {
           iur_unit?: string | null
           name: string
           phone: string
+          pipeline_stage?: string | null
           pool_category?: string | null
+          position_applied?: string | null
           potential?: string | null
           registration_date?: string | null
+          source?: string | null
           student_id: string
           student_level?: string | null
           updated_at?: string
@@ -1158,6 +1314,8 @@ export type Database = {
           class_consumption_pct?: number | null
           created_at?: string
           created_by?: string
+          cv_url?: string | null
+          experience_years?: number | null
           fixed_schedule_data?: Json | null
           follow_up_day?: string | null
           follow_up_plan?: Database["public"]["Enums"]["follow_up_plan"] | null
@@ -1171,9 +1329,12 @@ export type Database = {
           iur_unit?: string | null
           name?: string
           phone?: string
+          pipeline_stage?: string | null
           pool_category?: string | null
+          position_applied?: string | null
           potential?: string | null
           registration_date?: string | null
+          source?: string | null
           student_id?: string
           student_level?: string | null
           updated_at?: string
@@ -2584,6 +2745,48 @@ export type Database = {
         }
         Relationships: []
       }
+      payroll_summaries: {
+        Row: {
+          base: number | null
+          commission: number | null
+          created_at: string
+          created_by: string
+          deductions: number | null
+          id: string
+          is_locked: boolean | null
+          period_month: string
+          total: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          base?: number | null
+          commission?: number | null
+          created_at?: string
+          created_by?: string
+          deductions?: number | null
+          id?: string
+          is_locked?: boolean | null
+          period_month: string
+          total?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          base?: number | null
+          commission?: number | null
+          created_at?: string
+          created_by?: string
+          deductions?: number | null
+          id?: string
+          is_locked?: boolean | null
+          period_month?: string
+          total?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -3631,6 +3834,133 @@ export type Database = {
           },
         ]
       }
+      whatsapp_messages: {
+        Row: {
+          body: string
+          candidate_id: string | null
+          created_at: string
+          direction: string
+          id: string
+          sender_id: string | null
+          sent_at: string
+          status: string | null
+        }
+        Insert: {
+          body: string
+          candidate_id?: string | null
+          created_at?: string
+          direction?: string
+          id?: string
+          sender_id?: string | null
+          sent_at?: string
+          status?: string | null
+        }
+        Update: {
+          body?: string
+          candidate_id?: string | null
+          created_at?: string
+          direction?: string
+          id?: string
+          sender_id?: string | null
+          sent_at?: string
+          status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_messages_candidate_id_fkey"
+            columns: ["candidate_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workflow_runs: {
+        Row: {
+          error: string | null
+          finished_at: string | null
+          id: string
+          inputs: Json | null
+          outputs: Json | null
+          started_at: string | null
+          status: string | null
+          trigger_event: string | null
+          triggered_by: string | null
+          workflow_id: string | null
+        }
+        Insert: {
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          inputs?: Json | null
+          outputs?: Json | null
+          started_at?: string | null
+          status?: string | null
+          trigger_event?: string | null
+          triggered_by?: string | null
+          workflow_id?: string | null
+        }
+        Update: {
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          inputs?: Json | null
+          outputs?: Json | null
+          started_at?: string | null
+          status?: string | null
+          trigger_event?: string | null
+          triggered_by?: string | null
+          workflow_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workflow_runs_workflow_id_fkey"
+            columns: ["workflow_id"]
+            isOneToOne: false
+            referencedRelation: "workflows"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workflows: {
+        Row: {
+          created_at: string
+          definition: Json
+          description: string | null
+          id: string
+          is_published: boolean | null
+          name: string
+          owner_id: string
+          scope: string
+          updated_at: string
+          version: number | null
+        }
+        Insert: {
+          created_at?: string
+          definition?: Json
+          description?: string | null
+          id?: string
+          is_published?: boolean | null
+          name: string
+          owner_id?: string
+          scope?: string
+          updated_at?: string
+          version?: number | null
+        }
+        Update: {
+          created_at?: string
+          definition?: Json
+          description?: string | null
+          id?: string
+          is_published?: boolean | null
+          name?: string
+          owner_id?: string
+          scope?: string
+          updated_at?: string
+          version?: number | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       profiles_public: {
@@ -3859,6 +4189,8 @@ export type Database = {
           class_consumption_pct: number | null
           created_at: string
           created_by: string
+          cv_url: string | null
+          experience_years: number | null
           fixed_schedule_data: Json | null
           follow_up_day: string | null
           follow_up_plan: Database["public"]["Enums"]["follow_up_plan"] | null
@@ -3872,9 +4204,12 @@ export type Database = {
           iur_unit: string | null
           name: string
           phone: string
+          pipeline_stage: string | null
           pool_category: string | null
+          position_applied: string | null
           potential: string | null
           registration_date: string | null
+          source: string | null
           student_id: string
           student_level: string | null
           updated_at: string
