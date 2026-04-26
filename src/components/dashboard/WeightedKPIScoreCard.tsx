@@ -28,7 +28,7 @@ export function WeightedKPIScoreCard({ breakdown, agentName, compact = false, co
   const c = config || DEFAULT_KPI_CONFIG;
   const kpiItems = [
     {
-      label: 'IUR',
+      label: 'Interviews Conducted',
       weight: `${(c.iurWeight * 100).toFixed(0)}%`,
       target: `${c.iurTarget}%`,
       actual: `${breakdown.iurActual.toFixed(1)}%`,
@@ -36,7 +36,7 @@ export function WeightedKPIScoreCard({ breakdown, agentName, compact = false, co
       weighted: breakdown.iurWeighted,
     },
     {
-      label: 'SOPs Total',
+      label: 'Quality Score',
       weight: `${(c.sopWeight * 100).toFixed(0)}%`,
       target: `${c.sopTarget}%`,
       actual: `${breakdown.sopActual.toFixed(1)}%`,
@@ -44,7 +44,7 @@ export function WeightedKPIScoreCard({ breakdown, agentName, compact = false, co
       weighted: breakdown.sopWeighted,
     },
     {
-      label: 'Class Consumption (12+)',
+      label: 'Offers Made',
       weight: `${(c.classWeight * 100).toFixed(0)}%`,
       target: `${c.classTarget}%`,
       actual: `${breakdown.classActual.toFixed(1)}%`,
@@ -52,7 +52,7 @@ export function WeightedKPIScoreCard({ breakdown, agentName, compact = false, co
       weighted: breakdown.classWeighted,
     },
     {
-      label: 'Referrals',
+      label: 'Hires Closed',
       weight: `${(c.referralWeight * 100).toFixed(0)}%`,
       target: `${c.referralTarget}%`,
       actual: `${breakdown.referralActual.toFixed(1)}%`,
