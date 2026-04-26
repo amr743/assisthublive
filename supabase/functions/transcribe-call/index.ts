@@ -62,7 +62,9 @@ LANGUAGE DETECTION CUES:
 - Saudi Arabic: "ايش", "وش", "كيف حالك", "طيب", "زين"
 - English: Standard English words and phrases`;
 
-async function transcribeWithLovableAI(audioBase64: string): Promise<{ text: string; usedFallback: false } | null> {
+type TranscriptionResult = { text: string; usedFallback: boolean };
+
+async function transcribeWithLovableAI(audioBase64: string): Promise<TranscriptionResult | null> {
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
   if (!LOVABLE_API_KEY) return null;
 
@@ -118,7 +120,7 @@ async function transcribeWithLovableAI(audioBase64: string): Promise<{ text: str
   }
 }
 
-async function transcribeWithWhisper(audioBase64: string): Promise<{ text: string; usedFallback: true }> {
+async function transcribeWithWhisper(audioBase64: string): Promise<TranscriptionResult> {
   const OPENAI_API_KEY = Deno.env.get("assisthub");
   if (!OPENAI_API_KEY) {
     throw new Error("AI service unavailable - rate limited and no fallback configured");
@@ -131,7 +133,7 @@ async function transcribeWithWhisper(audioBase64: string): Promise<{ text: strin
 
   // Build multipart form data with the audio file
   const formData = new FormData();
-  const blob = new Blob([audioBytes], { type: "audio/wav" });
+  const blob = new Blob([audioBytes as BlobPart], { type: "audio/wav" });
   formData.append("file", blob, "audio.wav");
   formData.append("model", "whisper-1");
   formData.append("language", "ar"); // hint Arabic but Whisper auto-detects
@@ -190,10 +192,8 @@ serve(async (req) => {
     console.log(`Transcribing audio for user: ${auth.user?.id}, ~${audioSizeKB}KB audio`);
 
     // Try Lovable AI (Gemini) first, fall back to OpenAI Whisper
-    let result = await transcribeWithLovableAI(audioBase64);
-    if (!result) {
-      result = await transcribeWithWhisper(audioBase64);
-    }
+    const primary = await transcribeWithLovableAI(audioBase64);
+    const result: TranscriptionResult = primary ?? await transcribeWithWhisper(audioBase64);
 
     console.log(`Transcription result (${result.text.length} chars, fallback=${result.usedFallback}):`, result.text.substring(0, 100));
 
