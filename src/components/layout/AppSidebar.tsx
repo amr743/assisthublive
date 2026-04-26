@@ -253,6 +253,17 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
+        {filteredCommunicationNav.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-semibold uppercase tracking-wider px-3">
+              Communication
+            </SidebarGroupLabel>
+            <SidebarGroupContent>
+              {renderNavItems(filteredCommunicationNav)}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+
         {filteredToolsNav.length > 0 && (
           <SidebarGroup>
             <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-semibold uppercase tracking-wider px-3">
@@ -260,6 +271,17 @@ export function AppSidebar() {
             </SidebarGroupLabel>
             <SidebarGroupContent>
               {renderNavItems(filteredToolsNav)}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+
+        {filteredBusinessNav.length > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-semibold uppercase tracking-wider px-3">
+              Business
+            </SidebarGroupLabel>
+            <SidebarGroupContent>
+              {renderNavItems(filteredBusinessNav)}
             </SidebarGroupContent>
           </SidebarGroup>
         )}
