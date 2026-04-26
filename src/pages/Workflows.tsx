@@ -101,29 +101,37 @@ export default function Workflows() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {rows.length === 0 && <p className="text-muted-foreground col-span-full">No workflows yet.</p>}
-        {rows.map(w => {
-          const def: any = w.definition || {};
-          const steps = Array.isArray(def.actions) ? def.actions.length : 0;
-          return (
-            <Card key={w.id} className="cursor-pointer hover:border-primary/50 transition-colors" onClick={() => navigate(`/workflows/${w.id}`)}>
-              <CardHeader>
-                <CardTitle className="flex items-center justify-between text-lg">
-                  <span className="truncate">{w.name}</span>
-                  <Badge variant={w.is_published ? 'default' : 'outline'}>{w.is_published ? 'Published' : 'Draft'}</Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-muted-foreground space-y-2">
-                <div className="line-clamp-2">{w.description || 'No description'}</div>
-                <div className="flex items-center justify-between">
-                  <span>{steps} step{steps === 1 ? '' : 's'} · trigger: {def.trigger || 'manual'}</span>
-                  <ArrowRight className="h-4 w-4 text-primary" />
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">Your workflows</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {rows.length === 0 && <p className="text-muted-foreground col-span-full">No workflows yet.</p>}
+            {rows.map(w => {
+              const def: any = w.definition || {};
+              const steps = Array.isArray(def.actions) ? def.actions.length : 0;
+              return (
+                <Card key={w.id} className="cursor-pointer hover:border-primary/50 transition-colors" onClick={() => navigate(`/workflows/${w.id}`)}>
+                  <CardHeader>
+                    <CardTitle className="flex items-center justify-between text-lg">
+                      <span className="truncate">{w.name}</span>
+                      <Badge variant={w.is_published ? 'default' : 'outline'}>{w.is_published ? 'Published' : 'Draft'}</Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="text-sm text-muted-foreground space-y-2">
+                    <div className="line-clamp-2">{w.description || 'No description'}</div>
+                    <div className="flex items-center justify-between">
+                      <span>{steps} step{steps === 1 ? '' : 's'} · trigger: {def.trigger || 'manual'}</span>
+                      <ArrowRight className="h-4 w-4 text-primary" />
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+        <div className="lg:col-span-1">
+          <RecruiterAssistPanel />
+        </div>
       </div>
     </div>
   );
