@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Workflow, Plus, Bot, Sparkles, Loader2, ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
+import RecruiterAssistPanel from '@/components/recruiter/RecruiterAssistPanel';
 
 export default function Workflows() {
   const navigate = useNavigate();
