@@ -30,11 +30,10 @@ export default function TeamsChannels() {
 
   const loadChannels = async (team: Team) => {
     setSelectedTeam(team);
-    const { data, error } = await supabase.functions.invoke('teams-list', { body: {}, method: 'GET', headers: {} as any });
-    // fallback: use direct fetch via query string
-    const { data: data2, error: e2 } = await supabase.functions.invoke(`teams-list?teamId=${team.id}`, { body: {} });
-    if ((e2 || data2?.error) && (error || data?.error)) return toast.error('Failed to load channels');
-    setChannels((data2?.channels || data?.channels || []) as Channel[]);
+    setChannels([]);
+    const { data, error } = await supabase.functions.invoke('teams-list', { body: { teamId: team.id } });
+    if (error || data?.error) return toast.error(error?.message || data?.error || 'Failed to load channels');
+    setChannels((data?.channels || []) as Channel[]);
   };
 
   useEffect(() => { loadTeams(); }, []);
