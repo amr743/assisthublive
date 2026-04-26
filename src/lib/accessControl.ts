@@ -16,27 +16,50 @@ const ALL_STANDARD_ROLES: AppRole[] = [
   'quality',
 ];
 
+const RECRUITER_AND_UP: AppRole[] = [
+  'admin', 'business_line_manager', 'operation_manager', 'team_leader',
+  'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'
+];
+
+const TL_AND_UP: AppRole[] = [
+  'admin', 'business_line_manager', 'operation_manager', 'team_leader'
+];
+
+const OPERATION_AND_UP: AppRole[] = [
+  'admin', 'business_line_manager', 'operation_manager'
+];
+
 export const TAB_ACCESS: Record<string, AppRole[]> = {
   dashboard: ALL_STANDARD_ROLES,
   'team-chat': ALL_STANDARD_ROLES,
-  'start-live-call': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'my-customers': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'start-live-call': RECRUITER_AND_UP,
+  'my-customers': RECRUITER_AND_UP,
   monitor: ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
-  'metrics-dashboard': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'web-rater': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'coaching-hub': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  tickets: ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  'metrics-dashboard': ALL_STANDARD_ROLES,
+  'web-rater': ALL_STANDARD_ROLES,
+  'coaching-hub': RECRUITER_AND_UP,
+  tickets: RECRUITER_AND_UP,
   'audit-history': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'quality'],
   'customer-feedback': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'reporting_team', 'lnd_management', 'trainer', 'quality'],
-  'knowledge-base': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  '51talk-assist': ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'lnd_management', 'trainer', 'trainee', 'quality'],
-  'role-overview': ['admin', 'business_line_manager', 'operation_manager', 'team_leader'],
+  'knowledge-base': RECRUITER_AND_UP,
+  '51talk-assist': RECRUITER_AND_UP,
+  'role-overview': TL_AND_UP,
   'admin-dashboard': ['admin'],
-  planner: ['admin', 'business_line_manager', 'operation_manager', 'team_leader', 'agent', 'senior_agent', 'coach', 'realtime_analyst', 'reporting_team', 'lnd_management', 'trainer', 'trainee', 'quality'],
+  planner: ALL_STANDARD_ROLES,
   'system-settings': ALL_STANDARD_ROLES,
   'sharepoint-database': ['admin'],
   'intensive-unit-review': ALL_STANDARD_ROLES,
   'referral-followup-bank': ALL_STANDARD_ROLES,
+  // New recruitment modules
+  clients: TL_AND_UP,
+  contracts: TL_AND_UP,
+  mail: RECRUITER_AND_UP,
+  'teams-channels': RECRUITER_AND_UP,
+  sheets: RECRUITER_AND_UP,
+  whatsapp: RECRUITER_AND_UP,
+  workflows: ALL_STANDARD_ROLES,
+  complaints: OPERATION_AND_UP,
+  finance: OPERATION_AND_UP,
 };
 
 export const ROUTE_ROLE_ACCESS: Record<string, AppRole[]> = {
@@ -61,6 +84,15 @@ export const ROUTE_ROLE_ACCESS: Record<string, AppRole[]> = {
   '/admin': TAB_ACCESS['admin-dashboard'],
   '/intensive-unit-review': TAB_ACCESS['intensive-unit-review'],
   '/referral-followup-bank': TAB_ACCESS['referral-followup-bank'],
+  '/clients': TAB_ACCESS.clients,
+  '/contracts': TAB_ACCESS.contracts,
+  '/mail': TAB_ACCESS.mail,
+  '/teams-channels': TAB_ACCESS['teams-channels'],
+  '/sheets': TAB_ACCESS.sheets,
+  '/whatsapp': TAB_ACCESS.whatsapp,
+  '/workflows': TAB_ACCESS.workflows,
+  '/complaints': TAB_ACCESS.complaints,
+  '/finance': TAB_ACCESS.finance,
 };
 
 export const canAccessByRole = (role: AppRole, allowedRoles?: AppRole[]) => {
