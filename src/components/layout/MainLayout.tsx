@@ -6,6 +6,7 @@ import { LanguageToggle } from './LanguageToggle';
 import { NotificationBell } from './NotificationBell';
 import { BackgroundOperationsPanel } from './BackgroundOperationsPanel';
 import { CustomerProfilePanel } from '@/components/customers/CustomerProfilePanel';
+import { MobileBottomNav } from './MobileBottomNav';
 import { useTaskTimeAlerts } from '@/hooks/useTaskTimeAlerts';
 
 interface MainLayoutProps {
@@ -53,34 +54,31 @@ export function MainLayout({
   return <SidebarProvider>
       <div className="min-h-screen flex w-full">
         <AppSidebar />
-        <div className="flex-1 flex flex-col">
-          <header className="h-14 border-b border-border bg-card flex items-center justify-between px-4">
-            <div className="flex items-center gap-4">
+        <div className="flex-1 flex flex-col min-w-0">
+          <header className="h-14 border-b border-border bg-card flex items-center justify-between px-2 sm:px-4 gap-2">
+            <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
               <SidebarTrigger />
               {/* Universal Search Bar */}
-              <UniversalSearch />
+              <div className="min-w-0 flex-1">
+                <UniversalSearch />
+              </div>
             </div>
-            <div className="flex items-center gap-3">
-              {/* User's actual name from profile */}
-              <span className="text-sm font-medium text-foreground hidden md:block">
+            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+              <span className="text-sm font-medium text-foreground hidden md:block max-w-[160px] truncate">
                 {profile?.name || 'User'}
               </span>
-              
-              {/* Language Toggle (EN/CN) */}
-              <LanguageToggle />
-              
-              {/* Notification Bell */}
+              <div className="hidden sm:block">
+                <LanguageToggle />
+              </div>
               <NotificationBell />
-              
-              {/* Dev Role Switcher - kept for testing */}
-              
             </div>
           </header>
-          <main className="flex-1 p-6 bg-background overflow-auto">
+          <main className="flex-1 p-3 sm:p-4 md:p-6 pb-20 md:pb-6 bg-background overflow-auto">
             {children}
           </main>
           <BackgroundOperationsPanel />
           <CustomerProfilePanel />
+          <MobileBottomNav />
         </div>
       </div>
     </SidebarProvider>;
