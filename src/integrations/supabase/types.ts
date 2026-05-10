@@ -3840,35 +3840,103 @@ export type Database = {
           candidate_id: string | null
           created_at: string
           direction: string
+          from_phone: string | null
           id: string
+          media_url: string | null
+          message_type: string | null
+          read_at: string | null
           sender_id: string | null
           sent_at: string
           status: string | null
+          thread_id: string | null
+          to_phone: string | null
+          wa_message_id: string | null
         }
         Insert: {
           body: string
           candidate_id?: string | null
           created_at?: string
           direction?: string
+          from_phone?: string | null
           id?: string
+          media_url?: string | null
+          message_type?: string | null
+          read_at?: string | null
           sender_id?: string | null
           sent_at?: string
           status?: string | null
+          thread_id?: string | null
+          to_phone?: string | null
+          wa_message_id?: string | null
         }
         Update: {
           body?: string
           candidate_id?: string | null
           created_at?: string
           direction?: string
+          from_phone?: string | null
           id?: string
+          media_url?: string | null
+          message_type?: string | null
+          read_at?: string | null
           sender_id?: string | null
           sent_at?: string
           status?: string | null
+          thread_id?: string | null
+          to_phone?: string | null
+          wa_message_id?: string | null
         }
         Relationships: [
           {
             foreignKeyName: "whatsapp_messages_candidate_id_fkey"
             columns: ["candidate_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_threads: {
+        Row: {
+          assigned_to: string | null
+          contact_name: string | null
+          created_at: string
+          customer_id: string | null
+          id: string
+          last_message_at: string
+          last_message_preview: string | null
+          phone: string
+          unread_count: number
+          updated_at: string
+        }
+        Insert: {
+          assigned_to?: string | null
+          contact_name?: string | null
+          created_at?: string
+          customer_id?: string | null
+          id?: string
+          last_message_at?: string
+          last_message_preview?: string | null
+          phone: string
+          unread_count?: number
+          updated_at?: string
+        }
+        Update: {
+          assigned_to?: string | null
+          contact_name?: string | null
+          created_at?: string
+          customer_id?: string | null
+          id?: string
+          last_message_at?: string
+          last_message_preview?: string | null
+          phone?: string
+          unread_count?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_threads_customer_id_fkey"
+            columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
             referencedColumns: ["id"]
