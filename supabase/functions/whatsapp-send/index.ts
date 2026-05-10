@@ -1,19 +1,33 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+
+const WA_TOKEN = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
+const WA_PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+
+function normalizePhone(p: string) {
+  return (p || "").replace(/[^\d]/g, "");
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    const { candidate_id, body } = await req.json();
-    if (!candidate_id || !body) {
-      return new Response(JSON.stringify({ error: "candidate_id and body required" }), {
+    const { to, body, candidate_id, thread_id } = await req.json();
+    if (!to || !body) {
+      return new Response(JSON.stringify({ error: "to and body required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+    if (!WA_TOKEN || !WA_PHONE_NUMBER_ID) {
+      return new Response(JSON.stringify({ error: "WhatsApp not configured" }), {
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const authHeader = req.headers.get("Authorization");
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
@@ -26,15 +40,75 @@ Deno.serve(async (req) => {
         status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    const { error } = await supabase.from("whatsapp_messages").insert({
-      candidate_id, body, direction: "outbound", sender_id: user.id, sent_at: new Date().toISOString(),
+
+    const phone = normalizePhone(to);
+
+    // Send to Meta Cloud API
+    const waRes = await fetch(
+      `https://graph.facebook.com/v20.0/${WA_PHONE_NUMBER_ID}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${WA_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: phone,
+          type: "text",
+          text: { body },
+        }),
+      },
+    );
+    const waJson = await waRes.json();
+    if (!waRes.ok) {
+      console.error("WA send error:", waJson);
+      return new Response(JSON.stringify({ error: "WhatsApp API error", details: waJson }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const waMsgId = waJson.messages?.[0]?.id;
+
+    // Service-role client for upserts
+    const admin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    );
+
+    // Ensure thread exists
+    let threadId = thread_id;
+    if (!threadId) {
+      const { data: t } = await admin
+        .from("whatsapp_threads")
+        .upsert({ phone, customer_id: candidate_id ?? null, last_message_at: new Date().toISOString(), last_message_preview: body }, { onConflict: "phone" })
+        .select("id")
+        .single();
+      threadId = t?.id;
+    } else {
+      await admin.from("whatsapp_threads").update({
+        last_message_at: new Date().toISOString(),
+        last_message_preview: body,
+      }).eq("id", threadId);
+    }
+
+    await admin.from("whatsapp_messages").insert({
+      candidate_id: candidate_id ?? null,
+      thread_id: threadId,
+      direction: "outbound",
+      body,
+      sender_id: user.id,
+      to_phone: phone,
+      message_type: "text",
+      wa_message_id: waMsgId,
+      status: "sent",
+      sent_at: new Date().toISOString(),
     });
-    if (error) throw error;
-    // Stub: in production this would call Meta WhatsApp Cloud API.
-    return new Response(JSON.stringify({ ok: true, stub: true }), {
+
+    return new Response(JSON.stringify({ ok: true, wa_message_id: waMsgId, thread_id: threadId }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
+    console.error("whatsapp-send error:", e);
     return new Response(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
