@@ -98,10 +98,13 @@ export default function WhatsApp() {
     setSending(true);
     const body = draft.trim();
     setDraft('');
-    const { error } = await supabase.functions.invoke('whatsapp-send', {
+    const { data, error } = await supabase.functions.invoke('whatsapp-send', {
       body: { to: selected.phone, body, thread_id: selected.id, candidate_id: selected.customer_id },
     });
-    if (error) { toast.error('Failed to send: ' + error.message); setDraft(body); }
+    if (error || (data && data.ok === false)) {
+      toast.error(data?.error || error?.message || 'Failed to send', { duration: 8000 });
+      setDraft(body);
+    }
     setSending(false);
   };
 
@@ -111,7 +114,10 @@ export default function WhatsApp() {
     const { data, error } = await supabase.functions.invoke('whatsapp-send', {
       body: { to: phone, body: newBody.trim() },
     });
-    if (error) { toast.error('Failed: ' + error.message); return; }
+    if (error || (data && data.ok === false)) {
+      toast.error(data?.error || error?.message || 'Failed to send', { duration: 10000 });
+      return;
+    }
     toast.success('Message sent');
     setNewOpen(false);
     setNewPhone(''); setNewBody('');
