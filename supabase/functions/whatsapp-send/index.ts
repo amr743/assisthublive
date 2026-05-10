@@ -63,8 +63,21 @@ Deno.serve(async (req) => {
     const waJson = await waRes.json();
     if (!waRes.ok) {
       console.error("WA send error:", waJson);
-      return new Response(JSON.stringify({ error: "WhatsApp API error", details: waJson }), {
-        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      const metaErr = waJson?.error;
+      const code = metaErr?.code;
+      let hint = metaErr?.message || "WhatsApp API error";
+      if (code === 133010) {
+        hint = "WhatsApp number not registered with Cloud API. In Meta → WhatsApp → API Setup, register the phone number ID with a 2-step PIN before sending.";
+      } else if (code === 131030 || code === 131026) {
+        hint = "Recipient phone is not a valid WhatsApp user or not in allowed test recipients (add it under API Setup → To).";
+      } else if (code === 131047 || code === 131051) {
+        hint = "Outside the 24-hour customer service window — you must send an approved template, not free text.";
+      } else if (code === 190) {
+        hint = "WhatsApp access token is invalid or expired.";
+      }
+      // Return 200 so supabase-js exposes the body to the client
+      return new Response(JSON.stringify({ ok: false, error: hint, code, details: metaErr }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
     const waMsgId = waJson.messages?.[0]?.id;
