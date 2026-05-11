@@ -167,6 +167,7 @@ export default function WhatsApp() {
             </div>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       <Card className="grid grid-cols-1 md:grid-cols-[320px_1fr] h-[calc(100vh-220px)] min-h-[500px] overflow-hidden">
