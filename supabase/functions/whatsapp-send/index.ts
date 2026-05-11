@@ -6,7 +6,7 @@ const corsHeaders = {
 };
 
 const WA_TOKEN = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
-const WA_PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+const WA_PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || Deno.env.get("Whats_app_phone_ID");
 
 function normalizePhone(p: string) {
   return (p || "").replace(/[^\d]/g, "");

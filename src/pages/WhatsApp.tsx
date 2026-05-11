@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { MessageCircleMore, Send, Search, Plus } from 'lucide-react';
+import { MessageCircleMore, Send, Search, Plus, Activity } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { formatDistanceToNow, format } from 'date-fns';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -143,7 +144,11 @@ export default function WhatsApp() {
           </h1>
           <p className="text-sm text-muted-foreground">Unified inbox for WhatsApp Business</p>
         </div>
-        <Dialog open={newOpen} onOpenChange={setNewOpen}>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm" className="gap-1.5">
+            <Link to="/whatsapp/status"><Activity className="h-4 w-4" />API Status</Link>
+          </Button>
+          <Dialog open={newOpen} onOpenChange={setNewOpen}>
           <DialogTrigger asChild>
             <Button className="gap-1.5"><Plus className="h-4 w-4" />New Chat</Button>
           </DialogTrigger>
@@ -162,6 +167,7 @@ export default function WhatsApp() {
             </div>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       <Card className="grid grid-cols-1 md:grid-cols-[320px_1fr] h-[calc(100vh-220px)] min-h-[500px] overflow-hidden">

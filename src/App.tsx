@@ -43,6 +43,7 @@ const Mail = lazy(() => import('./pages/Mail'));
 const TeamsChannels = lazy(() => import('./pages/TeamsChannels'));
 const Sheets = lazy(() => import('./pages/Sheets'));
 const WhatsApp = lazy(() => import('./pages/WhatsApp'));
+const WhatsAppStatus = lazy(() => import('./pages/WhatsAppStatus'));
 const Complaints = lazy(() => import('./pages/Complaints'));
 const Finance = lazy(() => import('./pages/Finance'));
 const NotFound = lazy(() => import('./pages/NotFound'));
@@ -79,6 +80,7 @@ const protectedRoutes = [
   { path: '/teams-channels', Page: TeamsChannels },
   { path: '/sheets', Page: Sheets },
   { path: '/whatsapp', Page: WhatsApp },
+  { path: '/whatsapp/status', Page: WhatsAppStatus },
   { path: '/complaints', Page: Complaints },
   { path: '/finance', Page: Finance },
 ] as const;
