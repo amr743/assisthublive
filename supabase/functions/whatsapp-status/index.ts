@@ -6,11 +6,13 @@ const corsHeaders = {
 };
 
 // Support both naming conventions for the phone number ID secret
-const WA_TOKEN = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
+const WA_TOKEN = Deno.env.get("WHATSAPP_ACCESS_TOKEN") || Deno.env.get("Whatsapp_access_token");
 const WA_PHONE_NUMBER_ID =
-  Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || Deno.env.get("Whats_app_phone_ID");
+  Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ||
+  Deno.env.get("Whatsapp_phone_number_id") ||
+  Deno.env.get("Whats_app_phone_ID");
 const WA_VERIFY_TOKEN = Deno.env.get("WHATSAPP_VERIFY_TOKEN");
-const WA_APP_SECRET = Deno.env.get("WHATSAPP_APP_SECRET");
+const WA_APP_SECRET = Deno.env.get("WHATSAPP_APP_SECRET") || Deno.env.get("Whatsapp_app_secret");
 
 interface Check {
   key: string;

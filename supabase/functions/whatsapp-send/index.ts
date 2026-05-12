@@ -5,8 +5,11 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const WA_TOKEN = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
-const WA_PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || Deno.env.get("Whats_app_phone_ID");
+const WA_TOKEN = Deno.env.get("WHATSAPP_ACCESS_TOKEN") || Deno.env.get("Whatsapp_access_token");
+const WA_PHONE_NUMBER_ID =
+  Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ||
+  Deno.env.get("Whatsapp_phone_number_id") ||
+  Deno.env.get("Whats_app_phone_ID");
 
 function normalizePhone(p: string) {
   return (p || "").replace(/[^\d]/g, "");
