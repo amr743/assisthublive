@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798633959019,
+      "tag": "0000_website_integration_intake_and_public_listings",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798633973785,
+      "tag": "0001_optimize_website_integration_rls_policies",
+      "breakpoints": true
+    }
+  ]
+}

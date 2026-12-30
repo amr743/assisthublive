@@ -3918,6 +3918,122 @@ export type Database = {
           },
         ]
       }
+      website_intake_submissions: {
+        Row: {
+          application_answers: NonNullable<Json>
+          company: string | null
+          created_at: string
+          full_name: string
+          id: string
+          job_slug: string | null
+          linkedin_url: string | null
+          message: string | null
+          phone: string | null
+          resume_url: string | null
+          reviewer_notes: string | null
+          role: string | null
+          source: string
+          status: string
+          submission_id: string
+          submission_type: string
+          updated_at: string
+          work_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          application_answers?: NonNullable<Json>
+          company?: string | null
+          created_at?: string
+          full_name: string
+          id?: string
+          job_slug?: string | null
+          linkedin_url?: string | null
+          message?: string | null
+          phone?: string | null
+          resume_url?: string | null
+          reviewer_notes?: string | null
+          role?: string | null
+          source?: string
+          status?: string
+          submission_id: string
+          submission_type: string
+          updated_at?: string
+          work_email: string
+        }
+        Update: {
+          application_answers?: NonNullable<Json>
+          company?: string | null
+          created_at?: string
+          full_name?: string
+          id?: string
+          job_slug?: string | null
+          linkedin_url?: string | null
+          message?: string | null
+          phone?: string | null
+          resume_url?: string | null
+          reviewer_notes?: string | null
+          role?: string | null
+          source?: string
+          status?: string
+          submission_id?: string
+          submission_type?: string
+          updated_at?: string
+          work_email?: string
+        }
+        Relationships: []
+      }
+      website_public_listings: {
+        Row: {
+          created_at: string
+          created_by: string
+          description: string
+          details: NonNullable<Json>
+          display_order: number
+          id: string
+          is_published: boolean
+          listing_type: string
+          location: string | null
+          slug: string
+          summary: string
+          title: string
+          updated_at: string
+          work_type: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string
+          description: string
+          details?: NonNullable<Json>
+          display_order?: number
+          id?: string
+          is_published?: boolean
+          listing_type: string
+          location?: string | null
+          slug: string
+          summary: string
+          title: string
+          updated_at?: string
+          work_type?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          description?: string
+          details?: NonNullable<Json>
+          display_order?: number
+          id?: string
+          is_published?: boolean
+          listing_type?: string
+          location?: string | null
+          slug?: string
+          summary?: string
+          title?: string
+          updated_at?: string
+          work_type?: string | null
+        }
+        Relationships: []
+      }
       whatsapp_messages: {
         Row: {
           body: string
